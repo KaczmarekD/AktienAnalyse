@@ -311,7 +311,7 @@ Spezifikation: [depot/README.md](depot/README.md). Details:
 - [ ] D6 News (geschnitten am 28.11.2026, Implementierungsplan)
   - [x] D6.1 yfinance 1.8 (`7e7b1b2`; yfinance 1.8.0, `curl_cffi` 0.17.0, kein Code geändert, live geprüft, J4125-Prüfung grün; NAS: neue Images mit `make pull`, sonst nichts)
   - [x] D6.2 Normieren, Abgleich, Speicher (`cdab851`; `va_market_data.domain.news`, `collect_news`, `YahooNews`, Migration 0034 `news_fetch_run`, `news_item`, `news_link`; noch ohne Auslöser; NAS: nichts Neues in der `.env`)
-  - [ ] D6.3 Abruf alle vier Stunden
+  - [x] D6.3 Abruf alle vier Stunden (`3e587d4`; `NewsScheduler` im web-api, Migration 0035 `web.news_request`, Events `marketdata.news.requested` und `news.collected`, Consumer `market-data` filtert die Anfrage, Yahoo höchstens 10 Minuten; NAS: optional `NEWS_SCHEDULE` in der `.env`, market-data gleicht seinen Consumer beim Start an)
   - [ ] D6.4 News in portfolio und Hinweise
   - [ ] D6.5 Endpunkte und Ansicht „News“
   - [ ] D6.6 GDELT als Ersatzquelle (Soll)
