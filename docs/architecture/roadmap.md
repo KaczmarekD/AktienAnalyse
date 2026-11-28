@@ -310,7 +310,7 @@ Spezifikation: [depot/README.md](depot/README.md). Details:
   - [x] D5.5 Prüfkandidaten (`800c91c`; bis zu drei Titel aus dem Ranking desselben Bewertungslaufs im selben Sektor, standardmäßig aus, `GET /depots/{id}/positions/{isin}/comparison`, „Zum Vergleich“ unter HIN-Q01/Q02; keine Migration; NAS: nichts Neues)
 - [ ] D6 News (geschnitten am 28.11.2026, Implementierungsplan)
   - [x] D6.1 yfinance 1.8 (`7e7b1b2`; yfinance 1.8.0, `curl_cffi` 0.17.0, kein Code geändert, live geprüft, J4125-Prüfung grün; NAS: neue Images mit `make pull`, sonst nichts)
-  - [ ] D6.2 Normieren, Abgleich, Speicher
+  - [x] D6.2 Normieren, Abgleich, Speicher (`cdab851`; `va_market_data.domain.news`, `collect_news`, `YahooNews`, Migration 0034 `news_fetch_run`, `news_item`, `news_link`; noch ohne Auslöser; NAS: nichts Neues in der `.env`)
   - [ ] D6.3 Abruf alle vier Stunden
   - [ ] D6.4 News in portfolio und Hinweise
   - [ ] D6.5 Endpunkte und Ansicht „News“
