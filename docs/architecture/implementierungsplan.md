@@ -4420,6 +4420,19 @@ Spezifikation: [depot/news.md](depot/news.md), Quellen:
   - Tabellen `market_data.news_fetch_run`, `news_item`, `news_link` (Migration, nur anfügen,
     Abschluss des Laufs wie `fetch_run`); Test, dass `snippet` höchstens 300 Zeichen hat.
 - **Review:** `/code-review high`.
+- **Umgesetzt (28.11.2026):** wie im Entwurf, dazu:
+  - Migration 0034. Der Abruflauf entsteht wie `price_run` mit Ende und Ergebnis in einem
+    Schritt (kein UPDATE): Ein Eintrag in `UPDATABLE_TABLES` hätte die Rechte der Migration
+    0001 auf eine Tabelle gelegt, die es dort noch nicht gibt.
+  - `news_item.dedupe_key` (eindeutig) für die zweite Duplikat-Regel, `source` für die Quelle
+    der Meldung, `news_fetch_run_id`; `news_link.relevance`. Die Datenbank prüft die Länge des
+    Auszugs (300) und der Schlagzeile (500).
+  - Zuordnung nur über genannte Symbole und das gefragte Wertpapier (`confidence` 1 bzw. 0,5),
+    kein abgeleitetes Symbol ohne Börsenendung (`ALV` wäre Autoliv).
+  - Tests: `test_news.py` (Domain), `test_news_collect.py` (Adapter mit Fake in der Form von
+    `get_news`, `collect_news` mit Status), DB `tests/db/market_data/test_news.py`.
+  - **Review (`/code-review high`):** behoben, dass eine Meldung, die nur andere Titel nennt, für
+    das gefragte Wertpapier als Hauptthema galt (jetzt Erwähnung).
 
 **D6.3 Abruf alle vier Stunden** (NEWS-03)
 - **Test:** `NewsScheduler` im web-api (`WEB_API_NEWS_SCHEDULE`, Standard alle 4 h von 6 bis 22

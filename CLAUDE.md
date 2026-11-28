@@ -331,6 +331,7 @@ ein Baustein, kommt er zuerst in den Styleguide.
   D2.3 auch Schlusskurs im Sammelabruf und Währung in `fast_info`
 - `SEARCH_FIELDS` und `SEARCH_TYPES`: Treffer von `yf.Search` (D2.1)
 - `FUNDS_FIELDS` und `FUNDS_ASSET_CLASSES`: `funds_data` der ETFs anderer Anbieter (D2.4)
+- `NEWS_FIELDS` und `NEWS_COMPANY_WIRES`: Meldungen von `get_news` (D6.2, yfinance ≥ 1.8)
 
 yfinance benennt unangekündigt um ("Total Revenue" → "TotalRevenue") – wenn
 das passiert, ist dort die einzige zu ändernde Stelle.
@@ -448,6 +449,12 @@ aktuellen, teils nachträglich korrigierten Stand und maximal 4 Geschäftsjahre.
   vollständige Liste bis 31 Tage geht vor einer frischen unvollständigen. Ein Ausfall kostet nur
   das Wertpapier oder die Events, nie den Wochenlauf; nach 10 Minuten (`REFRESH_BUDGET`) gilt
   nur noch Gespeichertes, damit der Watchdog den Abruf nicht abbricht.
+- News (D6.2, [news.md](docs/architecture/depot/news.md)): `collect_news` fragt je Quelle
+  (Port `NewsProvider`, heute `YahooNews`) die Aktien der Abdeckung ab, normiert
+  (`va_market_data.domain.news`: Auszug höchstens 300 Zeichen, nie Volltext), fasst Duplikate
+  zusammen (kanonische URL oder Schlagzeile, Quelle und Tag) und ordnet über die Symbole zu, die
+  die Quelle nennt (Relevanz Hauptthema oder Erwähnung). Speicher `market_data.news_fetch_run`,
+  `news_item`, `news_link`; ein Ausfall kostet nur die Quelle oder das Wertpapier.
 - Neu-Berechnungen erzeugen neue Zeilen (z.B. neuer `scoring_run` auf alten
   Abruf), nie Überschreibungen. Abschlusswerte sind versioniert
   (`statement_value`: neue Zeile nur bei geändertem Wert → Restatements sichtbar,

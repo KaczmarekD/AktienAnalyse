@@ -1,0 +1,137 @@
+"""Anwendungsfall News abrufen (D6.2, NEWS-03, 04, 06; docs/architecture/depot/news.md).
+
+Je Quelle (Port ``NewsProvider``) ein Abruflauf ueber die Abdeckung: abrufen, normieren,
+Duplikate zusammenfassen, speichern (``news_fetch_run``, ``news_item``, ``news_link`` in einer
+Transaktion). Faellt eine Quelle aus, laufen die anderen weiter (NEWS-06): Der Fehler steht im
+Log und im Abruflauf, Status ``partial`` bei einzelnen Wertpapieren, ``failed`` ohne ein einziges.
+Meldungen vor ``since`` fallen weg; die Quellen liefern ohnehin nur die juengsten.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Literal, Protocol
+
+from ..domain.news import NewsEntry, NewsRef, RawNews, merge, normalize
+
+log = logging.getLogger(__name__)
+
+NewsRunStatus = Literal["success", "partial", "failed"]
+NEWS_RUN_STATUSES: tuple[NewsRunStatus, ...] = ("success", "partial", "failed")
+MAX_ERROR = 200  # Zeichen je Fehlermeldung im Abruflauf
+
+
+@dataclass(frozen=True)
+class NewsBatch:
+    """Was eine Quelle liefert: je gefragtem Wertpapier (ISIN) die Meldungen, Fehler je ISIN."""
+
+    raw: list[tuple[str, RawNews]] = field(default_factory=list)
+    errors: dict[str, str] = field(default_factory=dict)
+    asked: int = 0  # gefragte Wertpapiere
+    language: str = "en"
+
+
+class NewsProvider(Protocol):
+    """Eine Quelle der News (yfinance, spaeter GDELT, EQS-Postfach); wirft nie."""
+
+    name: str
+
+    def fetch(self, securities: Sequence[NewsRef], since: datetime) -> NewsBatch: ...
+
+
+StoredNews = tuple[int, NewsEntry, bool]  # news_id, Meldung mit Zuordnungen, neu angelegt
+
+
+class NewsStore(Protocol):
+    def news_refs(self) -> list[NewsRef]:
+        """Die Wertpapiere der juengsten Abdeckung mit allen bekannten Symbolen."""
+        ...
+
+    def write_news(
+        self,
+        *,
+        provider: str,
+        started_at: datetime,
+        finished_at: datetime,
+        status: NewsRunStatus,
+        entries: Sequence[NewsEntry],
+        errors: Mapping[str, str],
+    ) -> tuple[int, list[StoredNews]]:
+        """Ein Abruflauf in einer Transaktion; je Meldung ihre ID und ob sie neu ist."""
+        ...
+
+
+@dataclass(frozen=True)
+class NewsCollection:
+    stored: list[StoredNews] = field(default_factory=list)
+    status: dict[str, NewsRunStatus] = field(default_factory=dict)
+
+
+def _utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+def _status(batch: NewsBatch) -> NewsRunStatus:
+    if not batch.errors:
+        return "success"
+    return "failed" if len(batch.errors) >= batch.asked else "partial"
+
+
+def collect_news(
+    store: NewsStore,
+    providers: Sequence[NewsProvider],
+    *,
+    since: datetime,
+    now: Callable[[], datetime] = _utcnow,
+) -> NewsCollection:
+    """Alle Quellen nacheinander; eine Quelle, die wirft, ergibt einen Lauf ``failed``."""
+    refs = store.news_refs()
+    by_isin = {ref.isin: ref for ref in refs}
+    result = NewsCollection()
+    for provider in providers:
+        started = now()
+        try:
+            batch = provider.fetch(refs, since)
+        except Exception as error:
+            log.warning("News von %s nicht abrufbar", provider.name, exc_info=True)
+            batch = NewsBatch(errors={"*": f"{type(error).__name__}: {error}"[:MAX_ERROR]})
+        entries = [
+            entry
+            for isin, raw in batch.raw
+            if raw.published_at >= since
+            and isin in by_isin
+            and (
+                entry := normalize(
+                    raw,
+                    provider=provider.name,
+                    query=by_isin[isin],
+                    refs=refs,
+                    fetched_at=started,
+                    language=batch.language,
+                )
+            )
+            is not None
+        ]
+        status = _status(batch)
+        if batch.errors:
+            log.warning(
+                "News von %s: %d Wertpapiere ohne Abruf (%s)",
+                provider.name,
+                len(batch.errors),
+                ", ".join(sorted(batch.errors)[:10]),
+            )
+        errors = {isin: message[:MAX_ERROR] for isin, message in batch.errors.items()}
+        _, stored = store.write_news(
+            provider=provider.name,
+            started_at=started,
+            finished_at=now(),
+            status=status,
+            entries=merge(entries),
+            errors=errors,
+        )
+        result.stored.extend(stored)
+        result.status[provider.name] = status
+    return result

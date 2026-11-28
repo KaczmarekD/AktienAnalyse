@@ -14,7 +14,8 @@ from __future__ import annotations
 
 import logging
 import math
-from collections.abc import Callable, Iterator
+import time
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass, fields
 from datetime import UTC, date, datetime, timedelta
@@ -26,6 +27,7 @@ import yfinance as yf
 from tenacity import retry, retry_if_not_exception_type, stop_after_attempt, wait_exponential
 from yfinance.exceptions import YFRateLimitError
 
+from ..application.news import NewsBatch
 from ..domain.consensus import MAX_ERROR_LENGTH, ConsensusEntry, collect_consensus, to_payload
 from ..domain.etf import EtfComposition, FundFacts, Holding
 from ..domain.fundamentals import (
@@ -53,6 +55,7 @@ from ..domain.metrics import (
     StatementFigures,
     compute_metrics,
 )
+from ..domain.news import NewsRef, RawNews
 from ..domain.periods import period_end
 from ..domain.prices import Quote
 from ..domain.securities import AssetClass, Listing, SecurityHit
@@ -213,6 +216,35 @@ FUNDS_ASSET_CLASSES: dict[str, str] = {
     "convertiblePosition": "Wandelanleihen",
     "otherPosition": "Sonstige",
 }
+
+# News (D6.2, yfinance >= 1.8): eigener Name -> Schluessel in einer Meldung von
+# yf.Ticker(...).get_news(); die Felder stehen unter "content", URLs als {"url": ...},
+# die Titel unter finance.stockTickers als [{"symbol": ...}] (Live-Pruefung 28.11.2026)
+NEWS_FIELDS: dict[str, str] = {
+    "content": "content",
+    "id": "id",
+    "title": "title",
+    "summary": "summary",
+    "description": "description",
+    "published": "pubDate",
+    "provider": "provider",
+    "provider_name": "displayName",
+    "url": "canonicalUrl",
+    "click_url": "clickThroughUrl",
+    "url_value": "url",
+    "finance": "finance",
+    "tickers": "stockTickers",
+    "ticker_symbol": "symbol",
+}
+NEWS_COUNT = 10  # Meldungen je Wertpapier und Abruf, die juengsten zuerst
+NEWS_TAB = "news"
+# Yahoo liefert ueber yfinance nur englische Meldungen, mit Locale de-DE keine (Recherche)
+NEWS_LANGUAGE = "en"
+NEWS_PAUSE = 0.5  # Sekunden zwischen zwei Wertpapieren
+# Verbreiter von Pflicht- und Unternehmensmeldungen: deren Meldungen sind "company"
+NEWS_COMPANY_WIRES = frozenset(
+    {"Business Wire", "PR Newswire", "GlobeNewswire", "ACCESS Newswire", "ACCESSWIRE"}
+)
 
 
 @dataclass
@@ -1043,3 +1075,85 @@ class YahooFunds:
         if not symbol:
             return None
         return composition_from_funds(isin, yf.Ticker(symbol).funds_data, self._today())
+
+
+def _url(value: Any) -> str | None:
+    if isinstance(value, Mapping):
+        url = value.get(NEWS_FIELDS["url_value"])
+        return url if isinstance(url, str) and url.strip() else None
+    return None
+
+
+def raw_news(item: Mapping[str, Any]) -> RawNews | None:
+    """Eine Meldung von ``get_news`` (D6.2) ohne Feldnamen von Yahoo; ohne URL oder Datum keine."""
+    content = item.get(NEWS_FIELDS["content"])
+    if not isinstance(content, Mapping):
+        return None
+    url = _url(content.get(NEWS_FIELDS["url"])) or _url(content.get(NEWS_FIELDS["click_url"]))
+    title = content.get(NEWS_FIELDS["title"])
+    try:
+        published = datetime.fromisoformat(str(content.get(NEWS_FIELDS["published"])))
+    except ValueError:
+        return None
+    if url is None or not isinstance(title, str):
+        return None
+    if published.tzinfo is None:
+        published = published.replace(tzinfo=UTC)
+    provider = content.get(NEWS_FIELDS["provider"])
+    source = provider.get(NEWS_FIELDS["provider_name"]) if isinstance(provider, Mapping) else None
+    finance = content.get(NEWS_FIELDS["finance"])
+    listed = finance.get(NEWS_FIELDS["tickers"]) if isinstance(finance, Mapping) else None
+    tickers = tuple(
+        str(entry[NEWS_FIELDS["ticker_symbol"]])
+        for entry in (listed or [])
+        if isinstance(entry, Mapping) and entry.get(NEWS_FIELDS["ticker_symbol"])
+    )
+    summary = content.get(NEWS_FIELDS["summary"]) or content.get(NEWS_FIELDS["description"])
+    return RawNews(
+        provider_id=str(content.get(NEWS_FIELDS["id"]) or item.get(NEWS_FIELDS["id"]) or url),
+        title=title,
+        url=url,
+        published_at=published.astimezone(UTC),
+        source=source if isinstance(source, str) else None,
+        summary=summary if isinstance(summary, str) else None,
+        tickers=tickers,
+        kind="company" if source in NEWS_COMPANY_WIRES else "press",
+    )
+
+
+class YahooNews:
+    """``NewsProvider`` (D6.2) ueber ``get_news``: nur Aktien, ETFs haben bei Yahoo keine News.
+
+    Ohne ``_yahoo_errors_raised`` wie die Kurse: Der Abruf laeuft im Handler-Thread neben anderen,
+    die Einstellung von yfinance gilt global. Eine Ausnahme kostet das Wertpapier (``errors``),
+    eine verschluckte ergibt keine Meldungen.
+    """
+
+    name = "yahoo"
+
+    def __init__(
+        self, *, ticker: Callable[[str], Any] = yf.Ticker, pause: float = NEWS_PAUSE
+    ) -> None:
+        self._ticker = ticker
+        self._pause = pause
+
+    def fetch(self, securities: Sequence[NewsRef], since: datetime) -> NewsBatch:
+        del since  # Yahoo kennt keinen Zeitraum, es liefert die juengsten
+        raw: list[tuple[str, RawNews]] = []
+        errors: dict[str, str] = {}
+        asked = 0
+        for ref in securities:
+            if ref.asset_class != "equity" or ref.query_symbol is None:
+                continue
+            if asked and self._pause:
+                time.sleep(self._pause)
+            asked += 1
+            try:
+                items = self._ticker(ref.query_symbol).get_news(count=NEWS_COUNT, tab=NEWS_TAB)
+            except Exception as error:
+                errors[ref.isin] = f"{type(error).__name__}: {error}"
+                continue
+            for item in items or []:
+                if isinstance(item, Mapping) and (news := raw_news(item)) is not None:
+                    raw.append((ref.isin, news))
+        return NewsBatch(raw, errors, asked=asked, language=NEWS_LANGUAGE)

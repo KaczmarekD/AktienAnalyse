@@ -3,6 +3,10 @@
 > **Status:** Spezifikation, Entwurf vom 04.11.2026. Teil der
 > [Depot-Spezifikation](README.md), Stufe D6. Quellen:
 > [Recherche 11/2026](../../research/2026-11-depot-datenquellen-und-bankzugang.md#news).
+> Umgesetzt: yfinance 1.8 (D6.1); Normieren, Abgleich und Speicher in market-data (D6.2,
+> `va_market_data.domain.news`, `application.news.collect_news`, `adapters.yahoo.YahooNews`,
+> Tabellen `news_fetch_run`, `news_item`, `news_link`, Migration 0034). Abruf im Takt, portfolio,
+> Endpunkte und Ansicht folgen mit D6.3 bis D6.5.
 
 ## Ziel
 
@@ -72,14 +76,26 @@ portfolio ─ va.portfolio.depot.news {depot_id, count, adhoc} ─► web-api �
 
 | Tabelle | Schema | Inhalt | Schreibweise |
 |---|---|---|---|
-| `news_fetch_run` | `market_data` | id, provider, started_at, finished_at, status, items, errors | anfügen, Abschluss wie `fetch_run` |
-| `news_item` | `market_data` | id, provider, provider_id, url, url_hash (eindeutig), title, snippet, published_at, fetched_at, language, kind | anfügen |
-| `news_link` | `market_data` | news_id, isin, matched_by, confidence | anfügen |
+| `news_fetch_run` | `market_data` | id, provider, started_at, finished_at, status (`success`, `partial`, `failed`), item_count und link_count (neue Zeilen), error_count, errors (ISIN und Meldung) | anfügen, mit Ende und Ergebnis in einem Schritt wie `price_run` (seit D6.2) |
+| `news_item` | `market_data` | id, provider, provider_id, url (kanonisch), url_hash (eindeutig), dedupe_key (eindeutig: Schlagzeile, Quelle, Tag), title, snippet (höchstens 300 Zeichen, Prüfung in der Datenbank), published_at, fetched_at, source, language, kind, news_fetch_run_id | anfügen (seit D6.2) |
+| `news_link` | `market_data` | news_id, isin, matched_by, relevance (`main`, `mention`), confidence, news_fetch_run_id; eindeutig je Meldung, ISIN und Herkunft | anfügen (seit D6.2) |
 | `news_view` | `portfolio` | news_id, isin, title, url, source, published_at, kind, received_at | anfügen |
 | `news_read_marker` | `portfolio` | user_id, depot_id, read_until, at | anfügen, gültig ist die jüngste Zeile |
 
 Mengen: bei 200 Wertpapieren und etwa 5 Meldungen pro Tag rund 1.000 Zeilen am Tag, weniger als
 200 MB im Jahr. Gelöscht wird nichts.
+
+**Umgesetzt (28.11.2026, D6.2):** Abweichend vom Entwurf schließt kein UPDATE den Abruflauf ab,
+er entsteht mit Ende und Ergebnis in einem Schritt: Was neu ist, prüft der Speicher vorher, dann
+kommen Lauf, Meldungen und Zuordnungen in einer Transaktion. Gefragt werden nur Aktien
+(`query_symbol` aus der Abdeckung), Yahoo hat für ETFs keine Meldungen. Zugeordnet wird nur über
+Symbole, die die Quelle nennt, und über das gefragte Wertpapier; ein Symbol ohne Börsenendung
+(`SAP`) wird nicht abgeleitet, sonst träfe `ALV` (Autoliv) die Allianz. Eine Zuordnung nur, weil
+das Wertpapier gefragt war, zählt mit `confidence` 0,5. Hauptthema ist eine Meldung, wenn der Name
+in der Schlagzeile steht, wenn die Quelle das Wertpapier unter höchstens zwei verschiedenen Titeln
+nennt (Yahoo nennt manche doppelt) oder wenn sie gar keinen Titel nennt; nennt sie nur andere,
+ist es eine Erwähnung. Arten aus yfinance: `company` für die Verbreiter von
+Unternehmensmeldungen (`NEWS_COMPANY_WIRES`), sonst `press`; Sprache `en`.
 
 ## API
 

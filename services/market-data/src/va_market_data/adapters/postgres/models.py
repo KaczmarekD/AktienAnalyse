@@ -20,7 +20,9 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
+from va_market_data.application.news import NEWS_RUN_STATUSES
 from va_market_data.domain.consensus import CONSENSUS_KINDS, CONSENSUS_STATUSES
+from va_market_data.domain.news import MATCHED_BY, MAX_SNIPPET, MAX_TITLE, NEWS_KINDS, RELEVANCES
 from va_market_data.domain.securities import ASSET_CLASSES
 from va_platform.db import Base, in_values
 from va_platform.messaging import InboxMixin, OutboxMixin, outbox_table_args
@@ -467,6 +469,83 @@ class EtfCompositionRow(Base):
     holdings: Mapped[dict[str, Any]]
     weights: Mapped[dict[str, Any]]
     fetched_at: Mapped[datetime]
+
+
+class NewsFetchRun(Base):
+    """D6.2: ein Abruf der News je Quelle. Nur angefuegt, mit Ende, Ergebnis und den Fehlern je
+    Wertpapier in einem Schritt (wie ``price_run``, kein spaeteres Abschliessen)."""
+
+    __tablename__ = "news_fetch_run"
+    __table_args__ = (
+        CheckConstraint(in_values("status", NEWS_RUN_STATUSES), name="status"),
+        {"schema": "market_data"},
+    )
+
+    id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
+    provider: Mapped[str]
+    started_at: Mapped[datetime]
+    finished_at: Mapped[datetime]
+    status: Mapped[str]
+    item_count: Mapped[int]  # neue Meldungen
+    link_count: Mapped[int]  # neue Zuordnungen
+    error_count: Mapped[int]
+    errors: Mapped[Any] = mapped_column(JSONB)  # [{"isin": ..., "message": ...}], ohne Nutzer
+
+
+class NewsItem(Base):
+    """D6.2 (NEWS-01, 04): eine Meldung, einmal je kanonischer URL und je Schlagzeile, Quelle und
+    Tag. Kein Volltext: hoechstens 300 Zeichen Auszug, das prueft die Datenbank."""
+
+    __tablename__ = "news_item"
+    __table_args__ = (
+        UniqueConstraint("url_hash", name="uq_news_item_url_hash"),
+        UniqueConstraint("dedupe_key", name="uq_news_item_dedupe_key"),
+        CheckConstraint(in_values("kind", NEWS_KINDS), name="kind"),
+        CheckConstraint(
+            f"snippet IS NULL OR char_length(snippet) <= {MAX_SNIPPET}", name="snippet_length"
+        ),
+        CheckConstraint(f"char_length(title) <= {MAX_TITLE}", name="title_length"),
+        {"schema": "market_data"},
+    )
+
+    id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
+    provider: Mapped[str]
+    provider_id: Mapped[str]
+    url: Mapped[str]
+    url_hash: Mapped[str]
+    dedupe_key: Mapped[str]
+    title: Mapped[str]
+    snippet: Mapped[str | None]
+    published_at: Mapped[datetime] = mapped_column(index=True)
+    fetched_at: Mapped[datetime]
+    source: Mapped[str]
+    language: Mapped[str]
+    kind: Mapped[str]
+    news_fetch_run_id: Mapped[int] = mapped_column(ForeignKey("market_data.news_fetch_run.id"))
+
+
+class NewsLink(Base):
+    """D6.2 (NEWS-05, 13): Zuordnung einer Meldung zu einer ISIN mit Herkunft und Relevanz, je
+    Meldung, ISIN und Herkunft einmal."""
+
+    __tablename__ = "news_link"
+    __table_args__ = (
+        UniqueConstraint(
+            "news_id", "isin", "matched_by", name="uq_news_link_news_id_isin_matched_by"
+        ),
+        CheckConstraint(in_values("matched_by", MATCHED_BY), name="matched_by"),
+        CheckConstraint(in_values("relevance", RELEVANCES), name="relevance"),
+        CheckConstraint("confidence >= 0 AND confidence <= 1", name="confidence"),
+        {"schema": "market_data"},
+    )
+
+    id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
+    news_id: Mapped[int] = mapped_column(ForeignKey("market_data.news_item.id"))
+    isin: Mapped[str] = mapped_column(index=True)
+    matched_by: Mapped[str]
+    relevance: Mapped[str]
+    confidence: Mapped[float]
+    news_fetch_run_id: Mapped[int] = mapped_column(ForeignKey("market_data.news_fetch_run.id"))
 
 
 class MarketDataOutbox(OutboxMixin, Base):
