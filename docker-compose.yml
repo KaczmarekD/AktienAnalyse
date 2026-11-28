@@ -234,6 +234,8 @@ services:
       WEB_API_SCHEDULE: ${CRON_SCHEDULE:-30 7 * * 6}
       # D2.3: Tageskurse der Abdeckung an Handelstagen nach Xetra-Schluss
       WEB_API_PRICE_SCHEDULE: ${PRICE_SCHEDULE:-30 22 * * 1-5}
+      # D6.3: News der Abdeckung alle vier Stunden von 6 bis 22 Uhr
+      WEB_API_NEWS_SCHEDULE: ${NEWS_SCHEDULE:-0 6-22/4 * * *}
       WEB_API_OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER:-none}
       # D2.2: Grenze des Watchdogs fuer den Abruf; mit vielen Titeln in der Abdeckung erhoehen
       WEB_API_WATCHDOG_FETCH_MINUTES: ${WATCHDOG_FETCH_MINUTES:-45}

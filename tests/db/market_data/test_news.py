@@ -103,7 +103,7 @@ class TestWrite:
             status="partial",
         )
         assert run_id > 0
-        assert [new for _, _, new in stored] == [True, True]
+        assert [s.new for s in stored] == [True, True]
         assert (_count(engine, "news_item"), _count(engine, "news_link")) == (2, 3)
         with engine.connect() as conn:
             run = conn.execute(
@@ -123,7 +123,9 @@ class TestWrite:
     def test_a_second_run_adds_only_new_links(self, store, engine):
         _write(store, [_entry(1)])
         _, stored = _write(store, [_entry(1, query=ALV, tickers=("SAP",))])
-        assert [new for _, _, new in stored] == [False]
+        assert [(s.new, [link.isin for link in s.new_links]) for s in stored] == [
+            (False, [ALV.isin])
+        ]
         assert (_count(engine, "news_item"), _count(engine, "news_link")) == (1, 2)
         _write(store, [_entry(1)])
         assert _count(engine, "news_link") == 2

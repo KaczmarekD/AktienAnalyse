@@ -29,6 +29,8 @@ from va_contracts.events.v1 import (
     EMAIL_CONFIRMATION_REQUESTED,
     EVENTS,
     FETCH_PROGRESSED,
+    NEWS_COLLECTED,
+    NEWS_REQUESTED,
     PLACEMENTS_UPDATED,
     PRICES_COMPLETED,
     PRICES_REQUESTED,
@@ -47,6 +49,10 @@ from va_contracts.events.v1 import (
     EmailConfirmationRequestedV1,
     FetchProgressedV1,
     FundamentalsV1,
+    NewsCollectedV1,
+    NewsItemV1,
+    NewsLinkV1,
+    NewsRequestedV1,
     PlacementsUpdatedV1,
     PlacementV1,
     PricesCompletedV1,
@@ -291,6 +297,31 @@ def _examples() -> dict[str, Contract]:
             fundamentals=funds[:1],
             isins={funds[0].symbol: "US0378331005"},
         ),
+        NEWS_REQUESTED.type: NewsRequestedV1(slot=datetime(2026, 11, 28, 9, 0, tzinfo=UTC)),
+        NEWS_COLLECTED.type: NewsCollectedV1(
+            slot=datetime(2026, 11, 28, 9, 0, tzinfo=UTC),
+            items=[
+                NewsItemV1(
+                    news_id=7,
+                    title="Made-up headline for the contract",
+                    url="https://finance.example.com/news/7.html",
+                    source="Example Wire",
+                    published_at=datetime(2026, 11, 27, 14, 3, tzinfo=UTC),
+                    kind="press",
+                    language="en",
+                    snippet="Invented text, only for the test.",
+                    links=[
+                        NewsLinkV1(
+                            isin="DE0007164600",
+                            matched_by="source_symbol",
+                            relevance="main",
+                            confidence=1.0,
+                        )
+                    ],
+                )
+            ],
+            status={"yahoo": "partial"},
+        ),
         ANALYSIS_COMPLETED.type: AnalysisCompletedV1(
             depot_id=3, owner_user_id=1, analysis_run_id=17, critical=1, warning=2, info=4, new=2
         ),
@@ -424,6 +455,9 @@ class TestEventCatalog:
             "marketdata.coverage.fetched",
             "scoring.placements.updated",
             "portfolio.analysis.completed",  # D5.2: nur IDs und Zahlen
+            # D6.3: News im Takt, nur ueber Wertpapiere
+            "marketdata.news.requested",
+            "marketdata.news.collected",
         }
         for event_type, spec in EVENTS.items():
             assert spec.type == event_type

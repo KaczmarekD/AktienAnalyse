@@ -29,6 +29,8 @@ from va_contracts.events.v1 import (
     COVERAGE_CHANGED,
     COVERAGE_FETCHED,
     FETCH_PROGRESSED,
+    NEWS_COLLECTED,
+    NEWS_REQUESTED,
     PRICES_COMPLETED,
     PRICES_REQUESTED,
     RUN_FAILED,
@@ -39,6 +41,9 @@ from va_contracts.events.v1 import (
     FetchProgressedV1,
     FundamentalsV1,
     FxDailyV1,
+    NewsCollectedV1,
+    NewsItemV1,
+    NewsLinkV1,
     PricesCompletedV1,
     RunFailedV1,
     SecuritiesUpdatedV1,
@@ -61,12 +66,14 @@ if TYPE_CHECKING:
     from va_contracts import Envelope
     from va_contracts.events.v1 import (
         CoverageChangedV1,
+        NewsRequestedV1,
         PricesRequestedV1,
         ScreeningRunRequestedV1,
     )
     from va_platform.bus import EventBus
 
     from ..application.coverage import CoverageStore, CoverageUpdate
+    from ..application.news import NewsCollection, StoredNews
     from ..application.ports import Fetch, SnapshotStore
     from ..application.prices import PricesResult
     from ..application.securities import RefreshResult
@@ -281,6 +288,66 @@ class PricesRequestedHandler:
             price_run_ids=result.price_run_ids or [result.price_run_id],
         )
         self._bus.publish(follow_up(env, PRICES_COMPLETED, completed, source=SOURCE))
+
+
+# D6.3: hoechstens so viele Meldungen je Event (NATS: 1 MB)
+MAX_NEWS_PER_EVENT = 100
+
+
+def _news_v1(stored: StoredNews) -> NewsItemV1:
+    item = stored.entry.item
+    return NewsItemV1(
+        news_id=stored.news_id,
+        title=item.title,
+        url=item.url,
+        source=item.source,
+        published_at=item.published_at,
+        kind=item.kind,
+        language=item.language,
+        snippet=item.snippet,
+        links=[
+            NewsLinkV1(
+                isin=link.isin,
+                matched_by=link.matched_by,
+                relevance=link.relevance,
+                confidence=link.confidence,
+            )
+            for link in stored.new_links
+        ],
+    )
+
+
+class NewsRequestedHandler:
+    """D6.3: ``marketdata.news.requested`` -> News der Abdeckung -> ``marketdata.news.collected``.
+
+    ``collect`` ruft alle Quellen ab und speichert (``collect_news``, verdrahtet in
+    ``entrypoints.service``). Gemeldet werden nur neue Meldungen und neue Zuordnungen, in Events zu
+    hoechstens ``MAX_NEWS_PER_EVENT``; ohne Neues kein Event. Eine Quelle, die ausfaellt, kostet
+    nur sich selbst; einen Run gibt es hier nicht.
+    """
+
+    def __init__(self, bus: EventBus, *, collect: Callable[[], NewsCollection]) -> None:
+        self._bus = bus
+        self._collect = collect
+
+    def subscribe(self) -> None:
+        self._bus.subscribe(NEWS_REQUESTED, CONSUMER, self)
+
+    def __call__(self, env: Envelope[NewsRequestedV1]) -> None:
+        result = self._collect()
+        fresh = [_news_v1(stored) for stored in result.stored if stored.new_links]
+        log.info(
+            "News: %d Meldungen mit neuen Zuordnungen (%s)",
+            len(fresh),
+            ", ".join(f"{name} {status}" for name, status in sorted(result.status.items())),
+        )
+        for start in range(0, len(fresh), MAX_NEWS_PER_EVENT):
+            data = NewsCollectedV1(
+                slot=env.data.slot,
+                items=fresh[start : start + MAX_NEWS_PER_EVENT],
+                status=dict(result.status),
+            )
+            self._bus.publish(follow_up(env, NEWS_COLLECTED, data, source=SOURCE))
 
 
 class CoverageChangedHandler:

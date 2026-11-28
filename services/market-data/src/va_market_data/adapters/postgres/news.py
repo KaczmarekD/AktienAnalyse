@@ -19,6 +19,7 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from va_platform.db import session_scope
 
+from ...application.news import StoredNews
 from ...domain.news import NewsEntry, NewsLink, NewsRef
 from .models import Listing as ListingRow
 from .models import NewsFetchRun, NewsItem
@@ -30,7 +31,7 @@ if TYPE_CHECKING:
 
     from sqlalchemy import Connection, Engine
 
-    from ...application.news import NewsRunStatus, StoredNews
+    from ...application.news import NewsRunStatus
 
 
 class PostgresNewsStore:
@@ -116,7 +117,7 @@ class PostgresNewsStore:
                 news_id = known_id if known_id is not None else _insert_item(conn, entry, run_id)
                 for link in links:
                     _insert_link(conn, news_id, link, run_id)
-                stored.append((news_id, entry, known_id is None))
+                stored.append(StoredNews(news_id, entry, known_id is None, tuple(links)))
         return int(run_id), stored
 
 

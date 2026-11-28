@@ -12,16 +12,17 @@ from __future__ import annotations
 import logging
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from typing import Literal, Protocol
 
-from ..domain.news import NewsEntry, NewsRef, RawNews, merge, normalize
+from ..domain.news import NewsEntry, NewsLink, NewsRef, RawNews, merge, normalize
 
 log = logging.getLogger(__name__)
 
 NewsRunStatus = Literal["success", "partial", "failed"]
 NEWS_RUN_STATUSES: tuple[NewsRunStatus, ...] = ("success", "partial", "failed")
 MAX_ERROR = 200  # Zeichen je Fehlermeldung im Abruflauf
+NEWS_LOOKBACK = timedelta(days=7)  # D6.3: aeltere Meldungen speichert der Abruf nicht
 
 
 @dataclass(frozen=True)
@@ -42,7 +43,15 @@ class NewsProvider(Protocol):
     def fetch(self, securities: Sequence[NewsRef], since: datetime) -> NewsBatch: ...
 
 
-StoredNews = tuple[int, NewsEntry, bool]  # news_id, Meldung mit Zuordnungen, neu angelegt
+@dataclass(frozen=True)
+class StoredNews:
+    """Eine gespeicherte Meldung: ihre ID, ob sie neu ist und ihre in diesem Lauf neuen
+    Zuordnungen (bei einer neuen Meldung alle)."""
+
+    news_id: int
+    entry: NewsEntry
+    new: bool
+    new_links: tuple[NewsLink, ...]
 
 
 class NewsStore(Protocol):

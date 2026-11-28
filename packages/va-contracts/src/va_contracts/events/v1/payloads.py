@@ -313,6 +313,54 @@ class PlacementsUpdatedV1(Contract):
     placements: list[PlacementV1] = Field(default_factory=list)
 
 
+class NewsRequestedV1(Contract):
+    """web-api -> market-data (D6.3): News der Abdeckung holen. ``slot`` ist der Termin des
+    Schedulers (``WEB_API_NEWS_SCHEDULE``)."""
+
+    slot: datetime
+
+
+# D6.3: Arten, Herkunft und Relevanz einer Meldung wie in va_market_data.domain.news (ein Test
+# haelt beide gleich)
+NewsKind = Literal["adhoc", "directors_dealings", "voting_rights", "company", "press"]
+NewsMatchedBy = Literal["source_symbol", "disclosure", "name"]
+NewsRelevance = Literal["main", "mention"]
+
+
+class NewsLinkV1(Contract):
+    """Zuordnung einer Meldung zu einem Wertpapier (NEWS-05, 13)."""
+
+    isin: IsinStr
+    matched_by: NewsMatchedBy
+    relevance: NewsRelevance
+    confidence: float = Field(ge=0, le=1)
+
+
+class NewsItemV1(Contract):
+    """Eine Meldung ohne Volltext (NEWS-01): Schlagzeile, Quelle, Zeitpunkt, Link, Art, Sprache,
+    hoechstens 300 Zeichen Auszug. ``links``: die in diesem Abruf neuen Zuordnungen."""
+
+    news_id: PositiveId
+    title: str = Field(max_length=500)
+    url: str = Field(max_length=2000)
+    source: str
+    published_at: datetime
+    kind: NewsKind
+    language: str
+    snippet: str | None = Field(default=None, max_length=300)
+    links: list[NewsLinkV1] = Field(default_factory=list)
+
+
+class NewsCollectedV1(Contract):
+    """market-data -> portfolio (D6.4): neue Meldungen und Zuordnungen eines Abrufs, hoechstens 100
+    je Event (die Grenze von NATS liegt bei 1 MB). Nur ueber Wertpapiere, nichts ueber Nutzer;
+    ``status`` je Quelle."""
+
+    slot: datetime
+    items: list[NewsItemV1] = Field(default_factory=list)
+    status: dict[str, Literal["success", "partial", "failed"]] = Field(default_factory=dict)
+
+
 class SecuritiesUpdatedV1(Contract):
     """market-data -> portfolio (ab D3): Stammdaten und ETF-Daten der Abdeckung (D2.4).
 

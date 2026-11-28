@@ -70,7 +70,7 @@ from .realtime import endpoint
 from .realtime.hub import HubBroadcaster, WebSocketHub
 from .realtime.replay import NatsReplayer
 from .rpc import RemoteDepots, RemoteReads, RemoteScoring, RemoteSecurities
-from .runs import PriceScheduler, RunManager
+from .runs import NewsScheduler, PriceScheduler, RunManager
 from .security import JsonOnlyMiddleware, OriginCheckMiddleware
 from .settings import WebApiSettings
 
@@ -132,20 +132,23 @@ def _rpc_bus(url: str) -> NatsBus:
 
 
 async def _keep_runs(
-    manager: RunManager, schedule: Schedule | None, prices: PriceScheduler | None = None
+    manager: RunManager,
+    schedule: Schedule | None,
+    *schedulers: PriceScheduler | NewsScheduler,
 ) -> None:
     """Takt der Run-Verwaltung (P4.7): Scheduler, Watchdog, Outbox; seit D2.3 auch der Termin
-    der Tageskurse. Ein Fehler (etwa die Datenbank weg) kostet nur diesen Takt."""
+    der Tageskurse, seit D6.3 der News. Ein Fehler (etwa die Datenbank weg) kostet nur diesen
+    Takt."""
     while True:
         try:
             await asyncio.to_thread(manager.tick, schedule)
         except Exception:
             log.warning("Takt der Run-Verwaltung fehlgeschlagen", exc_info=True)
-        if prices is not None:
+        for scheduler in schedulers:
             try:
-                await asyncio.to_thread(prices.tick)
+                await asyncio.to_thread(scheduler.tick)
             except Exception:
-                log.warning("Takt der Tageskurse fehlgeschlagen", exc_info=True)
+                log.warning("Takt von %s fehlgeschlagen", type(scheduler).__name__, exc_info=True)
         await asyncio.sleep(RUNS_TICK_SECONDS)
 
 
@@ -259,8 +262,14 @@ def create_app(
                 settings.prices_schedule,
                 publisher=lambda: _publisher(app),
             )
+            # D6.3: Termin der News, im selben Takt
+            news = NewsScheduler(
+                app.state.projections_engine,
+                settings.news_fetch_schedule,
+                publisher=lambda: _publisher(app),
+            )
             tasks.append(
-                asyncio.create_task(_keep_runs(app.state.runs, settings.run_schedule, prices))
+                asyncio.create_task(_keep_runs(app.state.runs, settings.run_schedule, prices, news))
             )
             if app.state.identity is not None:
                 tasks.append(asyncio.create_task(_keep_identity_outbox(app, app.state.identity)))

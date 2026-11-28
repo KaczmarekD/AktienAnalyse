@@ -1,0 +1,152 @@
+{
+  "$defs": {
+    "NewsItemV1": {
+      "description": "Eine Meldung ohne Volltext (NEWS-01): Schlagzeile, Quelle, Zeitpunkt, Link, Art, Sprache,\nhoechstens 300 Zeichen Auszug. ``links``: die in diesem Abruf neuen Zuordnungen.",
+      "properties": {
+        "kind": {
+          "enum": [
+            "adhoc",
+            "directors_dealings",
+            "voting_rights",
+            "company",
+            "press"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "language": {
+          "title": "Language",
+          "type": "string"
+        },
+        "links": {
+          "items": {
+            "$ref": "#/$defs/NewsLinkV1"
+          },
+          "title": "Links",
+          "type": "array"
+        },
+        "news_id": {
+          "minimum": 1,
+          "title": "News Id",
+          "type": "integer"
+        },
+        "published_at": {
+          "format": "date-time",
+          "title": "Published At",
+          "type": "string"
+        },
+        "snippet": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Snippet"
+        },
+        "source": {
+          "title": "Source",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 500,
+          "title": "Title",
+          "type": "string"
+        },
+        "url": {
+          "maxLength": 2000,
+          "title": "Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "news_id",
+        "title",
+        "url",
+        "source",
+        "published_at",
+        "kind",
+        "language"
+      ],
+      "title": "NewsItemV1",
+      "type": "object"
+    },
+    "NewsLinkV1": {
+      "description": "Zuordnung einer Meldung zu einem Wertpapier (NEWS-05, 13).",
+      "properties": {
+        "confidence": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "isin": {
+          "pattern": "^[A-Z]{2}[A-Z0-9]{9}[0-9]$",
+          "title": "Isin",
+          "type": "string"
+        },
+        "matched_by": {
+          "enum": [
+            "source_symbol",
+            "disclosure",
+            "name"
+          ],
+          "title": "Matched By",
+          "type": "string"
+        },
+        "relevance": {
+          "enum": [
+            "main",
+            "mention"
+          ],
+          "title": "Relevance",
+          "type": "string"
+        }
+      },
+      "required": [
+        "isin",
+        "matched_by",
+        "relevance",
+        "confidence"
+      ],
+      "title": "NewsLinkV1",
+      "type": "object"
+    }
+  },
+  "description": "market-data -> portfolio (D6.4): neue Meldungen und Zuordnungen eines Abrufs, hoechstens 100\nje Event (die Grenze von NATS liegt bei 1 MB). Nur ueber Wertpapiere, nichts ueber Nutzer;\n``status`` je Quelle.",
+  "properties": {
+    "items": {
+      "items": {
+        "$ref": "#/$defs/NewsItemV1"
+      },
+      "title": "Items",
+      "type": "array"
+    },
+    "slot": {
+      "format": "date-time",
+      "title": "Slot",
+      "type": "string"
+    },
+    "status": {
+      "additionalProperties": {
+        "enum": [
+          "success",
+          "partial",
+          "failed"
+        ],
+        "type": "string"
+      },
+      "title": "Status",
+      "type": "object"
+    }
+  },
+  "required": [
+    "slot"
+  ],
+  "title": "NewsCollectedV1",
+  "type": "object"
+}

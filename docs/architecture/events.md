@@ -82,6 +82,8 @@ haben (`EventSpec.max_age`): Der `ReliableBus` überspringt es erst danach, nich
 | `va.screening.run.failed` | jede Stufe, Watchdog | notification, web-api | run_id (leer genau bei Rescore), trigger, options, stage, reason (z. B. `timeout`, `no_data`), scoring_run_id, detail (Traceback für die Fehlermail) |
 | `va.marketdata.prices.requested` (D2.3, 24 h) | web-api (Scheduler, Outbox im Schema `web`) | market-data | slot (Termin), trade_date |
 | `va.marketdata.prices.completed` (D2.3, 24 h) | market-data | portfolio (seit D3.4: `price_view`, `fx_view`), web-api | price_run_id, trade_date, closes[] (isin, symbol, trade_date, close in Hauptwährung, currency, seit D2.5 percent_of_par für Anleihen, seit D3.4 source: `yahoo`/`bundesbank`), fx[] (currency, rate_to_eur), missing[] (ISINs ohne Kurs), seit D2.5 price_run_ids (Yahoo und Bundesbank) |
+| `va.marketdata.news.requested` (D6.3, 4 h) | web-api (Scheduler, Outbox im Schema `web`) | market-data | slot (Termin) |
+| `va.marketdata.news.collected` (D6.3, 7 Tage) | market-data (nach einem Abruf, nur mit Neuem) | portfolio (ab D6.4) | slot, items[] (höchstens 100: news_id, title, url, source, published_at, kind, language, snippet bis 300 Zeichen, links[] mit isin, matched_by, relevance, confidence: nur die in diesem Abruf neuen Zuordnungen), status je Quelle (`success`, `partial`, `failed`); kein Volltext, keine Nutzer |
 | `va.marketdata.securities.updated` (D2.4, 7 Tage) | market-data (Wochenlauf, vor `snapshot.completed`; seit D3.3 auch für neue Wertpapiere der Abdeckung) | portfolio (seit D3.4: `security_view`), web-api | as_of, securities[] (`SecurityV1`: Stammdaten, Listings, bei Anleihen `bond`, bei ETFs `etf` mit Fondsdaten, Gewichten je Sektor, Land und Anlageklasse, den zehn größten Positionen und ihrer Anzahl), missing[] (ISINs ohne Stammdaten, nur im ersten Event); höchstens 50 Wertpapiere je Event |
 | `va.portfolio.depot.changed` (D3.1, 24 h) | portfolio (Outbox im Schema `portfolio`) | web-api (seit D3.2: an `user:<id>` des Besitzers) | depot_id, owner_user_id, change (`created`, `renamed`, `archived`, `restored`, `holdings`), version; keine Namen, Mengen oder Beträge |
 | `va.portfolio.coverage.changed` (D3.3, 7 Tage) | portfolio (Outbox, bei jeder Änderung der Menge, beim Start und täglich) | market-data | isins[]: alle ISINs der neuesten Depotstände aktiver Depots und Beobachtungslisten, aller Nutzer zusammen, sortiert; keine Nutzer, Depots oder Mengen. market-data übernimmt die Menge als neue Fassung der Abdeckung, eine ältere Meldung als die jüngste Fassung ändert nichts |
@@ -247,7 +249,7 @@ NATS. Er umhüllt den Bus je Service, mit Inbox und Outbox aus dessen Schema.
 
 | Consumer (durable) | Filter | Besonderheit |
 |---|---|---|
-| `market-data` | `va.screening.run.requested`, seit D2.3 `va.marketdata.prices.requested`, seit D3.3 `va.portfolio.coverage.changed` | Der Abruf dauert Minuten. Währenddessen In-Progress-Acks senden, sonst stellt JetStream nach `ack_wait` erneut zu. Eine neue ISIN der Abdeckung löst market-data selbst auf (eigene Wertpapiere, sonst ESMA FIRDS und OpenFIGI) und frischt ihre Stammdaten gleich auf (`va.marketdata.securities.updated`). |
+| `market-data` | `va.screening.run.requested`, seit D2.3 `va.marketdata.prices.requested`, seit D3.3 `va.portfolio.coverage.changed`, seit D6.3 `va.marketdata.news.requested` | Der Abruf dauert Minuten (die News seit D6.3 höchstens 10). Währenddessen In-Progress-Acks senden, sonst stellt JetStream nach `ack_wait` erneut zu. Eine neue ISIN der Abdeckung löst market-data selbst auf (eigene Wertpapiere, sonst ESMA FIRDS und OpenFIGI) und frischt ihre Stammdaten gleich auf (`va.marketdata.securities.updated`). |
 | `scoring` | `va.marketdata.snapshot.completed`, seit D4.6 `va.marketdata.coverage.fetched` | speichert den Snapshot zusätzlich lokal, für Vorschau und Rescore; seit D4.6 ordnet es sofort geholte Aktien gegen den jüngsten Bewertungslauf ein (`scoring.placements.updated`) |
 | `portfolio` | `va.marketdata.securities.updated`, `va.marketdata.prices.completed`, seit D4.2 `va.scoring.run.completed`, seit D4.6 `va.scoring.placements.updated` | seit D3.4: Kopien von Stammdaten, Kursen und Währungskursen (`security_view`, `price_view`, `fx_view`) für die Bewertung der Depots, seit D4.2 die Scores (`score_view`: Ranking-Zeilen und Einordnungen mit ISIN); keine Folge-Events |
 | `notification` | `va.scoring.run.completed`, `va.screening.run.failed` | ignoriert `trigger=rescore`, bei `dry_run` nur rendern und speichern |
@@ -291,7 +293,7 @@ Nutzername in der `NATS_URL` des Dienstes.
 | `portfolio` (D3.1) | `va.portfolio.>`, `va.screening.run.failed` | Consumer `portfolio` (seit D3.4, seit D4.2 auch `va.scoring.run.completed`) | antwortet auf `rpc.va.portfolio.>` |
 | `scoring` | `va.scoring.>`, `va.screening.run.failed` | Consumer `scoring` | antwortet auf `rpc.va.scoring.>` |
 | `notification` | `va.notification.>`, `va.screening.run.failed` | Consumer `notification`, seit D1.6 `notification-private` (`VA_PRIVATE`) | antwortet auf `rpc.va.notification.>` |
-| `web-api` | `va.screening.run.requested`, `va.screening.run.failed`, seit D1.6 `priv.va.identity.>`, seit D2.3 `va.marketdata.prices.requested` | Consumer `web-api`, `live.va.>`, einzelne Nachrichten aus `VA_EVENTS` (Nachspielen); nichts aus `VA_PRIVATE` | fragt `rpc.va.scoring.>`, `rpc.va.notification.>`, seit D2.1 `rpc.va.marketdata.>`, seit D3.1 `rpc.va.portfolio.>` |
+| `web-api` | `va.screening.run.requested`, `va.screening.run.failed`, seit D1.6 `priv.va.identity.>`, seit D2.3 `va.marketdata.prices.requested`, seit D6.3 `va.marketdata.news.requested` | Consumer `web-api`, `live.va.>`, einzelne Nachrichten aus `VA_EVENTS` (Nachspielen); nichts aus `VA_PRIVATE` | fragt `rpc.va.scoring.>`, `rpc.va.notification.>`, seit D2.1 `rpc.va.marketdata.>`, seit D3.1 `rpc.va.portfolio.>` |
 | `batch` | alles | alles | alles |
 
 - **Inbox:** Antworten (JetStream-API, RPC) gehen an `_INBOX.<nutzer>`; jeder darf nur seine
@@ -327,6 +329,12 @@ Handelstagen nach Xetra-Schluss `marketdata.prices.requested` an. `web.price_req
 Termin fest (eindeutig), Zeile und Event entstehen in einer Transaktion. Feiertage kennt der
 Scheduler nicht; Yahoo liefert dann den letzten Handelstag, dessen Kurse schon gespeichert
 sind. Lokal und im E2E-Stack ist der Termin leer (aus).
+
+**News (seit D6.3, `va_web_api.runs.NewsScheduler`):** im selben Takt. `WEB_API_NEWS_SCHEDULE`
+(Standard `0 6-22/4 * * *`, also 6, 10, 14, 18 und 22 Uhr) stößt `marketdata.news.requested` an,
+`web.news_request` hält den Termin fest (eindeutig), Zeile und Event in einer Transaktion. Ein
+Termin, der älter als vier Stunden ist, ist mit dem nächsten überholt (`max_age`). Lokal und im
+E2E-Stack ist der Termin leer (aus).
 
 Seit P4.7 in `va_web_api.runs`. Beides läuft nur mit NATS und Projektions-Datenbank, in einer
 Hintergrund-Aufgabe des web-api (Takt 60 s). Ausgeführt werden die Runs vom Dienste-Prozess

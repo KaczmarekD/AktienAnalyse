@@ -51,6 +51,8 @@ class WebApiSettings(BaseSettings):
     schedule_timezone: str = "Europe/Berlin"
     # D2.3: Tageskurse an Handelstagen nach Xetra-Schluss, in schedule_timezone. Leer: aus
     price_schedule: str = "30 22 * * 1-5"
+    # D6.3: News der Abdeckung alle vier Stunden von 6 bis 22 Uhr, in schedule_timezone. Leer: aus
+    news_schedule: str = "0 6-22/4 * * *"
     # P4.7: So lange darf eine Stufe dauern, dann meldet der Watchdog den Run als gescheitert
     watchdog_fetch_minutes: float = Field(default=45, gt=0)
     watchdog_scoring_minutes: float = Field(default=5, gt=0)
@@ -74,11 +76,17 @@ class WebApiSettings(BaseSettings):
     def _schedule_is_valid(self) -> Self:
         _ = self.run_schedule  # ungueltiger Ausdruck oder Zeitzone: ValueError beim Start
         _ = self.prices_schedule
+        _ = self.news_fetch_schedule
         return self
 
     @property
     def prices_schedule(self) -> Schedule | None:
         expression = self.price_schedule.strip()
+        return Schedule(expression, self.schedule_timezone) if expression else None
+
+    @property
+    def news_fetch_schedule(self) -> Schedule | None:
+        expression = self.news_schedule.strip()
         return Schedule(expression, self.schedule_timezone) if expression else None
 
     @property

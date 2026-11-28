@@ -4440,6 +4440,22 @@ Spezifikation: [depot/news.md](depot/news.md), Quellen:
   `marketdata.news.collected` (Meldungen mit Zuordnungen, nur über Wertpapiere, nichts über
   Nutzer); `nats.conf`, `events.md`, docker-compose.
 - **Review:** `/code-review high`.
+- **Umgesetzt (28.11.2026):** wie im Entwurf, dazu:
+  - Migration 0035 (`web.news_request`: Termin als Schlüssel, nur anfügen wie
+    `web.price_request`).
+  - `marketdata.news.requested` verfällt nach 4 h (der nächste Termin holt dasselbe),
+    `news.collected` nach 7 Tagen. Gemeldet werden nur Meldungen mit neuen Zuordnungen
+    (`StoredNews.new_links`), höchstens 100 je Event; ohne Neues kein Event.
+  - Lokal und im E2E-Stack ist `WEB_API_NEWS_SCHEDULE` leer, damit nichts zu Yahoo geht.
+  - Consumer `market-data` filtert dazu `va.marketdata.news.requested` (`va_platform.nats`).
+  - **Review (`/code-review high`):** behoben, dass market-data an NATS nicht gestartet wäre (der
+    Filter des Consumers fehlte; ein Test prüft jetzt die Verdrahtung mit allen Adaptern gegen
+    die Filter), und dass ein hängendes Yahoo den Consumer beliebig lange aufhalten konnte
+    (`NEWS_BUDGET`, 10 Minuten). Offen und in news.md vermerkt: Ein Ausfall zwischen Speichern
+    und Outbox verliert die Meldung für portfolio.
+  - Tests: `test_news_handler.py` (Meldung, Aufteilung, kein Event ohne Neues, gleiche Werte in
+    Contract und Domain), DB `tests/db/web_api/test_news_schedule.py`, Contracts mit
+    Schema-Golden, Rechte in `tests/test_nats_permissions.py`.
 
 **D6.4 News in portfolio und Hinweise** (HIN-N01, HIN-N02, NEWS-07 teilweise)
 - **Test:** Consumer `portfolio` mit `news.collected` → `portfolio.news_view` (nur gehaltene

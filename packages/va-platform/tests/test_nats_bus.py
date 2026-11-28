@@ -163,9 +163,10 @@ class TestProvisioning:
         assert stream.storage == StorageType.FILE
         assert stream.max_age == 30 * DAY
         assert stream.duplicate_window == 10 * 60
-        # D2.3: dazu die Tageskurse, D3.3 die Abdeckung von portfolio
+        # D2.3: dazu die Tageskurse, D3.3 die Abdeckung von portfolio, D6.3 die News
         filters = consumer.filter_subjects or [consumer.filter_subject]
         assert sorted(filters) == [
+            "va.marketdata.news.requested",
             "va.marketdata.prices.requested",
             "va.portfolio.coverage.changed",
             RUN_REQUESTED.subject,

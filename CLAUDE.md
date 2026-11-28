@@ -454,7 +454,11 @@ aktuellen, teils nachträglich korrigierten Stand und maximal 4 Geschäftsjahre.
   (`va_market_data.domain.news`: Auszug höchstens 300 Zeichen, nie Volltext), fasst Duplikate
   zusammen (kanonische URL oder Schlagzeile, Quelle und Tag) und ordnet über die Symbole zu, die
   die Quelle nennt (Relevanz Hauptthema oder Erwähnung). Speicher `market_data.news_fetch_run`,
-  `news_item`, `news_link`; ein Ausfall kostet nur die Quelle oder das Wertpapier.
+  `news_item`, `news_link`; ein Ausfall kostet nur die Quelle oder das Wertpapier. Seit D6.3
+  im Takt: Das web-api stößt um 6, 10, 14, 18 und 22 Uhr `marketdata.news.requested` an
+  (`NewsScheduler`, `web.news_request`, `WEB_API_NEWS_SCHEDULE`), market-data holt die letzten
+  7 Tage und meldet nur Neues in `marketdata.news.collected` (höchstens 100 je Event, nur über
+  Wertpapiere).
 - Neu-Berechnungen erzeugen neue Zeilen (z.B. neuer `scoring_run` auf alten
   Abruf), nie Überschreibungen. Abschlusswerte sind versioniert
   (`statement_value`: neue Zeile nur bei geändertem Wert → Restatements sichtbar,

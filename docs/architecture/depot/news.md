@@ -5,8 +5,10 @@
 > [Recherche 11/2026](../../research/2026-11-depot-datenquellen-und-bankzugang.md#news).
 > Umgesetzt: yfinance 1.8 (D6.1); Normieren, Abgleich und Speicher in market-data (D6.2,
 > `va_market_data.domain.news`, `application.news.collect_news`, `adapters.yahoo.YahooNews`,
-> Tabellen `news_fetch_run`, `news_item`, `news_link`, Migration 0034). Abruf im Takt, portfolio,
-> Endpunkte und Ansicht folgen mit D6.3 bis D6.5.
+> Tabellen `news_fetch_run`, `news_item`, `news_link`, Migration 0034); Abruf im Takt (D6.3,
+> `va_web_api.runs.NewsScheduler`, `web.news_request`, Migration 0035, `NewsRequestedHandler`,
+> Events `marketdata.news.requested` und `news.collected`). portfolio, Endpunkte und Ansicht
+> folgen mit D6.4 und D6.5.
 
 ## Ziel
 
@@ -71,6 +73,18 @@ portfolio ─ va.portfolio.depot.news {depot_id, count, adhoc} ─► web-api �
   (`portfolio.news_view`), für Hinweise, Berichte und das UI.
 - Der Abruf läuft unabhängig vom Wochenlauf. Er nutzt keinen Run in `batch.run`, nur einen
   eigenen Abruflauf (`market_data.news_fetch_run`).
+
+**Umgesetzt (28.11.2026, D6.3):** Der Takt ist `0 6-22/4 * * *` in `Europe/Berlin`;
+`web.news_request` hält jeden Termin einmal fest, auch über einen Neustart. Ein Termin, der älter
+als vier Stunden ist, verfällt (`max_age`), der nächste holt dasselbe. market-data fragt die
+letzten 7 Tage (`NEWS_LOOKBACK`) und meldet nur Meldungen mit neuen Zuordnungen, je Event
+höchstens 100, ohne Neues kein Event. `news.collected` trägt je Meldung nur die in diesem Abruf
+neuen Zuordnungen und den Status je Quelle. Lokal und im E2E-Stack ist der Takt aus.
+Der Abruf von Yahoo dauert höchstens 10 Minuten (`NEWS_BUDGET`), der Rest zählt als Fehler: Der
+Consumer `market-data` ist derselbe wie im Wochenlauf und arbeitet ein Event nach dem anderen ab.
+Grenze: Fällt market-data zwischen dem Speichern und der Outbox aus, findet die erneute Zustellung
+nichts Neues mehr, portfolio erfährt diese Meldungen dann nicht. Das Fenster ist kurz; D6.4 prüft,
+ob portfolio die Meldungen seiner Wertpapiere beim Start nachfragt.
 
 ## Datenmodell
 

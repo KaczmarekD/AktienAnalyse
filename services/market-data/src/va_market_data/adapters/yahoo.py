@@ -241,6 +241,10 @@ NEWS_TAB = "news"
 # Yahoo liefert ueber yfinance nur englische Meldungen, mit Locale de-DE keine (Recherche)
 NEWS_LANGUAGE = "en"
 NEWS_PAUSE = 0.5  # Sekunden zwischen zwei Wertpapieren
+# D6.3: Hoechstdauer eines Abrufs; der Consumer von market-data ist derselbe wie im Wochenlauf,
+# ein haengendes Yahoo darf ihn nicht laenger aufhalten. Der Rest zaehlt als Fehler
+NEWS_BUDGET = timedelta(minutes=10)
+NEWS_BUDGET_ERROR = "Zeitbudget des Abrufs erschoepft"
 # Verbreiter von Pflicht- und Unternehmensmeldungen: deren Meldungen sind "company"
 NEWS_COMPANY_WIRES = frozenset(
     {"Business Wire", "PR Newswire", "GlobeNewswire", "ACCESS Newswire", "ACCESSWIRE"}
@@ -1132,18 +1136,29 @@ class YahooNews:
     name = "yahoo"
 
     def __init__(
-        self, *, ticker: Callable[[str], Any] = yf.Ticker, pause: float = NEWS_PAUSE
+        self,
+        *,
+        ticker: Callable[[str], Any] = yf.Ticker,
+        pause: float = NEWS_PAUSE,
+        budget: timedelta = NEWS_BUDGET,
+        timer: Callable[[], float] = time.monotonic,
     ) -> None:
         self._ticker = ticker
         self._pause = pause
+        self._budget = budget.total_seconds()
+        self._timer = timer
 
     def fetch(self, securities: Sequence[NewsRef], since: datetime) -> NewsBatch:
         del since  # Yahoo kennt keinen Zeitraum, es liefert die juengsten
         raw: list[tuple[str, RawNews]] = []
         errors: dict[str, str] = {}
         asked = 0
+        deadline = self._timer() + self._budget
         for ref in securities:
             if ref.asset_class != "equity" or ref.query_symbol is None:
+                continue
+            if self._timer() >= deadline:
+                errors[ref.isin] = NEWS_BUDGET_ERROR
                 continue
             if asked and self._pause:
                 time.sleep(self._pause)

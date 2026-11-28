@@ -84,6 +84,17 @@ class PriceRequest(Base):
     requested_at: Mapped[datetime]
 
 
+class NewsRequest(Base):
+    """D6.3: ein angestossener Termin der News. ``slot`` ist eindeutig wie bei den Tageskursen.
+    Nur zum Anfuegen."""
+
+    __tablename__ = "news_request"
+    __table_args__ = {"schema": "web"}  # noqa: RUF012
+
+    slot: Mapped[datetime] = mapped_column(primary_key=True)
+    requested_at: Mapped[datetime]
+
+
 class RunRequest(Base):
     """Ein Run, den das web-api angelegt hat (P4.7). Nur zum Anfuegen.
 

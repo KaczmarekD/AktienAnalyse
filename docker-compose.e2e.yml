@@ -65,6 +65,7 @@ services:
     environment:
       WEB_API_SCHEDULE: ""  # der Test startet den Lauf selbst
       WEB_API_PRICE_SCHEDULE: ""  # D2.3: keine Tageskurse von Yahoo im Wegwerf-Stack
+      WEB_API_NEWS_SCHEDULE: ""  # D6.3: keine News von Yahoo im Wegwerf-Stack
 
   # P5.2: die drei Services; CI mit ihren Images aus P5.1, lokal aus dem App-Image
   market-data:

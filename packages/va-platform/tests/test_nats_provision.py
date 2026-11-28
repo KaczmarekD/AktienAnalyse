@@ -24,8 +24,9 @@ pytestmark = pytest.mark.skipif(not URL, reason="TEST_NATS_URL nicht gesetzt (ma
 
 DAY = 24 * 60 * 60
 CONSUMERS = {
-    # D2.3: dazu die Tageskurse, D3.3 die Abdeckung von portfolio
+    # D2.3: dazu die Tageskurse, D3.3 die Abdeckung von portfolio, D6.3 die News
     "market-data": [
+        "va.marketdata.news.requested",
         "va.marketdata.prices.requested",
         "va.portfolio.coverage.changed",
         "va.screening.run.requested",

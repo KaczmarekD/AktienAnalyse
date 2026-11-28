@@ -157,6 +157,8 @@ def test_each_service_starts_its_bus_with_its_own_consumer(service):
         ("market-data", "va.marketdata.securities.updated"),  # D2.4: Stammdaten
         ("portfolio", "va.portfolio.depot.changed"),  # D3.1: Depots
         ("portfolio", "va.portfolio.coverage.changed"),  # D3.3: Abdeckung
+        ("web-api", "va.marketdata.news.requested"),  # D6.3: Scheduler der News
+        ("market-data", "va.marketdata.news.collected"),
     ],
 )
 def test_a_service_publishes_its_own_events(service, subject):
@@ -183,6 +185,8 @@ def test_a_service_publishes_its_own_events(service, subject):
         ("market-data", "va.portfolio.depot.changed"),
         ("market-data", "va.portfolio.coverage.changed"),  # D3.3: nur lesen
         ("web-api", "va.portfolio.coverage.changed"),
+        ("scoring", "va.marketdata.news.requested"),  # D6.3
+        ("web-api", "va.marketdata.news.collected"),
     ],
 )
 def test_no_service_publishes_foreign_events(service, subject):

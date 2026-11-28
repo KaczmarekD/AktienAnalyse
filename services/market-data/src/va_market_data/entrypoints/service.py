@@ -10,7 +10,7 @@ Abdeckung von portfolio (``portfolio.coverage.changed``), nur im echten Abruf.
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta
+from datetime import UTC, date, datetime, timedelta
 from functools import cached_property, partial
 from typing import TYPE_CHECKING, Any
 
@@ -25,6 +25,7 @@ from ..adapters.ishares import IsharesFunds, IsharesSource
 from ..adapters.openfigi import OpenFigiLookup, resolve_isins_openfigi
 from ..adapters.postgres.etf import PostgresEtfStore
 from ..adapters.postgres.models import MarketDataInbox, MarketDataOutbox
+from ..adapters.postgres.news import PostgresNewsStore
 from ..adapters.postgres.prices import PostgresPriceStore
 from ..adapters.postgres.securities import PostgresSecurityCatalog
 from ..adapters.postgres.store import PostgresSnapshotStore
@@ -35,6 +36,7 @@ from ..adapters.yahoo import (
     FetcherConfig,
     YahooFundamentals,
     YahooFunds,
+    YahooNews,
     YahooPrices,
     YahooTextSearch,
     provider_version,
@@ -47,6 +49,7 @@ from ..application.coverage import (
     follow_portfolio,
 )
 from ..application.fetch import fetch_all
+from ..application.news import NEWS_LOOKBACK, NewsCollection, collect_news
 from ..application.prices import (
     PricesResult,
     collect_bond_prices,
@@ -57,7 +60,12 @@ from ..application.securities import RefreshResult, SecurityService, refresh_sec
 from ..application.universe import load_universe as load_universe_chain
 from ..domain.universe import UniverseConfig
 from . import rpc
-from .handlers import CoverageChangedHandler, PricesRequestedHandler, RunRequestedHandler
+from .handlers import (
+    CoverageChangedHandler,
+    NewsRequestedHandler,
+    PricesRequestedHandler,
+    RunRequestedHandler,
+)
 from .settings import MarketDataSettings
 
 if TYPE_CHECKING:
@@ -97,6 +105,9 @@ class MarketDataAdapters:
     refresh_items: Callable[[Sequence[CoverageItem]], RefreshResult] | None = None
     # D4.6: Kennzahlen neu abgedeckter Aktien sofort; ohne wartet die Einordnung auf den Wochenlauf
     fetch_added: Callable[[Sequence[CoverageItem]], Fetched] | None = None
+    # D6.3: News der Abdeckung; ohne (Replay, Batch, Tests) keine Antwort auf
+    # marketdata.news.requested
+    news: Callable[[], NewsCollection] | None = None
 
 
 def live_universe(
@@ -180,7 +191,22 @@ def build_adapters(
         follow_coverage=portfolio_coverage(store, engine) if live else None,
         refresh_items=refresh_items(engine) if live else None,
         fetch_added=partial(fetch_added, store=store, fetch=fetch) if live else None,
+        news=news_collection(engine) if live else None,
     )
+
+
+def news_collection(engine: Engine) -> Callable[[], NewsCollection]:
+    """D6.3: alle Quellen der News (heute yfinance) ueber die Abdeckung, die letzten 7 Tage."""
+    store = PostgresNewsStore(engine)
+    providers = [YahooNews()]
+
+    def collect() -> NewsCollection:
+        now = datetime.now(UTC)
+        return collect_news(
+            store, providers, since=now - NEWS_LOOKBACK, now=lambda: datetime.now(UTC)
+        )
+
+    return collect
 
 
 def refresh_items(engine: Engine) -> Callable[[Sequence[CoverageItem]], RefreshResult]:
@@ -261,6 +287,8 @@ def wire(bus: EventBus, adapters: MarketDataAdapters, settings: MarketDataSettin
     ).subscribe()
     if adapters.prices is not None:
         PricesRequestedHandler(bus, collect=adapters.prices).subscribe()
+    if adapters.news is not None:
+        NewsRequestedHandler(bus, collect=adapters.news).subscribe()
     if adapters.follow_coverage is not None:
         CoverageChangedHandler(
             bus,

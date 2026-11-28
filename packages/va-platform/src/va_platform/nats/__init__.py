@@ -84,13 +84,14 @@ class ConsumerSpec:
 
 # Die Tabelle "Consumer" aus events.md
 CONSUMERS = (
-    # D2.3: dazu die Tageskurse, D3.3 die Abdeckung von portfolio
+    # D2.3: dazu die Tageskurse, D3.3 die Abdeckung von portfolio, D6.3 die News
     ConsumerSpec(
         "market-data",
         (
             "va.screening.run.requested",
             "va.marketdata.prices.requested",
             "va.portfolio.coverage.changed",
+            "va.marketdata.news.requested",
         ),
     ),
     # D4.6: dazu neu abgedeckte Aktien, sofort eingeordnet

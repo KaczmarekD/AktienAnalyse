@@ -14,8 +14,8 @@ from __future__ import annotations
 from datetime import UTC, datetime, timedelta
 from typing import Any
 
-from va_market_data.adapters.yahoo import YahooNews, raw_news
-from va_market_data.application.news import NewsBatch, collect_news
+from va_market_data.adapters.yahoo import NEWS_BUDGET, NEWS_BUDGET_ERROR, YahooNews, raw_news
+from va_market_data.application.news import NewsBatch, StoredNews, collect_news
 from va_market_data.domain.news import NewsEntry, NewsRef
 
 SAP = NewsRef("DE0007164600", "SAP SE", frozenset({"SAP.DE", "SAP"}), "SAP.DE", "equity")
@@ -108,6 +108,20 @@ class TestYahooNews:
         assert set(batch.errors) == {ALV.isin}
         assert batch.language == "en"
 
+    def test_after_the_budget_the_rest_are_errors(self):
+        """D6.3: Ein haengendes Yahoo haelt den Consumer hoechstens ``NEWS_BUDGET`` auf."""
+        clock = iter([0.0, 1.0, NEWS_BUDGET.total_seconds()])
+        asked: list[str] = []
+
+        def ticker(symbol: str) -> FakeTicker:
+            asked.append(symbol)
+            return FakeTicker([_item(1)])
+
+        provider = YahooNews(ticker=ticker, pause=0, timer=lambda: next(clock))
+        batch = provider.fetch([SAP, WORLD, ALV], NOW - timedelta(days=7))
+        assert asked == ["SAP.DE"]
+        assert (batch.asked, batch.errors) == (1, {ALV.isin: NEWS_BUDGET_ERROR})
+
 
 class FakeStore:
     def __init__(self, refs: list[NewsRef]) -> None:
@@ -127,7 +141,7 @@ class FakeStore:
                 "took": finished_at - started_at,
             }
         )
-        return len(self.runs), [(i, entry, True) for i, entry in enumerate(entries)]
+        return len(self.runs), [StoredNews(i + 1, e, True, e.links) for i, e in enumerate(entries)]
 
 
 class FixedProvider:
@@ -150,7 +164,7 @@ class TestCollectNews:
         assert (run["provider"], run["status"]) == ("yahoo", "partial")
         assert len(run["entries"]) == 2
         assert set(run["errors"]) == {ALV.isin}
-        assert all(isinstance(entry, NewsEntry) for _, entry, _ in result.stored)
+        assert all(isinstance(stored.entry, NewsEntry) for stored in result.stored)
         assert result.status == {"yahoo": "partial"}
 
     def test_older_than_since_is_skipped(self):

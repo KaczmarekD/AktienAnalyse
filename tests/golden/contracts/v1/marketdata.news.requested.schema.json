@@ -1,0 +1,15 @@
+{
+  "description": "web-api -> market-data (D6.3): News der Abdeckung holen. ``slot`` ist der Termin des\nSchedulers (``WEB_API_NEWS_SCHEDULE``).",
+  "properties": {
+    "slot": {
+      "format": "date-time",
+      "title": "Slot",
+      "type": "string"
+    }
+  },
+  "required": [
+    "slot"
+  ],
+  "title": "NewsRequestedV1",
+  "type": "object"
+}
