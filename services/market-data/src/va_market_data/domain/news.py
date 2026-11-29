@@ -42,6 +42,8 @@ RELEVANCES: tuple[Relevance, ...] = ("main", "mention")
 
 MAX_SNIPPET = 300  # Zeichen Auszug, kein Volltext (NEWS-01)
 MAX_TITLE = 500
+# D6.4: nur Links ins Web; ``javascript:`` oder ``data:`` aus einer Quelle kaemen sonst bis ins UI
+WEB_SCHEMES = ("http", "https")
 MAIN_TOPIC_TICKERS = 2  # NEWS-13
 # Zuordnung, ohne dass die Quelle das gefragte Wertpapier nennt (nur weil es gefragt war)
 UNTAGGED_CONFIDENCE = 0.5
@@ -228,10 +230,10 @@ def normalize(
     fetched_at: datetime,
     language: str = "en",
 ) -> NewsEntry | None:
-    """Eine Meldung mit ihren Zuordnungen; ohne Schlagzeile oder URL keine."""
+    """Eine Meldung mit ihren Zuordnungen; ohne Schlagzeile oder Link ins Web (http, https) keine."""
     title = _plain(raw.title)[:MAX_TITLE]
     url = raw.url.strip()
-    if not title or not url:
+    if not title or urlsplit(url).scheme.lower() not in WEB_SCHEMES:
         return None
     source = _plain(raw.source or "") or provider
     item = NewsItem(

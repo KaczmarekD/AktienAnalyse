@@ -649,6 +649,16 @@ export const zNewAccount = z.object({
 });
 
 /**
+ * NewsReadMarkerV1
+ *
+ * D6.4: die Marke "gelesen bis" eines Nutzers fuer die News eines Depots.
+ */
+export const zNewsReadMarkerV1 = z.object({
+  at: z.iso.datetime({ offset: true }),
+  read_until: z.iso.datetime({ offset: true }),
+});
+
+/**
  * PasswordChange
  */
 export const zPasswordChange = z.object({
@@ -1324,6 +1334,7 @@ export const zDepotExport = z.object({
   acks: z.array(zHintAckV1),
   depot: zDepot,
   hint_params: z.array(zHintParamsVersionV1),
+  news_read: z.array(zNewsReadMarkerV1),
   targets: z.array(zTargetVersionV1),
   versions: z.array(zHoldings),
 });

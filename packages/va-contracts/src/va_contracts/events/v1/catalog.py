@@ -15,6 +15,7 @@ from .payloads import (
     EmailConfirmationRequestedV1,
     FetchProgressedV1,
     NewsCollectedV1,
+    NewsMatchedV1,
     NewsRequestedV1,
     PlacementsUpdatedV1,
     PricesCompletedV1,
@@ -108,6 +109,8 @@ ANALYSIS_COMPLETED = EventSpec(
 # D6.3: News im Takt von vier Stunden; ein alter Termin ist mit dem naechsten ueberholt
 NEWS_REQUESTED = EventSpec("marketdata.news.requested", NewsRequestedV1, max_age=timedelta(hours=4))
 NEWS_COLLECTED = EventSpec("marketdata.news.collected", NewsCollectedV1, max_age=timedelta(days=7))
+# D6.4: neue Meldungen zu einem Depot, an den Besitzer
+NEWS_MATCHED = EventSpec("portfolio.news.matched", NewsMatchedV1, max_age=timedelta(hours=24))
 
 EVENTS: dict[str, EventSpec[Any]] = {
     spec.type: spec
@@ -131,6 +134,7 @@ EVENTS: dict[str, EventSpec[Any]] = {
         ANALYSIS_COMPLETED,
         NEWS_REQUESTED,
         NEWS_COLLECTED,
+        NEWS_MATCHED,
     )
 }
 

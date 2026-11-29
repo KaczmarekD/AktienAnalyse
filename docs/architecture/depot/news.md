@@ -7,8 +7,9 @@
 > `va_market_data.domain.news`, `application.news.collect_news`, `adapters.yahoo.YahooNews`,
 > Tabellen `news_fetch_run`, `news_item`, `news_link`, Migration 0034); Abruf im Takt (D6.3,
 > `va_web_api.runs.NewsScheduler`, `web.news_request`, Migration 0035, `NewsRequestedHandler`,
-> Events `marketdata.news.requested` und `news.collected`). portfolio, Endpunkte und Ansicht
-> folgen mit D6.4 und D6.5.
+> Events `marketdata.news.requested` und `news.collected`); News in portfolio (D6.4,
+> `news_view`, `news_read_marker`, Migration 0036, HIN-N01/N02, Event `portfolio.news.matched`,
+> RPCs `portfolio.depots.news` und `…news.read`). Endpunkte und Ansicht folgen mit D6.5.
 
 ## Ziel
 
@@ -64,7 +65,7 @@ web-api Scheduler (WEB_API_NEWS_SCHEDULE) ─ va.marketdata.news.requested ─�
 market-data: je Quelle abrufen, normieren, Duplikate erkennen, speichern
 market-data ─ va.marketdata.news.collected {items[] mit Zuordnungen} ─► portfolio
 portfolio: lokale Kopie für betroffene Wertpapiere, Hinweise HIN-N01/N02 prüfen
-portfolio ─ va.portfolio.depot.news {depot_id, count, adhoc} ─► web-api ─WS depot:<id>─► Browser
+portfolio ─ va.portfolio.news.matched {depot_id, count, adhoc} ─► web-api ─WS user:<id>─► Browser
 ```
 
 - `news.collected` trägt nur Daten über Wertpapiere, nichts über Nutzer. Es darf im Stream
@@ -93,8 +94,8 @@ ob portfolio die Meldungen seiner Wertpapiere beim Start nachfragt.
 | `news_fetch_run` | `market_data` | id, provider, started_at, finished_at, status (`success`, `partial`, `failed`), item_count und link_count (neue Zeilen), error_count, errors (ISIN und Meldung) | anfügen, mit Ende und Ergebnis in einem Schritt wie `price_run` (seit D6.2) |
 | `news_item` | `market_data` | id, provider, provider_id, url (kanonisch), url_hash (eindeutig), dedupe_key (eindeutig: Schlagzeile, Quelle, Tag), title, snippet (höchstens 300 Zeichen, Prüfung in der Datenbank), published_at, fetched_at, source, language, kind, news_fetch_run_id | anfügen (seit D6.2) |
 | `news_link` | `market_data` | news_id, isin, matched_by, relevance (`main`, `mention`), confidence, news_fetch_run_id; eindeutig je Meldung, ISIN und Herkunft | anfügen (seit D6.2) |
-| `news_view` | `portfolio` | news_id, isin, title, url, source, published_at, kind, received_at | anfügen |
-| `news_read_marker` | `portfolio` | user_id, depot_id, read_until, at | anfügen, gültig ist die jüngste Zeile |
+| `news_view` | `portfolio` | news_id, isin, title, url, source, published_at, kind, language, snippet, matched_by, relevance, confidence, received_at; eindeutig je Meldung, ISIN und Herkunft | anfügen (seit D6.4) |
+| `news_read_marker` | `portfolio` | user_id, depot_id, read_until, at | anfügen, gültig ist die jüngste Zeile je Nutzer und Depot (seit D6.4) |
 
 Mengen: bei 200 Wertpapieren und etwa 5 Meldungen pro Tag rund 1.000 Zeilen am Tag, weniger als
 200 MB im Jahr. Gelöscht wird nichts.
@@ -110,6 +111,21 @@ in der Schlagzeile steht, wenn die Quelle das Wertpapier unter höchstens zwei v
 nennt (Yahoo nennt manche doppelt) oder wenn sie gar keinen Titel nennt; nennt sie nur andere,
 ist es eine Erwähnung. Arten aus yfinance: `company` für die Verbreiter von
 Unternehmensmeldungen (`NEWS_COMPANY_WIRES`), sonst `press`; Sprache `en`.
+
+**Umgesetzt (28.11.2026, D6.4):** portfolio kopiert nur Zuordnungen zu ISINs aus den neuesten
+Depotständen aktiver Depots und Beobachtungslisten; eine Zuordnung, die schon da ist, zählt nicht
+als neu (Wiederholung nach einem Absturz). Je aktivem Depot mit Neuem geht
+`portfolio.news.matched` mit der Zahl neuer Meldungen und der Ad-hoc-Mitteilungen als Hauptthema
+an den Besitzer, ohne Schlagzeilen oder ISINs. Danach rechnen alle aktiven Depots neu, aber nur,
+wenn eine neue Meldung einen Hinweis ändern kann (Ad-hoc oder Eigengeschäfte als Hauptthema).
+HIN-N01 und HIN-N02 geben je Meldung der Art im Zeitraum (`n01_days`, `n02_days`) einen Hinweis,
+Gegenstand `<ISIN>@<news_id>`: Eine neue Meldung ist ein neuer Hinweis, auch wenn zugleich eine
+alte aus dem Zeitraum fällt, und jede wird einzeln zur Kenntnis genommen. Heute liefert yfinance
+nur `company` und `press`, die beiden Regeln greifen erst mit Pflichtmitteilungen (D6.7). Links
+gelten nur mit `http` oder `https` (market-data verwirft andere, portfolio auch, der Contract
+`DepotNewsItemV1` prüft es). „Neu seit dem letzten Besuch“ misst den Eingang in portfolio,
+nicht die Veröffentlichung; die Marke liegt nie in der Zukunft und gilt auch für archivierte
+Depots.
 
 ## API
 

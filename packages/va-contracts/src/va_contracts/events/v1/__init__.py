@@ -1,5 +1,6 @@
 """Events v1: Payloads, Bestandteile und Katalog (docs/architecture/events.md)."""
 
+from ...news import NewsKind, NewsMatchedBy, NewsRelevance
 from .catalog import (
     ANALYSIS_COMPLETED,
     BY_DATASCHEMA,
@@ -10,6 +11,7 @@ from .catalog import (
     EVENTS,
     FETCH_PROGRESSED,
     NEWS_COLLECTED,
+    NEWS_MATCHED,
     NEWS_REQUESTED,
     PLACEMENTS_UPDATED,
     PRICES_COMPLETED,
@@ -47,10 +49,8 @@ from .payloads import (
     FxDailyV1,
     NewsCollectedV1,
     NewsItemV1,
-    NewsKind,
     NewsLinkV1,
-    NewsMatchedBy,
-    NewsRelevance,
+    NewsMatchedV1,
     NewsRequestedV1,
     PlacementsUpdatedV1,
     PricesCompletedV1,
@@ -84,6 +84,7 @@ __all__ = [
     "EVENTS",
     "FETCH_PROGRESSED",
     "NEWS_COLLECTED",
+    "NEWS_MATCHED",
     "NEWS_REQUESTED",
     "PLACEMENTS_UPDATED",
     "PRICES_COMPLETED",
@@ -116,6 +117,7 @@ __all__ = [
     "NewsKind",
     "NewsLinkV1",
     "NewsMatchedBy",
+    "NewsMatchedV1",
     "NewsRelevance",
     "NewsRequestedV1",
     "PlacementReason",

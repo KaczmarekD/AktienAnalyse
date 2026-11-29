@@ -14,7 +14,11 @@ Kein Text sagt "kaufen", "verkaufen" oder nennt ein Kursziel (ein Test prueft de
 - HIN-Q03 (seit D5.2) vergleicht mit dem vorherigen Bewertungslauf, der die Aktie kannte.
 - HIN-A01 (seit D5.3) vergleicht jede Anlageklasse mit der Zielallokation, sofern es eine gibt;
   eine Klasse ohne Ziel zaehlt mit 0 %.
-- Noch nicht gerechnet: HIN-N01/N02 (News, D6), HIN-D02 (Bank, D8). Sie stehen schon im Katalog.
+- HIN-N01/N02 (seit D6.4) aus den News der Positionen, nur Hauptthemen: je Ad-hoc-Mitteilung der
+  letzten ``n01_days`` bzw. je Meldung von Eigengeschaeften der letzten ``n02_days`` Tage ein
+  Hinweis, Gegenstand ``<ISIN>@<news_id>``. So ist eine neue Meldung ein neuer Hinweis, auch wenn
+  zugleich eine alte aus dem Zeitraum faellt; zur Kenntnis genommen wird jede einzeln.
+- Noch nicht gerechnet: HIN-D02 (Bank, D8). Sie steht schon im Katalog.
 - Kenntnisnahme (D5.3, HIN-05, ``still_acknowledged``): Ein Hinweis bleibt zur Kenntnis genommen,
   bis er schwerer wird oder sich sein Messwert um die Spanne der Regel (``ACK_SPANS``)
   verschlechtert; ohne Messwert, solange er besteht.
@@ -33,11 +37,13 @@ from itertools import combinations
 from typing import TYPE_CHECKING, Literal
 
 from .funds import look_through, overlap
+from .news import ReadMarker
 
 if TYPE_CHECKING:
     from va_contracts.portfolio import HintParamsV1
 
     from .analysis import AnalysisInput, DepotAnalysis, Slice
+    from .news import NewsMention
     from .valuation import PositionValue, Score
 
 Severity = Literal["info", "warning", "critical"]
@@ -62,8 +68,8 @@ class HintRule:
     approach: str
 
 
-# Im Katalog, aber noch nicht gerechnet: News (D6) und Bank (D8)
-NOT_EVALUATED = frozenset({"HIN-N01", "HIN-N02", "HIN-D02"})
+# Im Katalog, aber noch nicht gerechnet: Bank (D8); die News seit D6.4
+NOT_EVALUATED = frozenset({"HIN-D02"})
 
 
 def _rule(rule_id: str, group: str, title: str, reason: str, approach: str) -> HintRule:
@@ -280,6 +286,8 @@ class HintInput:
     target: Mapping[str, float] = field(default_factory=dict)
     # ISIN -> Fondsvolumen in Mio. EUR, nur aus Anbieterdateien (HIN-E03)
     fund_sizes: Mapping[str, float] = field(default_factory=dict)
+    # D6.4: die News der Positionen (Ad-hoc und Eigengeschaefte) fuer HIN-N01/N02
+    news: Sequence[NewsMention] = ()
 
 
 def _kind(position: PositionValue) -> str:
@@ -467,6 +475,40 @@ def _data(source: HintInput, params: HintParamsV1) -> Iterable[Hint]:
                 )
 
 
+# D6.4: Regel, Art der Meldung, Schwere und Feld der Schwellen mit dem Zeitraum in Tagen
+NEWS_RULES: tuple[tuple[str, str, Severity, str], ...] = (
+    ("HIN-N01", "adhoc", "warning", "n01_days"),
+    ("HIN-N02", "directors_dealings", "info", "n02_days"),
+)
+NEWS_KINDS = tuple(kind for _, kind, _, _ in NEWS_RULES)
+
+
+def news_window(params: HintParamsV1) -> int:
+    """So viele Tage zurueck braucht ``_news`` die Meldungen."""
+    return max(int(getattr(params, name)) for *_, name in NEWS_RULES)
+
+
+def news_subject(isin: str, news_id: int) -> str:
+    """Gegenstand von HIN-N01/N02: Wertpapier und Meldung."""
+    return f"{isin}@{news_id}"
+
+
+def _news(source: HintInput, params: HintParamsV1) -> Iterable[Hint]:
+    """Je Meldung der Art im Zeitraum ein Hinweis, nur Hauptthemen (NEWS-13); Datenstand ist der
+    Tag der Veroeffentlichung, die Schwelle der Zeitraum in Tagen."""
+    held = {p.line.isin for p in source.data.value.positions}
+    for rule, kind, severity, name in NEWS_RULES:
+        days = int(getattr(params, name))
+        start = source.today - timedelta(days=days)
+        found: dict[str, date] = {}
+        for m in source.news:
+            day = m.published_at.date()
+            if m.kind == kind and m.relevance == "main" and m.isin in held and day > start:
+                found[news_subject(m.isin, m.news_id)] = day
+        for subject, day in sorted(found.items()):
+            yield Hint(rule, subject, severity, threshold=float(days), as_of=day)
+
+
 RULES: tuple[Callable[[HintInput, HintParamsV1], Iterable[Hint]], ...] = (
     _concentration,
     _allocation,
@@ -474,6 +516,7 @@ RULES: tuple[Callable[[HintInput, HintParamsV1], Iterable[Hint]], ...] = (
     _etfs,
     _bonds,
     _data,
+    _news,
 )
 
 
@@ -505,8 +548,8 @@ def track(previous: Sequence[TrackedHint], current: Sequence[Hint]) -> list[Trac
 
 
 # Was einen neuen Lauf ausloest (D5.2, ANA-10); "request": erster Abruf ohne Lauf
-# D5.3: "settings" nach neuen Schwellen oder neuer Zielallokation
-TRIGGERS = ("holdings", "prices", "scores", "securities", "request", "settings")
+# D5.3: "settings" nach neuen Schwellen oder neuer Zielallokation; D6.4: "news" nach neuen News
+TRIGGERS = ("holdings", "prices", "scores", "securities", "request", "settings", "news")
 
 
 @dataclass(frozen=True)
@@ -578,11 +621,13 @@ class SettingsVersion:
 
 @dataclass(frozen=True)
 class SettingsHistory:
-    """D5.3: alle Versionen der Schwellen und Ziele eines Depots und alle Kenntnisnahmen."""
+    """D5.3: alle Versionen der Schwellen und Ziele eines Depots und alle Kenntnisnahmen; seit D6.4
+    alle Marken "gelesen bis" der News."""
 
     hint_params: list[SettingsVersion] = field(default_factory=list)
     targets: list[SettingsVersion] = field(default_factory=list)
     acks: list[Ack] = field(default_factory=list)
+    news_read: list[ReadMarker] = field(default_factory=list)  # D6.4
 
 
 def still_acknowledged(hint: Hint, ack: Ack) -> bool:

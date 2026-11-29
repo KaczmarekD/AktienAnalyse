@@ -86,6 +86,9 @@ class TestCatalog:
             "portfolio.depots.hints.ack",
             "portfolio.hints.catalog",  # D5.4: Katalog fuer das UI
             "portfolio.depots.comparison",  # D5.5: Pruefkandidaten
+            # D6.4: News je Depot und die Marke "gelesen bis"
+            "portfolio.depots.news",
+            "portfolio.depots.news.read",
         }
         assert RPCS["scoring.preview"] is SCORING_PREVIEW
 

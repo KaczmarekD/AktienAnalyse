@@ -9,6 +9,8 @@ nachher passten sonst nicht durch NATS (1 MB). Uebernommen wird die volle Notiz.
 Seit D3.4 traegt jedes Depot seine Bewertung (``DepotValuationV1``), ``depots.get`` dazu jede
 Position; der Export nicht.
 
+Seit D6.4 die News je Depot (``depots.news``) und die Marke "gelesen bis" (``depots.news.read``).
+
 Fehler gehen als Antwort zurueck: ``not_found`` (kein Depot dieses Nutzers), ``archived``,
 ``invalid`` (Eingabe), ``conflict`` mit der neuesten Version. Ein unerwarteter Fehler wird beim
 Transport zu ``internal`` (``va_platform.nats.answer_request``).
@@ -27,6 +29,9 @@ from va_contracts.portfolio import (
     DepotComparisonV1,
     DepotExportV1,
     DepotHintsV1,
+    DepotNewsItemV1,
+    DepotNewsLinkV1,
+    DepotNewsV1,
     DepotSettingsV1,
     DepotV1,
     DepotValuationV1,
@@ -40,6 +45,7 @@ from va_contracts.portfolio import (
     HoldingsV1,
     ImportEntryV1,
     ImportPreviewV1,
+    NewsReadMarkerV1,
     PositionScoreV1,
     PositionValueV1,
     RejectedRowV1,
@@ -55,6 +61,7 @@ from va_contracts.rpc.v1 import (
     DEPOTS_GET,
     DEPOTS_HINTS,
     DEPOTS_LIST,
+    DEPOTS_NEWS,
     DEPOTS_RESTORE,
     DEPOTS_SETTINGS,
     DEPOTS_UPDATE,
@@ -67,12 +74,14 @@ from va_contracts.rpc.v1 import (
     HOLDINGS_IMPORT,
     HOLDINGS_IMPORT_PREVIEW,
     HOLDINGS_SAVE,
+    NEWS_READ,
     TARGET_SAVE,
     DepotAnalysisReplyV1,
     DepotComparisonReplyV1,
     DepotExportReplyV1,
     DepotHintsReplyV1,
     DepotListReplyV1,
+    DepotNewsReplyV1,
     DepotReplyV1,
     DepotSettingsReplyV1,
     HintCatalogReplyV1,
@@ -80,6 +89,7 @@ from va_contracts.rpc.v1 import (
     HoldingsFileReplyV1,
     HoldingsReplyV1,
     ImportPreviewReplyV1,
+    NewsReadReplyV1,
     RpcErrorV1,
 )
 
@@ -93,6 +103,7 @@ if TYPE_CHECKING:
         DepotCreateRequestV1,
         DepotExportRequestV1,
         DepotListRequestV1,
+        DepotNewsRequestV1,
         DepotRefRequestV1,
         DepotUpdateRequestV1,
         HintAckRequestV1,
@@ -102,6 +113,7 @@ if TYPE_CHECKING:
         HoldingsGetRequestV1,
         HoldingsImportRequestV1,
         HoldingsSaveRequestV1,
+        NewsReadRequestV1,
         RpcReplyV1,
         RpcSpec,
         TargetSaveRequestV1,
@@ -116,6 +128,7 @@ if TYPE_CHECKING:
     )
     from ..domain.depots import Snapshot
     from ..domain.hints import SettingsHistory, StoredRun, StoredSettings
+    from ..domain.news import DepotNews
     from ..domain.valuation import DepotValue, PositionValue, Score
 
 
@@ -252,7 +265,8 @@ def _settings(settings: StoredSettings) -> DepotSettingsV1:
 def _export(
     summary: DepotSummary, snapshots: list[Snapshot], history: SettingsHistory
 ) -> DepotExportV1:
-    """Ein Depot im Datenexport: Depotstaende, seit D5.3 Schwellen, Ziele und Kenntnisnahmen."""
+    """Ein Depot im Datenexport: Depotstaende, seit D5.3 Schwellen, Ziele und Kenntnisnahmen, seit
+    D6.4 die Marken "gelesen bis"."""
     return DepotExportV1(
         depot=_depot(summary),
         versions=[_holdings(s) for s in snapshots],
@@ -275,6 +289,39 @@ def _export(
         acks=[
             HintAckV1(key=a.key, measured=a.measured, severity=a.severity, at=a.at)
             for a in history.acks
+        ],
+        news_read=[NewsReadMarkerV1(read_until=m.read_until, at=m.at) for m in history.news_read],
+    )
+
+
+def _news(news: DepotNews) -> DepotNewsV1:
+    """D6.4: die News eines Depots; Arten und Herkunft sind dieselben wie im Contract."""
+    return DepotNewsV1(
+        depot_id=news.depot_id,
+        read_until=news.read_until,
+        items=[
+            DepotNewsItemV1(
+                news_id=item.news_id,
+                title=item.title,
+                url=item.url,
+                source=item.source,
+                published_at=item.published_at,
+                kind=item.kind,  # type: ignore[arg-type]
+                language=item.language,
+                snippet=item.snippet,
+                received_at=item.received_at,
+                new=item.new,
+                links=[
+                    DepotNewsLinkV1(
+                        isin=link.isin,
+                        matched_by=link.matched_by,  # type: ignore[arg-type]
+                        relevance=link.relevance,  # type: ignore[arg-type]
+                        confidence=link.confidence,
+                    )
+                    for link in item.links
+                ],
+            )
+            for item in news.items
         ],
     )
 
@@ -405,6 +452,28 @@ def handlers(service: DepotService) -> dict[RpcSpec[Any, Any], Callable[[Any], R
             )
 
         return _guarded(DepotAnalysisReplyV1, work)
+
+    def news(request: DepotNewsRequestV1) -> DepotNewsReplyV1:
+        def work() -> DepotNewsReplyV1:
+            result = service.news(
+                request.user_id,
+                request.depot_id,
+                isin=None if request.isin is None else str(request.isin),
+                kinds=list(request.kinds),
+                since=request.since,
+                limit=request.limit,
+            )
+            return DepotNewsReplyV1(news=None if result is None else _news(result))
+
+        return _guarded(DepotNewsReplyV1, work)
+
+    def read(request: NewsReadRequestV1) -> NewsReadReplyV1:
+        return _guarded(
+            NewsReadReplyV1,
+            lambda: NewsReadReplyV1(
+                read_until=service.mark_read(request.user_id, request.depot_id, request.read_until)
+            ),
+        )
 
     def catalog(request: HintCatalogRequestV1) -> HintCatalogReplyV1:
         del request
@@ -604,4 +673,6 @@ def handlers(service: DepotService) -> dict[RpcSpec[Any, Any], Callable[[Any], R
         HINT_ACK: acknowledge,
         HINTS_CATALOG: catalog,
         DEPOTS_COMPARISON: comparison,
+        DEPOTS_NEWS: news,
+        NEWS_READ: read,
     }

@@ -123,6 +123,20 @@ describe('HintsPanel', () => {
     );
   });
 
+  it('names the security of a news hint, one per message (D6.4)', async () => {
+    const fixture = await render(
+      hints([
+        hint({ rule: 'HIN-N01', subject: `${SAP}@7`, severity: 'warning', threshold: 7 }),
+        hint({ rule: 'HIN-N02', subject: `${SAP}@9`, severity: 'info', threshold: 30 }),
+      ]),
+    );
+    const n01 = `[data-hint="HIN-N01:${SAP}@7"]`;
+    expect(cell(fixture, `${n01} [data-subject]`)).toBe('SAP SE');
+    expect(cell(fixture, `${n01} [data-threshold]`)).toContain('7 Tage');
+    expect(query(fixture, `${n01} [data-measured]`)).toEqual([]);
+    expect(cell(fixture, `[data-hint="HIN-N02:${SAP}@9"] [data-subject]`)).toBe('SAP SE');
+  });
+
   it('shows the disclaimer: observations, no advice', async () => {
     const fixture = await render();
     expect(cell(fixture, '[data-disclaimer]')).toContain('keine Anlageempfehlung');

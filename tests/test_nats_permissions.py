@@ -159,6 +159,7 @@ def test_each_service_starts_its_bus_with_its_own_consumer(service):
         ("portfolio", "va.portfolio.coverage.changed"),  # D3.3: Abdeckung
         ("web-api", "va.marketdata.news.requested"),  # D6.3: Scheduler der News
         ("market-data", "va.marketdata.news.collected"),
+        ("portfolio", "va.portfolio.news.matched"),  # D6.4
     ],
 )
 def test_a_service_publishes_its_own_events(service, subject):

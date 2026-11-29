@@ -8,6 +8,7 @@ from typing import Literal, Self
 from pydantic import Field, model_validator
 
 from ...base import Contract, PositiveId
+from ...news import NewsKind, NewsMatchedBy, NewsRelevance
 from ...profile import ProfileParamsV1
 from ...securities import IsinStr, SecurityV1
 from .fundamentals import FundamentalsV1
@@ -320,13 +321,6 @@ class NewsRequestedV1(Contract):
     slot: datetime
 
 
-# D6.3: Arten, Herkunft und Relevanz einer Meldung wie in va_market_data.domain.news (ein Test
-# haelt beide gleich)
-NewsKind = Literal["adhoc", "directors_dealings", "voting_rights", "company", "press"]
-NewsMatchedBy = Literal["source_symbol", "disclosure", "name"]
-NewsRelevance = Literal["main", "mention"]
-
-
 class NewsLinkV1(Contract):
     """Zuordnung einer Meldung zu einem Wertpapier (NEWS-05, 13)."""
 
@@ -359,6 +353,20 @@ class NewsCollectedV1(Contract):
     slot: datetime
     items: list[NewsItemV1] = Field(default_factory=list)
     status: dict[str, Literal["success", "partial", "failed"]] = Field(default_factory=dict)
+
+
+class NewsMatchedV1(Contract):
+    """portfolio -> web-api (D6.4): neue Meldungen zu den Positionen eines Depots.
+
+    Nur IDs und Zahlen, wie ``AnalysisCompletedV1``: keine Schlagzeilen oder ISINs, das Event
+    liegt im Stream. ``count``: neue Meldungen, ``adhoc``: davon Ad-hoc-Mitteilungen als Hauptthema.
+    Das web-api meldet es an die Tabs des Besitzers (Topic ``user:<id>``).
+    """
+
+    depot_id: PositiveId
+    owner_user_id: PositiveId
+    count: int = Field(ge=1)
+    adhoc: int = Field(default=0, ge=0)
 
 
 class SecuritiesUpdatedV1(Contract):

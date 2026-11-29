@@ -295,6 +295,7 @@ export type {
   MeResponse,
   MeResponses,
   NewAccount,
+  NewsReadMarkerV1,
   PasswordChange,
   PasswordReset,
   PositionScore,

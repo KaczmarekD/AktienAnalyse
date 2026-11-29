@@ -45,6 +45,8 @@ def _rows(engine: Engine, owner: int) -> dict[str, int]:
         "hint_params": f"depot_id IN ({depots})",
         "target_allocation": f"depot_id IN ({depots})",
         "hint_ack": f"depot_id IN ({depots})",
+        # D6.4: Marke "gelesen bis" der News
+        "news_read_marker": f"depot_id IN ({depots})",
     }
     with engine.connect() as conn:
         return {
@@ -70,6 +72,7 @@ def _fill(portfolio_engine: Engine, owner: int) -> None:
     run = store.latest_run(depot.id)
     assert run is not None
     service.acknowledge(owner, depot.id, run.hints[0].hint.key)
+    service.mark_read(owner, depot.id)  # D6.4
     service.update(owner, depot.id, "Neu", None)
     service.archive(owner, depot.id)
 
@@ -87,6 +90,7 @@ def test_all_rows_of_the_person_and_only_them(engine, portfolio_engine):
     assert rows["portfolio.hint"] >= 1
     assert (rows["portfolio.hint_params"], rows["portfolio.target_allocation"]) == (1, 1)
     assert rows["portfolio.hint_ack"] == 1
+    assert rows["portfolio.news_read_marker"] == 1
     # created, holdings, analysis.completed (Depotstand, Schwellen), renamed, archived
     assert rows["portfolio.outbox"] == 6
     assert set(_rows(engine, ANNA).values()) == {0}

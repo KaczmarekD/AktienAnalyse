@@ -14,6 +14,9 @@
 - Bewertung (D3.4, DEP-07, DEP-13): Mit ``market`` (Kopien der Marktdaten) tragen Liste und
   Depot ihren Wert aus dem neuesten Depotstand (``value_depot``). Sind die Kopien nicht lesbar,
   fehlt nur die Bewertung, nicht das Depot.
+- News (D6.4): ``news`` liest die Meldungen zu den Positionen des neuesten Depotstands aus den
+  Kopien, ``mark_read`` setzt die Marke "gelesen bis" (je Nutzer und Depot, nie in der Zukunft),
+  ``news_matched`` ergibt je Depot mit Neuem ``portfolio.news.matched`` an den Besitzer.
 - Datei im eigenen Format (D3.5, DEP-05): ``preview_import`` gleicht ab und speichert nichts;
   ``import_file`` uebernimmt nur eine Datei ohne abgelehnte Zeilen (sonst entfielen deren
   Positionen still), als Depotstand mit Herkunft ``import`` und dem SHA-256 der Datei. Die
@@ -28,7 +31,7 @@ import json
 import logging
 from collections.abc import Callable, Sequence
 from dataclasses import asdict, dataclass, field
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, time, timedelta
 from typing import TYPE_CHECKING, Any, Protocol
 
 from va_contracts import new_envelope
@@ -36,10 +39,12 @@ from va_contracts.events.v1 import (
     ANALYSIS_COMPLETED,
     COVERAGE_CHANGED,
     DEPOT_CHANGED,
+    NEWS_MATCHED,
     AnalysisCompletedV1,
     CoverageChangedV1,
     DepotChange,
     DepotChangedV1,
+    NewsMatchedV1,
 )
 from va_contracts.portfolio import DepotAnalysisV1, HintParamsV1, TargetAllocationV1
 
@@ -58,10 +63,12 @@ from ..domain.depots import (
     next_version,
 )
 from ..domain.hints import (
+    NEWS_KINDS,
     Hint,
     HintInput,
     TrackedHint,
     evaluate,
+    news_window,
     still_acknowledged,
     track,
 )
@@ -73,6 +80,7 @@ from ..domain.holdings_file import (
     parse_holdings,
     write_holdings,
 )
+from ..domain.news import DepotNews, group, matched
 from ..domain.valuation import DepotValue, Score, value_depot
 from .analysis import analysis_input, fund_isins, fund_sizes, securities
 
@@ -81,6 +89,7 @@ if TYPE_CHECKING:
     from va_contracts.portfolio import DepotKind, DepotState, HoldingUnit, SnapshotSource
 
     from ..domain.hints import Ack, SettingsHistory, StoredRun, StoredSettings
+    from ..domain.news import NewsMention
     from .market import MarketReader
 
 log = logging.getLogger(__name__)
@@ -223,6 +232,16 @@ class DepotStore(Protocol):
     ) -> int:
         """Lauf, Hinweise und Event (mit der ID des Laufs) in einer Transaktion."""
         ...
+
+    # --- D6.4: Marke "gelesen bis" der News ---
+
+    def read_until(self, depot_id: int, user_id: int) -> datetime | None:
+        """Die juengste Marke des Nutzers fuer das Depot; ``None`` ohne."""
+        ...
+
+    def save_read_marker(
+        self, depot_id: int, *, user_id: int, read_until: datetime, at: datetime
+    ) -> None: ...
 
 
 @dataclass(frozen=True)
@@ -464,7 +483,8 @@ class DepotService:
 
     def export(self, user_id: int) -> list[tuple[DepotSummary, list[Snapshot], SettingsHistory]]:
         """D3.2 (NUT-12): alle Depots des Nutzers, auch archivierte, mit allen Depotstaenden;
-        seit D5.3 mit Schwellen, Zielallokationen und Kenntnisnahmen."""
+        seit D5.3 mit Schwellen, Zielallokationen und Kenntnisnahmen, seit D6.4 mit den Marken
+        "gelesen bis" der News."""
         return [  # ohne Bewertung: der Export enthaelt nur, was der Nutzer erfasst hat
             (
                 self._summary(depot),
@@ -548,6 +568,73 @@ class DepotService:
             for line in lines
         ]
         return resolved, None if securities is None else set(securities)
+
+    # --- News (D6.4) -------------------------------------------------------------------
+
+    def news(
+        self,
+        user_id: int,
+        depot_id: int,
+        *,
+        isin: str | None = None,
+        kinds: Sequence[str] = (),
+        since: datetime | None = None,
+        limit: int = 50,
+    ) -> DepotNews | None:
+        """Die Meldungen zu den Positionen des neuesten Depotstands, neueste zuerst; ``None`` ohne
+        lesbare Kopien. Ein Wertpapier, das nicht im Depot steht, ist unbekannt."""
+        depot = self._owned(user_id, depot_id)
+        snapshot = self._store.snapshot(depot.id) or Snapshot(depot.id, 0)
+        isins = {line.isin for line in snapshot.lines}
+        if isin is not None:
+            if isin not in isins:
+                msg = f"Kein Wertpapier {isin} im Depot"
+                raise DepotNotFound(msg)
+            isins = {isin}
+        read_until = self._store.read_until(depot.id, user_id)
+        if self._market is None:
+            return None
+        try:
+            mentions = self._market.news(isins, since=since, kinds=kinds, limit=limit)
+        except Exception:
+            log.warning("News nicht lesbar", exc_info=True)
+            return None
+        return DepotNews(depot.id, read_until, group(mentions, read_until))
+
+    def mark_read(
+        self, user_id: int, depot_id: int, read_until: datetime | None = None
+    ) -> datetime:
+        """Die Marke "gelesen bis"; leer oder in der Zukunft: jetzt. Auch fuer ein archiviertes
+        Depot, die Marke aendert nichts am Depot."""
+        depot = self._owned(user_id, depot_id)
+        now = self._clock()
+        until = now if read_until is None else min(read_until, now)
+        self._store.save_read_marker(depot.id, user_id=user_id, read_until=until, at=now)
+        return until
+
+    def held_isins(self) -> list[str]:
+        """Die ISINs der neuesten Depotstaende aktiver Depots aller Nutzer (fuer die News)."""
+        return self._store.held_isins()
+
+    def news_matched(self, new: Sequence[NewsMention]) -> list[Envelope[Any]]:
+        """Je aktivem Depot mit neuen Meldungen ``portfolio.news.matched`` an den Besitzer."""
+        if not new:
+            return []
+        depots = []
+        for depot in self._store.active_depots():
+            snapshot = self._store.snapshot(depot.id)
+            isins = {line.isin for line in snapshot.lines} if snapshot else set()
+            depots.append((depot.id, depot.owner_user_id, isins))
+        return [
+            new_envelope(
+                NEWS_MATCHED,
+                NewsMatchedV1(
+                    depot_id=m.depot_id, owner_user_id=m.owner_user_id, count=m.count, adhoc=m.adhoc
+                ),
+                source=SOURCE,
+            )
+            for m in matched(new, depots)
+        ]
 
     # --- Abdeckung (D3.3) ---------------------------------------------------------------
 
@@ -770,29 +857,34 @@ class DepotService:
             return None
         snapshot = self._store.snapshot(depot.id) or Snapshot(depot.id, 0)
         isins = {line.isin for line in snapshot.lines}
+        settings = self._store.settings(depot.id)
+        params = HintParamsV1.model_validate(settings.hint_params)
+        today = self._clock().date()
+        # D6.4: die Meldungen fuer HIN-N01/N02, ab Mitternacht vor dem laengsten Zeitraum
+        since = datetime.combine(today - timedelta(days=news_window(params)), time(), UTC)
         try:
             market = self._market.market(isins)
             found = securities(self._market.security_payloads(isins))
             inside = fund_isins(found) - isins
             scores = {**market.scores, **(self._market.market(inside).scores if inside else {})}
             previous = self._market.previous_scores(isins)
+            news = self._market.news(isins, since=since, kinds=NEWS_KINDS)
         except Exception:
             log.warning("Marktdaten nicht lesbar - Depot ohne Analyse", exc_info=True)
             return None
-        settings = self._store.settings(depot.id)
         value = value_depot(depot.kind, snapshot.lines, snapshot.cash, market)
         data = analysis_input(value, found, scores)
         analysis = analyze(data)
         source = HintInput(
             data,
             analysis,
-            self._clock().date(),
+            today,
             leis={i: s.lei for i, s in found.items() if s.lei},
             fund_sizes=fund_sizes(found, market.fx),
             previous_scores=previous,
             target=settings.target,
+            news=news,
         )
-        params = HintParamsV1.model_validate(settings.hint_params)
         return Evaluated(snapshot.version, analysis, evaluate(source, params))
 
     def _summary(self, depot: Depot) -> DepotSummary:

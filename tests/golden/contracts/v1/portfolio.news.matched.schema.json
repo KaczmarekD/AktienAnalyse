@@ -1,0 +1,33 @@
+{
+  "description": "portfolio -> web-api (D6.4): neue Meldungen zu den Positionen eines Depots.\n\nNur IDs und Zahlen, wie ``AnalysisCompletedV1``: keine Schlagzeilen oder ISINs, das Event\nliegt im Stream. ``count``: neue Meldungen, ``adhoc``: davon Ad-hoc-Mitteilungen als Hauptthema.\nDas web-api meldet es an die Tabs des Besitzers (Topic ``user:<id>``).",
+  "properties": {
+    "adhoc": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Adhoc",
+      "type": "integer"
+    },
+    "count": {
+      "minimum": 1,
+      "title": "Count",
+      "type": "integer"
+    },
+    "depot_id": {
+      "minimum": 1,
+      "title": "Depot Id",
+      "type": "integer"
+    },
+    "owner_user_id": {
+      "minimum": 1,
+      "title": "Owner User Id",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "depot_id",
+    "owner_user_id",
+    "count"
+  ],
+  "title": "NewsMatchedV1",
+  "type": "object"
+}

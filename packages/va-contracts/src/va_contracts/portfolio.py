@@ -19,6 +19,7 @@ from typing import Annotated, Literal
 from pydantic import Field, model_validator
 
 from .base import Contract, PositiveId
+from .news import NewsKind, NewsMatchedBy, NewsRelevance
 from .securities import AssetClass, IsinStr
 
 DepotKind = Literal["depot", "watchlist"]  # Beobachtungsliste: ohne Mengen und Kasse
@@ -219,6 +220,8 @@ class DepotExportV1(Contract):
     hint_params: list[HintParamsVersionV1] = Field(default_factory=list)
     targets: list[TargetVersionV1] = Field(default_factory=list)
     acks: list[HintAckV1] = Field(default_factory=list)
+    # D6.4 (additiv): alle Marken "gelesen bis" der News
+    news_read: list[NewsReadMarkerV1] = Field(default_factory=list)
 
 
 # --- D4.4: Analyse eines Depots (docs/architecture/depot/analyse.md, Abschnitt Depot) ---------
@@ -544,6 +547,53 @@ class HintAckV1(Contract):
     at: datetime
 
 
+# --- D6.4: News je Depot (docs/architecture/depot/news.md) ------------------------------------
+# Hoechstens so viele Meldungen je Antwort: mit Schlagzeile (500), Link (2000) und Auszug (300)
+# bleibt sie unter der Grenze von NATS (1 MB)
+MAX_NEWS = 100
+
+
+class NewsReadMarkerV1(Contract):
+    """D6.4: die Marke "gelesen bis" eines Nutzers fuer die News eines Depots."""
+
+    read_until: datetime
+    at: datetime
+
+
+class DepotNewsLinkV1(Contract):
+    """Wozu eine Meldung im Depot gehoert: Wertpapier, Herkunft der Zuordnung und Relevanz."""
+
+    isin: IsinStr
+    matched_by: NewsMatchedBy
+    relevance: NewsRelevance
+    confidence: float = Field(ge=0, le=1)
+
+
+class DepotNewsItemV1(Contract):
+    """Eine Meldung ohne Volltext (NEWS-01) mit ihren Zuordnungen zu Positionen des Depots.
+    ``new``: nach der Marke "gelesen bis" eingegangen (ohne Marke: alle)."""
+
+    news_id: PositiveId
+    title: str = Field(max_length=500)
+    url: str = Field(max_length=2000, pattern=r"^https?://")  # nur Links ins Web
+    source: str
+    published_at: datetime
+    kind: NewsKind
+    language: str
+    snippet: str | None = Field(default=None, max_length=300)
+    received_at: datetime
+    new: bool
+    links: list[DepotNewsLinkV1] = Field(default_factory=list)
+
+
+class DepotNewsV1(Contract):
+    """D6.4: die News zu den Positionen des neuesten Depotstands, neueste zuerst."""
+
+    depot_id: PositiveId
+    read_until: datetime | None = None
+    items: list[DepotNewsItemV1] = Field(default_factory=list, max_length=MAX_NEWS)
+
+
 DepotExportV1.model_rebuild()
 
 
@@ -552,6 +602,7 @@ __all__ = [
     "MAX_HINT_KEY",
     "MAX_LINES",
     "MAX_NAME",
+    "MAX_NEWS",
     "MAX_TEXT",
     "TARGET_TOLERANCE",
     "AllocationV1",
@@ -569,6 +620,9 @@ __all__ = [
     "DepotHintsV1",
     "DepotKind",
     "DepotName",
+    "DepotNewsItemV1",
+    "DepotNewsLinkV1",
+    "DepotNewsV1",
     "DepotSettingsV1",
     "DepotState",
     "DepotV1",
@@ -590,6 +644,7 @@ __all__ = [
     "ImportPreviewV1",
     "ImportStatus",
     "MaturityYearV1",
+    "NewsReadMarkerV1",
     "PositionScoreV1",
     "PositionValueV1",
     "QualityV1",

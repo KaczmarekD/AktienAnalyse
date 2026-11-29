@@ -22,6 +22,7 @@ from va_contracts.portfolio import (
     HintAckV1,
     HintParamsV1,
     HintParamsVersionV1,
+    NewsReadMarkerV1,
     Quantity,
     TargetClass,
     TargetVersionV1,
@@ -911,3 +912,5 @@ class DepotExport(_Model):
     hint_params: list[HintParamsVersionV1]
     targets: list[TargetVersionV1]
     acks: list[HintAckV1]
+    # D6.4: alle Marken "gelesen bis" der News
+    news_read: list[NewsReadMarkerV1]

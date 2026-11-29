@@ -19,6 +19,7 @@ from ..domain.hints import (
     StoredSettings,
     TrackedHint,
 )
+from ..domain.news import NewsMention, ReadMarker, newest_first
 from ..domain.valuation import Market, Quote, Score, SecurityInfo
 
 if TYPE_CHECKING:
@@ -47,6 +48,8 @@ class MemoryDepotStore:
         self.params: dict[int, list[SettingsVersion]] = {}
         self.targets: dict[int, list[SettingsVersion]] = {}
         self.ack_rows: list[tuple[int, Ack]] = []
+        self.triggers: list[str] = []  # D6.4: Ausloeser der Laeufe, in Reihenfolge
+        self.read_markers: list[tuple[int, int, ReadMarker]] = []  # Depot, Nutzer, Marke
 
     def create_depot(
         self,
@@ -165,8 +168,8 @@ class MemoryDepotStore:
         at: datetime,
         event: Callable[[int], Envelope[Any]],
     ) -> int:
-        del trigger
         with self._lock:
+            self.triggers.append(trigger)
             run = StoredRun(len(self.runs) + 1, depot_id, version, fingerprint, at, list(hints))
             self.runs.append(run)
             self.results[run.id] = result
@@ -240,7 +243,19 @@ class MemoryDepotStore:
             hint_params=list(self.params.get(depot_id, [])),
             targets=list(self.targets.get(depot_id, [])),
             acks=[ack for d, ack in self.ack_rows if d == depot_id],
+            news_read=[m for d, _, m in self.read_markers if d == depot_id],
         )
+
+    # --- D6.4: Marke "gelesen bis" ---
+
+    def read_until(self, depot_id: int, user_id: int) -> datetime | None:
+        marks = [m for d, u, m in self.read_markers if (d, u) == (depot_id, user_id)]
+        return marks[-1].read_until if marks else None
+
+    def save_read_marker(
+        self, depot_id: int, *, user_id: int, read_until: datetime, at: datetime
+    ) -> None:
+        self.read_markers.append((depot_id, user_id, ReadMarker(read_until, at)))
 
 
 class MemoryMarketStore:
@@ -253,6 +268,7 @@ class MemoryMarketStore:
         self.payloads: dict[str, dict[str, Any]] = {}
         self.scores: dict[str, Score] = {}
         self.score_history: list[Score] = []  # D5.2
+        self.news_rows: list[NewsMention] = []  # D6.4
 
     def record_securities(
         self, copies: Sequence[SecurityCopy], *, as_of: date, at: datetime
@@ -304,6 +320,42 @@ class MemoryMarketStore:
 
     def security_payloads(self, isins: Collection[str]) -> dict[str, dict[str, Any]]:
         return {i: p for i, p in self.payloads.items() if i in set(isins)}
+
+    def record_news(self, mentions: Sequence[NewsMention], *, at: datetime) -> list[NewsMention]:
+        known = {(m.news_id, m.isin, m.matched_by) for m in self.news_rows}
+        new = []
+        for mention in mentions:
+            key = (mention.news_id, mention.isin, mention.matched_by)
+            if key not in known:
+                known.add(key)
+                new.append(replace(mention, received_at=at))
+        self.news_rows.extend(new)
+        return new
+
+    def news(
+        self,
+        isins: Collection[str],
+        *,
+        since: datetime | None = None,
+        kinds: Collection[str] = (),
+        limit: int | None = None,
+    ) -> list[NewsMention]:
+        wanted, kinds = set(isins), set(kinds)
+        rows = newest_first(
+            m
+            for m in self.news_rows
+            if m.isin in wanted
+            and (since is None or m.published_at >= since)
+            and (not kinds or m.kind in kinds)
+        )
+        if limit is None:
+            return rows
+        ids: list[int] = []
+        for m in rows:
+            if m.news_id not in ids:
+                ids.append(m.news_id)
+        picked = set(ids[:limit])
+        return [m for m in rows if m.news_id in picked]
 
     def market(self, isins: Collection[str]) -> Market:
         wanted = set(isins)

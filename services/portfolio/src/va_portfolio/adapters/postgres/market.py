@@ -2,7 +2,8 @@
 
 Nur ``INSERT`` und ``SELECT``. Gelesen wird je ISIN bzw. Waehrung die juengste Zeile
 (``DISTINCT ON``): Stammdaten nach ``as_of``, Kurse und Waehrungskurse nach Handelstag, Scores
-(D4.2) nach Bewertungslauf, bei Gleichstand die zuletzt empfangene.
+(D4.2) nach Bewertungslauf, bei Gleichstand die zuletzt empfangene. Die News (D6.4) stehen je
+Meldung, ISIN und Herkunft einmal (``ON CONFLICT DO NOTHING``).
 """
 
 from __future__ import annotations
@@ -11,11 +12,13 @@ from dataclasses import asdict, fields
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import insert, text
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from va_platform.db import session_scope
 
+from ...domain.news import NewsMention
 from ...domain.valuation import Market, Quote, Score, SecurityInfo
-from .models import FxView, PriceView, ScoreView, SecurityView
+from .models import FxView, NewsView, PriceView, ScoreView, SecurityView
 
 if TYPE_CHECKING:
     from collections.abc import Collection, Sequence
@@ -68,6 +71,42 @@ SELECT DISTINCT ON (currency) currency, rate_to_eur
 FROM portfolio.fx_view
 ORDER BY currency, trade_date DESC, id DESC
 """
+# D6.4: die Meldungen zu diesen ISINs, neueste zuerst; mit Grenze die juengsten Meldungen (je
+# Meldung alle Zuordnungen zu diesen ISINs). Zeitpunkt und Arten optional.
+_NEWS_FILTER = """
+isin = ANY(:isins)
+AND (CAST(:since AS timestamptz) IS NULL OR published_at >= CAST(:since AS timestamptz))
+AND (cardinality(CAST(:kinds AS text[])) = 0 OR kind = ANY(CAST(:kinds AS text[])))
+"""
+_NEWS = f"""
+SELECT * FROM portfolio.news_view WHERE {_NEWS_FILTER}
+ORDER BY published_at DESC, news_id DESC, isin, matched_by
+"""
+_NEWS_LIMITED = f"""
+WITH picked AS (
+    SELECT news_id, max(published_at) AS published_at FROM portfolio.news_view
+    WHERE {_NEWS_FILTER}
+    GROUP BY news_id ORDER BY max(published_at) DESC, news_id DESC LIMIT :limit
+)
+SELECT v.* FROM portfolio.news_view v JOIN picked p USING (news_id)
+WHERE v.isin = ANY(:isins)
+ORDER BY v.published_at DESC, v.news_id DESC, v.isin, v.matched_by
+"""
+_MENTION_FIELDS = (
+    "news_id",
+    "isin",
+    "title",
+    "url",
+    "source",
+    "published_at",
+    "kind",
+    "language",
+    "snippet",
+    "matched_by",
+    "relevance",
+    "confidence",
+    "received_at",
+)
 
 
 class PostgresMarketStore:
@@ -152,6 +191,41 @@ class PostgresMarketStore:
                     for score in scores
                 ],
             )
+
+    def record_news(self, mentions: Sequence[NewsMention], *, at: datetime) -> list[NewsMention]:
+        if not mentions:
+            return []
+        rows = [
+            {**{f: getattr(m, f) for f in _MENTION_FIELDS if f != "received_at"}, "received_at": at}
+            for m in mentions
+        ]
+        with session_scope(self._engine) as session:
+            inserted = session.execute(
+                pg_insert(NewsView)
+                .values(rows)
+                .on_conflict_do_nothing(index_elements=["news_id", "isin", "matched_by"])
+                .returning(*(getattr(NewsView, f) for f in _MENTION_FIELDS))
+            ).all()
+        return [NewsMention(**{f: getattr(r, f) for f in _MENTION_FIELDS}) for r in inserted]
+
+    def news(
+        self,
+        isins: Collection[str],
+        *,
+        since: datetime | None = None,
+        kinds: Collection[str] = (),
+        limit: int | None = None,
+    ) -> list[NewsMention]:
+        wanted = sorted(set(isins))
+        if not wanted:
+            return []
+        params: dict[str, Any] = {"isins": wanted, "since": since, "kinds": sorted(set(kinds))}
+        query = _NEWS if limit is None else _NEWS_LIMITED
+        if limit is not None:
+            params["limit"] = limit
+        with self._engine.connect() as conn:
+            rows = conn.execute(text(query), params).all()
+        return [NewsMention(**{f: getattr(r, f) for f in _MENTION_FIELDS}) for r in rows]
 
     def previous_scores(self, isins: Collection[str]) -> dict[str, Score]:
         wanted = sorted(set(isins))

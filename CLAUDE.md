@@ -109,6 +109,14 @@ Jeder Service hängt über einen `ReliableBus` am Bus. Er verarbeitet ein Event 
   Depotstände) und Kenntnisnahmen (`hint_ack`, gilt bis der Hinweis schwerer wird, nach dem
   Erledigen neu erscheint oder sich um `ACK_SPANS` verschlechtert); HIN-A01 aus der
   Zielallokation. `/me/export` enthält sie mit allen Versionen.
+  Seit D6.4 die News: Consumer `portfolio` kopiert `marketdata.news.collected` nach `news_view`
+  (nur gehaltene ISINs, je Meldung, ISIN und Herkunft einmal), je Depot mit Neuem
+  `portfolio.news.matched` (nur Zahlen) an `user:<id>`, danach rechnen die Depots neu (Auslöser
+  `news`, nur wenn eine neue Meldung einen Hinweis ändern kann): HIN-N01 (Ad-hoc, `n01_days`)
+  und HIN-N02 (Eigengeschäfte, `n02_days`) nur aus Hauptthemen, je Meldung ein Hinweis
+  (Gegenstand `<ISIN>@<news_id>`). Nur Links mit `http(s)`. RPCs `portfolio.depots.news` und
+  `portfolio.depots.news.read` (Marke „gelesen bis“ in `news_read_marker`, je Nutzer und Depot,
+  im Export und in `erase_user`); die Endpunkte folgen mit D6.5.
   Seit D3.5 die Datei im eigenen Format (`…/import/preview`, `…/import` mit `If-Match`,
   `…/holdings/csv`): JSON mit Base64, höchstens 640 KiB und 1000 Zeilen. Lesen, Abgleich und
   Schreiben macht portfolio (`va_portfolio.domain.holdings_file`).
@@ -305,6 +313,7 @@ Depots im UI (D3.6) unter `frontend/src/app/depots/`:
   aus `GET /hints/catalog`) und „Zielallokation“ (`TargetDialog`), Texte in `HINTS`,
   `THRESHOLDS` und den Dialog-Konstanten, Einheiten und Gegenstände in `depots/hints.ts`. Seit
   D5.5 unter HIN-Q01/Q02 „Zum Vergleich“ (`COMPARISON`), wenn die Schwellen es einschalten.
+  Seit D6.4 die Zeiträume von HIN-N01/N02 im Dialog „Schwellen“.
 - Texte in `depots/controls.ts`, Begriffe in der Glossar-Gruppe „Depots“, Beträge über die
   Pipes `eur` und `dec`.
 - Live-Aktualisierung über `user:<id>` fehlt noch.

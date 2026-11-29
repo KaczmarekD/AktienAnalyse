@@ -1,0 +1,69 @@
+{
+  "description": "D6.4: News zu den Positionen des neuesten Depotstands, neueste zuerst.\n\n``isin``: nur zu diesem Wertpapier (es muss im Depot stehen, sonst ``not_found``); ``kinds``:\nnur diese Arten (leer: alle); ``since``: veroeffentlicht ab diesem Zeitpunkt.",
+  "properties": {
+    "depot_id": {
+      "minimum": 1,
+      "title": "Depot Id",
+      "type": "integer"
+    },
+    "isin": {
+      "anyOf": [
+        {
+          "pattern": "^[A-Z]{2}[A-Z0-9]{9}[0-9]$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Isin"
+    },
+    "kinds": {
+      "items": {
+        "enum": [
+          "adhoc",
+          "directors_dealings",
+          "voting_rights",
+          "company",
+          "press"
+        ],
+        "type": "string"
+      },
+      "maxItems": 5,
+      "title": "Kinds",
+      "type": "array"
+    },
+    "limit": {
+      "default": 50,
+      "maximum": 100,
+      "minimum": 1,
+      "title": "Limit",
+      "type": "integer"
+    },
+    "since": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Since"
+    },
+    "user_id": {
+      "minimum": 1,
+      "title": "User Id",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "user_id",
+    "depot_id"
+  ],
+  "title": "DepotNewsRequestV1",
+  "type": "object"
+}

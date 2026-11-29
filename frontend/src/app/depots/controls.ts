@@ -261,7 +261,9 @@ export type ThresholdField =
   | 'b01_days'
   | 'b02_price'
   | 'b03_maturity_year'
-  | 'd01_trading_days';
+  | 'd01_trading_days'
+  | 'n01_days'
+  | 'n02_days';
 
 const SHARE = { unit: 'share', min: 0, max: 100 } as const;
 
@@ -293,6 +295,9 @@ export const THRESHOLDS: readonly Threshold[] = [
     min: 1,
     max: 60,
   },
+  // D6.4: Zeitraum der News in Tagen
+  { rule: 'HIN-N01', field: 'n01_days', label: 'in den letzten', unit: 'days', min: 1, max: 90 },
+  { rule: 'HIN-N02', field: 'n02_days', label: 'in den letzten', unit: 'days', min: 1, max: 365 },
 ];
 
 /** D5.4: Texte des Dialogs „Schwellen“. */

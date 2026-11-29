@@ -583,6 +583,10 @@ export type DepotExport = {
    */
   hint_params: Array<HintParamsVersionV1>;
   /**
+   * News Read
+   */
+  news_read: Array<NewsReadMarkerV1>;
+  /**
    * Targets
    */
   targets: Array<TargetVersionV1>;
@@ -1625,6 +1629,22 @@ export type NewAccount = {
    * Username
    */
   username: string;
+};
+
+/**
+ * NewsReadMarkerV1
+ *
+ * D6.4: die Marke "gelesen bis" eines Nutzers fuer die News eines Depots.
+ */
+export type NewsReadMarkerV1 = {
+  /**
+   * At
+   */
+  at: string;
+  /**
+   * Read Until
+   */
+  read_until: string;
 };
 
 /**

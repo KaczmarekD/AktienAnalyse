@@ -15,6 +15,8 @@ from __future__ import annotations
 
 from datetime import UTC, datetime
 
+import pytest
+
 from va_market_data.domain.news import (
     MAX_SNIPPET,
     NewsRef,
@@ -161,6 +163,14 @@ class TestNormalize:
             normalize(_raw(url=""), provider="yahoo", query=SAP, refs=REFS, fetched_at=FETCHED)
             is None
         )
+
+    @pytest.mark.parametrize(
+        "url", ["javascript:alert(1)", "data:text/html,x", "ftp://example.com/a", "//example.com"]
+    )
+    def test_only_links_into_the_web(self, url):
+        """D6.4: ``javascript:`` oder ``data:`` aus einer Quelle kaemen sonst bis ins UI."""
+        raw = _raw(url=url)
+        assert normalize(raw, provider="yahoo", query=SAP, refs=REFS, fetched_at=FETCHED) is None
 
 
 class TestMerge:

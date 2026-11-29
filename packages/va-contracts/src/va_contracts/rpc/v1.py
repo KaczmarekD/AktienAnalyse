@@ -15,10 +15,12 @@ from pydantic import ConfigDict, Field
 
 from ..base import Contract, PositiveId
 from ..events.v1.ranking import ValueTrapReason
+from ..news import NewsKind
 from ..portfolio import (
     MAX_FILE_BYTES,
     MAX_HINT_KEY,
     MAX_LINES,
+    MAX_NEWS,
     CashLineV1,
     DepotAnalysisV1,
     DepotComparisonV1,
@@ -26,6 +28,7 @@ from ..portfolio import (
     DepotHintsV1,
     DepotKind,
     DepotName,
+    DepotNewsV1,
     DepotSettingsV1,
     DepotV1,
     HintParamsV1,
@@ -296,6 +299,39 @@ class DepotComparisonReplyV1(RpcReplyV1):
     comparison: DepotComparisonV1 | None = None
 
 
+class DepotNewsRequestV1(Contract):
+    """D6.4: News zu den Positionen des neuesten Depotstands, neueste zuerst.
+
+    ``isin``: nur zu diesem Wertpapier (es muss im Depot stehen, sonst ``not_found``); ``kinds``:
+    nur diese Arten (leer: alle); ``since``: veroeffentlicht ab diesem Zeitpunkt.
+    """
+
+    user_id: PositiveId
+    depot_id: PositiveId
+    isin: IsinStr | None = None
+    kinds: list[NewsKind] = Field(default_factory=list, max_length=5)
+    since: datetime | None = None
+    limit: int = Field(default=50, ge=1, le=MAX_NEWS)
+
+
+class DepotNewsReplyV1(RpcReplyV1):
+    """Ohne lesbare Kopien der News ohne ``news``."""
+
+    news: DepotNewsV1 | None = None
+
+
+class NewsReadRequestV1(Contract):
+    """D6.4: die Marke "gelesen bis" setzen; leer oder in der Zukunft: jetzt."""
+
+    user_id: PositiveId
+    depot_id: PositiveId
+    read_until: datetime | None = None
+
+
+class NewsReadReplyV1(RpcReplyV1):
+    read_until: datetime | None = None
+
+
 class HintCatalogRequestV1(Contract):
     """D5.4: der Katalog der Hinweise; ohne Nutzer, er ist fuer alle gleich."""
 
@@ -482,6 +518,9 @@ HINTS_CATALOG = RpcSpec("portfolio.hints.catalog", HintCatalogRequestV1, HintCat
 DEPOTS_COMPARISON = RpcSpec(
     "portfolio.depots.comparison", ComparisonRequestV1, DepotComparisonReplyV1
 )
+# D6.4: News je Depot und die Marke "gelesen bis"
+DEPOTS_NEWS = RpcSpec("portfolio.depots.news", DepotNewsRequestV1, DepotNewsReplyV1)
+NEWS_READ = RpcSpec("portfolio.depots.news.read", NewsReadRequestV1, NewsReadReplyV1)
 
 RPCS: dict[str, RpcSpec[Any, Any]] = {
     spec.name: spec
@@ -517,6 +556,8 @@ RPCS: dict[str, RpcSpec[Any, Any]] = {
         HINT_ACK,
         HINTS_CATALOG,
         DEPOTS_COMPARISON,
+        DEPOTS_NEWS,
+        NEWS_READ,
     )
 }
 
@@ -529,6 +570,7 @@ __all__ = [
     "DEPOTS_GET",
     "DEPOTS_HINTS",
     "DEPOTS_LIST",
+    "DEPOTS_NEWS",
     "DEPOTS_RESTORE",
     "DEPOTS_SETTINGS",
     "DEPOTS_UPDATE",
@@ -541,6 +583,7 @@ __all__ = [
     "HOLDINGS_IMPORT",
     "HOLDINGS_IMPORT_PREVIEW",
     "HOLDINGS_SAVE",
+    "NEWS_READ",
     "PROFILE_ACTIVATE",
     "PROFILE_GET",
     "PROFILE_LIST",
@@ -560,6 +603,8 @@ __all__ = [
     "DepotExportRequestV1",
     "DepotListReplyV1",
     "DepotListRequestV1",
+    "DepotNewsReplyV1",
+    "DepotNewsRequestV1",
     "DepotRefRequestV1",
     "DepotReplyV1",
     "DepotUpdateRequestV1",
@@ -574,6 +619,8 @@ __all__ = [
     "HoldingsReplyV1",
     "HoldingsSaveRequestV1",
     "ImportPreviewReplyV1",
+    "NewsReadReplyV1",
+    "NewsReadRequestV1",
     "PreviewBasisV1",
     "PreviewReplyV1",
     "PreviewRequestV1",

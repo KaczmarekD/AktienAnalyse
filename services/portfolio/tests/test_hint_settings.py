@@ -184,7 +184,8 @@ class TestOverRpc:
         reply = handlers(service)[HINTS_CATALOG](HintCatalogRequestV1())
         rules = reply.rules  # type: ignore[attr-defined]
         assert [r.rule for r in rules] == list(HINT_CATALOG)
-        assert {r.rule for r in rules if not r.available} == {"HIN-N01", "HIN-N02", "HIN-D02"}
+        # D6.4: die News werden gerechnet, nur die Bank (D8) noch nicht
+        assert {r.rule for r in rules if not r.available} == {"HIN-D02"}
         assert all(r.title and r.reason and r.approach for r in rules)
 
     def test_a_foreign_depot_is_not_found(self):

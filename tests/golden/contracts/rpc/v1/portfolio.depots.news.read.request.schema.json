@@ -1,0 +1,34 @@
+{
+  "description": "D6.4: die Marke \"gelesen bis\" setzen; leer oder in der Zukunft: jetzt.",
+  "properties": {
+    "depot_id": {
+      "minimum": 1,
+      "title": "Depot Id",
+      "type": "integer"
+    },
+    "read_until": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Read Until"
+    },
+    "user_id": {
+      "minimum": 1,
+      "title": "User Id",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "user_id",
+    "depot_id"
+  ],
+  "title": "NewsReadRequestV1",
+  "type": "object"
+}

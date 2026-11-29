@@ -30,6 +30,7 @@ from va_contracts.events.v1 import (
     EVENTS,
     FETCH_PROGRESSED,
     NEWS_COLLECTED,
+    NEWS_MATCHED,
     NEWS_REQUESTED,
     PLACEMENTS_UPDATED,
     PRICES_COMPLETED,
@@ -52,6 +53,7 @@ from va_contracts.events.v1 import (
     NewsCollectedV1,
     NewsItemV1,
     NewsLinkV1,
+    NewsMatchedV1,
     NewsRequestedV1,
     PlacementsUpdatedV1,
     PlacementV1,
@@ -322,6 +324,7 @@ def _examples() -> dict[str, Contract]:
             ],
             status={"yahoo": "partial"},
         ),
+        NEWS_MATCHED.type: NewsMatchedV1(depot_id=3, owner_user_id=7, count=2, adhoc=1),
         ANALYSIS_COMPLETED.type: AnalysisCompletedV1(
             depot_id=3, owner_user_id=1, analysis_run_id=17, critical=1, warning=2, info=4, new=2
         ),
@@ -458,6 +461,7 @@ class TestEventCatalog:
             # D6.3: News im Takt, nur ueber Wertpapiere
             "marketdata.news.requested",
             "marketdata.news.collected",
+            "portfolio.news.matched",  # D6.4: nur IDs und Zahlen
         }
         for event_type, spec in EVENTS.items():
             assert spec.type == event_type

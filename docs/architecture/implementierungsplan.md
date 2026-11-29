@@ -4464,6 +4464,32 @@ Spezifikation: [depot/news.md](depot/news.md), Quellen:
   `user:<id>` mit Zahlen; RPCs für die Liste und die Marke „gelesen bis“; `erase_user` deckt die
   neuen Tabellen ab.
 - **Review:** `/code-review high`, `/security-review` (persönliche Daten, neue RPCs).
+- **Umgesetzt (28.11.2026):** wie im Entwurf, dazu:
+  - Migration 0036 (`portfolio.news_view` eindeutig je Meldung, ISIN und Herkunft, Auszug und
+    Schlagzeile in der Datenbank begrenzt; `news_read_marker`; Auslöser `news` in
+    `analysis_run`).
+  - Event `portfolio.news.matched` (depot_id, owner_user_id, count, adhoc) über die Outbox des
+    `ReliableBus`, im web-api an `user:<id>`; Consumer `portfolio` filtert dazu
+    `va.marketdata.news.collected`.
+  - HIN-N01/N02: je Meldung ein Hinweis (Gegenstand `<ISIN>@<news_id>`), die Schwelle ist der
+    Zeitraum; im UI der Name des Wertpapiers und die Zeiträume im Dialog „Schwellen“. Der
+    Katalog meldet beide als gerechnet. Neu gerechnet wird nach News nur, wenn eine neue
+    Meldung einen Hinweis ändern kann.
+  - RPCs `portfolio.depots.news` (Wertpapier, Arten, Zeitpunkt, höchstens 100 Meldungen) und
+    `portfolio.depots.news.read` (leer oder Zukunft: jetzt); `DepotExportV1.news_read` und
+    `/me/export` mit allen Marken; `erase_user` löscht sie.
+  - Tests: `services/portfolio/tests/test_depot_news.py`, DB `tests/db/portfolio/test_news.py`,
+    Löschen in `test_erasure.py`, Contracts und RPC mit Schema-Golden, OpenAPI und TS-Client
+    (nur hinzugefügt), Hinweise im UI (`hints-panel.spec.ts`).
+  - **Review (`/code-review high`):** behoben, dass `/me/export` mit den Marken gescheitert wäre
+    (das Modell des web-api verbietet unbekannte Felder), dass Links mit `javascript:` oder
+    `data:` aus einer Quelle bis ins UI gekommen wären (nur `http(s)`, in market-data,
+    portfolio und `DepotNewsItemV1`), dass eine neue Ad-hoc-Mitteilung unbemerkt bleiben konnte,
+    wenn zugleich eine alte aus dem Zeitraum fiel (jetzt je Meldung ein Hinweis), und dass jede
+    Pressemeldung alle Depots neu rechnen ließ.
+  - **Review (`/security-review`):** ohne Befund (Besitz in beiden RPCs, Abfragen nur mit
+    gebundenen Parametern, nur Links mit `http(s)`, `news.matched` nur mit Zahlen an den
+    Besitzer, Löschen der Marken).
 
 **D6.5 Endpunkte und Ansicht „News“** (NEWS-07, 08)
 - **Test:** `GET /depots/{id}/news?kind=&since=&limit=`, `GET /securities/{isin}/news` (nur mit

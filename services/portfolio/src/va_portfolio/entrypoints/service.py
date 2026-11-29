@@ -109,10 +109,12 @@ def setup(
     service = DepotService(PostgresDepotStore(engine), flush=flush, market=market)
     # D3.4: Stammdaten und Kurse; jedes Event einmal (Inbox), das Hoechstalter steht am Event.
     # D5.2: danach die Analysen aller aktiven Depots neu rechnen
+    # D6.4: dazu die News der gehaltenen Wertpapiere
     handlers.wire(
         ReliableBus(bus, engine, inbox=PortfolioInbox, outbox=PortfolioOutbox),
         market,
         after=service.refresh_all,
+        news=handlers.NewsHooks(held=service.held_isins, matched=service.news_matched),
     )
     for spec, handler in rpc.handlers(service).items():
         bus.serve(spec, handler, queue=QUEUE)

@@ -6,7 +6,8 @@ hoechsten Version. Fremdschluessel nur im Schema; ``owner_user_id`` verweist per
 ``identity.user_account``. Mengen und Betraege als ``numeric``.
 
 Seit D3.4 die Kopien der Marktdaten (Migration 0025): ``security_view``, ``price_view``,
-``fx_view``, ohne Bezug zu Nutzern; gueltig ist je ISIN bzw. Waehrung das Juengste.
+``fx_view``, ohne Bezug zu Nutzern; gueltig ist je ISIN bzw. Waehrung das Juengste. Seit D6.4
+``news_view`` (News gehaltener Wertpapiere) und ``news_read_marker`` (Migration 0036).
 """
 
 from __future__ import annotations
@@ -26,6 +27,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
+from va_contracts.news import NewsKind, NewsMatchedBy, NewsRelevance
 from va_contracts.portfolio import (
     DepotKind,
     DepotState,
@@ -46,6 +48,9 @@ UNITS: tuple[str, ...] = get_args(HoldingUnit)
 SOURCES: tuple[str, ...] = get_args(SnapshotSource)
 SEVERITIES: tuple[str, ...] = get_args(HintSeverity)
 HINT_STATUSES: tuple[str, ...] = get_args(HintStatus)
+NEWS_KINDS: tuple[str, ...] = get_args(NewsKind)
+NEWS_MATCHED_BY: tuple[str, ...] = get_args(NewsMatchedBy)
+NEWS_RELEVANCES: tuple[str, ...] = get_args(NewsRelevance)
 
 
 class Depot(Base):
@@ -306,6 +311,54 @@ class HintAck(Base):
     analysis_run_id: Mapped[int] = mapped_column(ForeignKey(f"{SCHEMA}.analysis_run.id"))
     measured: Mapped[float | None]
     severity: Mapped[str]
+    at: Mapped[datetime]
+
+
+class NewsView(Base):
+    """D6.4: eine Meldung zu einer gehaltenen ISIN, je Meldung, ISIN und Herkunft einmal; ohne
+    Volltext. Kein Bezug zu Nutzern."""
+
+    __tablename__ = "news_view"
+    __table_args__ = (
+        UniqueConstraint("news_id", "isin", "matched_by"),
+        Index("ix_news_view_isin_published_at", "isin", "published_at"),
+        CheckConstraint(in_values("kind", NEWS_KINDS), name="kind"),
+        CheckConstraint(in_values("matched_by", NEWS_MATCHED_BY), name="matched_by"),
+        CheckConstraint(in_values("relevance", NEWS_RELEVANCES), name="relevance"),
+        CheckConstraint("char_length(snippet) <= 300", name="snippet"),
+        CheckConstraint("char_length(title) <= 500", name="title"),
+        {"schema": SCHEMA},
+    )
+
+    id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
+    news_id: Mapped[int]  # market_data.news_item.id, per ID
+    isin: Mapped[str]
+    title: Mapped[str]
+    url: Mapped[str]
+    source: Mapped[str]
+    published_at: Mapped[datetime]
+    kind: Mapped[str]
+    language: Mapped[str]
+    snippet: Mapped[str | None]
+    matched_by: Mapped[str]
+    relevance: Mapped[str]
+    confidence: Mapped[float]
+    received_at: Mapped[datetime]
+
+
+class NewsReadMarker(Base):
+    """D6.4: die Marke "gelesen bis" je Nutzer und Depot; gueltig ist die juengste Zeile."""
+
+    __tablename__ = "news_read_marker"
+    __table_args__ = (
+        Index("ix_news_read_marker_depot_id_user_id", "depot_id", "user_id"),
+        {"schema": SCHEMA},
+    )
+
+    id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
+    depot_id: Mapped[int] = mapped_column(ForeignKey(f"{SCHEMA}.depot.id"))
+    user_id: Mapped[int]
+    read_until: Mapped[datetime]
     at: Mapped[datetime]
 
 

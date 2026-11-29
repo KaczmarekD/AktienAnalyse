@@ -287,6 +287,15 @@ def test_a_new_analysis_goes_to_its_owner_only():
     assert topics_for(envelope) == ("user:7",)
 
 
+def test_new_news_go_to_the_owner_only():
+    """D6.4: ``portfolio.news.matched`` nur an ``user:<id>``, nur mit Zahlen."""
+    from va_contracts.events.v1 import NEWS_MATCHED, NewsMatchedV1
+
+    data = NewsMatchedV1(depot_id=3, owner_user_id=7, count=2, adhoc=1)
+    envelope = new_envelope(NEWS_MATCHED, data, source="va/portfolio")
+    assert topics_for(envelope) == ("user:7",)
+
+
 class TestValuation:
     """D3.4: Bewertung aus den Kopien der Marktdaten in portfolio."""
 
@@ -475,7 +484,8 @@ class TestValuation:
         assert len(rules) == 25
         k01 = next(r for r in rules if r["rule"] == "HIN-K01")
         assert (k01["group"], k01["available"]) == ("Konzentration", True)
-        assert next(r for r in rules if r["rule"] == "HIN-N01")["available"] is False
+        assert next(r for r in rules if r["rule"] == "HIN-D02")["available"] is False
+        assert next(r for r in rules if r["rule"] == "HIN-N01")["available"] is True  # D6.4
 
     def test_settings_of_a_foreign_depot_are_404(self, valued, identity, store):
         depot_id = self._depot(valued)

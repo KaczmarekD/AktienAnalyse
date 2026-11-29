@@ -66,6 +66,12 @@ export function subjectLabel(hint: DepotHint, names: Record<string, string>): st
         .join(' und ');
     case 'HIN-B03':
       return `fällig ${subject}`;
+    case 'HIN-N01':
+    case 'HIN-N02': {
+      // D6.4: je Meldung ein Hinweis, Gegenstand <ISIN>@<news_id>
+      const isin = subject.split('@')[0];
+      return names[isin] ?? isin;
+    }
   }
   if (subject === 'depot') {
     return '';

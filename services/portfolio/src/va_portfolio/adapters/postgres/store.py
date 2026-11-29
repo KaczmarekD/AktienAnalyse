@@ -31,6 +31,7 @@ from ...domain.hints import (
     StoredSettings,
     TrackedHint,
 )
+from ...domain.news import ReadMarker
 from .models import (
     AnalysisRun,
     DepotStatus,
@@ -39,6 +40,7 @@ from .models import (
     HintParams,
     HintRow,
     HoldingSnapshot,
+    NewsReadMarker,
     PortfolioOutbox,
     TargetAllocation,
 )
@@ -377,7 +379,38 @@ class PostgresDepotStore:
             hint_params=[SettingsVersion(r.version, r.params, r.created_at) for r in params],
             targets=[SettingsVersion(r.version, r.shares, r.created_at) for r in targets],
             acks=self._acks(depot_id),
+            news_read=self._read_markers(depot_id),
         )
+
+    # --- D6.4: Marke "gelesen bis" ---
+
+    def _read_markers(self, depot_id: int) -> list[ReadMarker]:
+        with self._engine.connect() as conn:
+            rows = conn.execute(
+                select(NewsReadMarker.read_until, NewsReadMarker.at)
+                .where(NewsReadMarker.depot_id == depot_id)
+                .order_by(NewsReadMarker.id)
+            ).all()
+        return [ReadMarker(r.read_until, r.at) for r in rows]
+
+    def read_until(self, depot_id: int, user_id: int) -> datetime | None:
+        with self._engine.connect() as conn:
+            return conn.execute(
+                select(NewsReadMarker.read_until)
+                .where(NewsReadMarker.depot_id == depot_id, NewsReadMarker.user_id == user_id)
+                .order_by(NewsReadMarker.id.desc())
+                .limit(1)
+            ).scalar()
+
+    def save_read_marker(
+        self, depot_id: int, *, user_id: int, read_until: datetime, at: datetime
+    ) -> None:
+        with session_scope(self._engine) as session:
+            session.execute(
+                insert(NewsReadMarker).values(
+                    depot_id=depot_id, user_id=user_id, read_until=read_until, at=at
+                )
+            )
 
     def save_ack(
         self,

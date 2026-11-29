@@ -1095,6 +1095,13 @@
             "title": "Hint Params",
             "type": "array"
           },
+          "news_read": {
+            "items": {
+              "$ref": "#/components/schemas/NewsReadMarkerV1"
+            },
+            "title": "News Read",
+            "type": "array"
+          },
           "targets": {
             "items": {
               "$ref": "#/components/schemas/TargetVersionV1"
@@ -1115,7 +1122,8 @@
           "versions",
           "hint_params",
           "targets",
-          "acks"
+          "acks",
+          "news_read"
         ],
         "title": "DepotExport",
         "type": "object"
@@ -3048,6 +3056,27 @@
           "one_time_password"
         ],
         "title": "NewAccount",
+        "type": "object"
+      },
+      "NewsReadMarkerV1": {
+        "description": "D6.4: die Marke \"gelesen bis\" eines Nutzers fuer die News eines Depots.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "read_until": {
+            "format": "date-time",
+            "title": "Read Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "read_until",
+          "at"
+        ],
+        "title": "NewsReadMarkerV1",
         "type": "object"
       },
       "PasswordChange": {

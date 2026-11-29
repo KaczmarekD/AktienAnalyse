@@ -8,6 +8,8 @@ portfolio liest keine Tabellen von market-data. Es haelt eigene Kopien aus den E
   Waehrung der juengste Handelstag.
 - ``scoring.run.completed`` -> ``score_view`` (D4.2): die Ranking-Zeilen und Einordnungen mit
   ISIN, gueltig ist je ISIN der juengste Bewertungslauf (``scoring_run_id``).
+- ``marketdata.news.collected`` -> ``news_view`` (D6.4): Meldungen zu gehaltenen ISINs, je
+  Meldung, ISIN und Herkunft der Zuordnung einmal (die Wiederholung zaehlt nicht als neu).
 
 Alles nur angefuegt. Ein Event kommt einmal (Inbox des ``ReliableBus``); kommt es nach einem
 Absturz doch zweimal, stehen dieselben Zeilen doppelt da, gelesen wird ohnehin das Juengste.
@@ -23,6 +25,7 @@ if TYPE_CHECKING:
     from datetime import date, datetime
     from decimal import Decimal
 
+    from ..domain.news import NewsMention
     from ..domain.valuation import Market, Quote, Score, SecurityInfo
 
 
@@ -56,6 +59,19 @@ class MarketReader(Protocol):
         """D4.4: je ISIN das juengste ganze ``SecurityV1`` (ETF- und Anleihedaten) als JSON."""
         ...
 
+    def news(
+        self,
+        isins: Collection[str],
+        *,
+        since: datetime | None = None,
+        kinds: Collection[str] = (),
+        limit: int | None = None,
+    ) -> list[NewsMention]:
+        """D6.4: die Meldungen zu diesen ISINs, neueste zuerst (``domain.news.newest_first``);
+        ``since`` nach Veroeffentlichung, ``kinds`` leer: alle Arten. Mit ``limit`` hoechstens so
+        viele Meldungen, jede mit allen ihren Zuordnungen zu diesen ISINs."""
+        ...
+
 
 class MarketStore(MarketReader, Protocol):
     def record_securities(
@@ -68,4 +84,8 @@ class MarketStore(MarketReader, Protocol):
 
     def record_scores(self, scores: Sequence[Score], *, at: datetime) -> None:
         """D4.2: die Scores eines Bewertungslaufs, je ISIN eine Zeile."""
+        ...
+
+    def record_news(self, mentions: Sequence[NewsMention], *, at: datetime) -> list[NewsMention]:
+        """D6.4: speichert, was noch nicht da ist (Meldung, ISIN, Herkunft); gibt es zurueck."""
         ...

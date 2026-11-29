@@ -48,6 +48,13 @@
           "title": "Hint Params",
           "type": "array"
         },
+        "news_read": {
+          "items": {
+            "$ref": "#/$defs/NewsReadMarkerV1"
+          },
+          "title": "News Read",
+          "type": "array"
+        },
         "targets": {
           "items": {
             "$ref": "#/$defs/TargetVersionV1"
@@ -684,6 +691,27 @@
         "version"
       ],
       "title": "HoldingsV1",
+      "type": "object"
+    },
+    "NewsReadMarkerV1": {
+      "description": "D6.4: die Marke \"gelesen bis\" eines Nutzers fuer die News eines Depots.",
+      "properties": {
+        "at": {
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        },
+        "read_until": {
+          "format": "date-time",
+          "title": "Read Until",
+          "type": "string"
+        }
+      },
+      "required": [
+        "read_until",
+        "at"
+      ],
+      "title": "NewsReadMarkerV1",
       "type": "object"
     },
     "PositionScoreV1": {

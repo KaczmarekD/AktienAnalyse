@@ -32,8 +32,9 @@ CONSUMERS = {
         "va.screening.run.requested",
     ],
     "scoring": ["va.marketdata.coverage.fetched", "va.marketdata.snapshot.completed"],
-    # D4.2: dazu die Scores
+    # D4.2: dazu die Scores, D6.4 die News
     "portfolio": [
+        "va.marketdata.news.collected",
         "va.marketdata.prices.completed",
         "va.marketdata.securities.updated",
         "va.scoring.placements.updated",
