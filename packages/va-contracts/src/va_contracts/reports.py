@@ -18,6 +18,18 @@ from .base import Contract
 # täglich an Handelstagen (Mo bis Fr), wöchentlich, alle N Tage, monatlich, quartalsweise
 ScheduleKind = Literal["daily", "weekly", "every_n_days", "monthly", "quarterly"]
 MAX_EVERY_DAYS = 90
+# D7.2: Bausteine eines Berichts (BER-03): Überblick, Hinweise, Scores, News, Fälligkeiten, Markt
+ReportModule = Literal["overview", "hints", "scores", "news", "maturities", "market"]
+REPORT_MODULES: tuple[ReportModule, ...] = (
+    "overview",
+    "hints",
+    "scores",
+    "news",
+    "maturities",
+    "market",
+)
+# D7.2: aktiv, pausiert, beendet (beendet heißt inaktiv, nicht gelöscht; BER-09)
+SubscriptionStatus = Literal["active", "paused", "ended"]
 MAX_MONTH_DAY = 28  # jeder Monat hat ihn; das Monatsende deckt ``last_trading_day`` ab
 
 
@@ -33,7 +45,7 @@ class ReportScheduleV1(Contract):
 
     kind: ScheduleKind
     at: time = time(7, 0)
-    timezone: str = "Europe/Berlin"
+    timezone: str = Field(default="Europe/Berlin", max_length=64)
     weekday: int | None = Field(default=None, ge=0, le=6)
     every_days: int | None = Field(default=None, ge=1, le=MAX_EVERY_DAYS)
     anchor: date | None = None
@@ -45,7 +57,8 @@ class ReportScheduleV1(Contract):
     def _known_zone(cls, value: str) -> str:
         try:
             ZoneInfo(value)
-        except (ZoneInfoNotFoundError, ValueError) as error:
+        # OSError: ein Name, den das Dateisystem nicht kennt oder nicht mag (zu lang)
+        except (ZoneInfoNotFoundError, ValueError, OSError) as error:
             msg = f"Unbekannte Zeitzone: {value}"
             raise ValueError(msg) from error
         return value
@@ -66,4 +79,12 @@ class ReportScheduleV1(Contract):
         return self
 
 
-__all__ = ["MAX_EVERY_DAYS", "MAX_MONTH_DAY", "ReportScheduleV1", "ScheduleKind"]
+__all__ = [
+    "MAX_EVERY_DAYS",
+    "MAX_MONTH_DAY",
+    "REPORT_MODULES",
+    "ReportModule",
+    "ReportScheduleV1",
+    "ScheduleKind",
+    "SubscriptionStatus",
+]

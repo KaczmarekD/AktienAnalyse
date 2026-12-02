@@ -378,6 +378,12 @@ export type DataExport = {
     [key: string]: unknown;
   }>;
   /**
+   * Report Subscriptions
+   */
+  report_subscriptions?: Array<{
+    [key: string]: unknown;
+  }>;
+  /**
    * Sessions
    */
   sessions: Array<{
@@ -2602,6 +2608,103 @@ export type Report = {
 };
 
 /**
+ * ReportScheduleV1
+ *
+ * Wann ein Depotbericht faellig ist, in der Zeitzone ``timezone`` um ``at``.
+ *
+ * - ``weekly``: ``weekday`` (0 = Montag).
+ * - ``every_n_days``: alle ``every_days`` Tage ab ``anchor``.
+ * - ``monthly``/``quarterly``: am Tag ``day`` (1 bis 28) oder am letzten Handelstag
+ * (``last_trading_day``); quartalsweise in den letzten Monaten der Quartale.
+ * Handelstage sind Montag bis Freitag, Feiertage kennt der Termin nicht.
+ */
+export type ReportScheduleV1 = {
+  /**
+   * Anchor
+   */
+  anchor?: string | null;
+  /**
+   * At
+   */
+  at?: string;
+  /**
+   * Day
+   */
+  day?: number | null;
+  /**
+   * Every Days
+   */
+  every_days?: number | null;
+  /**
+   * Kind
+   */
+  kind: 'daily' | 'weekly' | 'every_n_days' | 'monthly' | 'quarterly';
+  /**
+   * Last Trading Day
+   */
+  last_trading_day?: boolean;
+  /**
+   * Timezone
+   */
+  timezone?: string;
+  /**
+   * Weekday
+   */
+  weekday?: number | null;
+};
+
+/**
+ * ReportSubscription
+ *
+ * D7.2: ein Abo der Depotberichte mit seiner juengsten Version. ``depot_ids`` leer: alle
+ * eigenen Depots zusammen; ``recipient``: die Mail-Adresse des Kontos (BER-06);
+ * ``next_due``: der naechste Termin, nur bei einem aktiven Abo.
+ */
+export type ReportSubscription = {
+  /**
+   * Alerts
+   */
+  alerts: boolean;
+  /**
+   * Changed At
+   */
+  changed_at: string;
+  /**
+   * Created At
+   */
+  created_at: string;
+  /**
+   * Depot Ids
+   */
+  depot_ids: Array<number>;
+  /**
+   * Id
+   */
+  id: number;
+  /**
+   * Modules
+   */
+  modules: Array<'overview' | 'hints' | 'scores' | 'news' | 'maturities' | 'market'>;
+  /**
+   * Next Due
+   */
+  next_due: string | null;
+  /**
+   * Recipient
+   */
+  recipient: string | null;
+  schedule: ReportScheduleV1;
+  /**
+   * Status
+   */
+  status: 'active' | 'paused' | 'ended';
+  /**
+   * Version
+   */
+  version: number;
+};
+
+/**
  * RunDetail
  */
 export type RunDetail = {
@@ -2810,6 +2913,27 @@ export type SaveProfileVersion = {
    */
   comment?: string | null;
   params: ProfileParamsV1Input;
+};
+
+/**
+ * SaveReportSubscription
+ *
+ * D7.2: Einstellungen eines Abos (BER-01, 02, 03); ``alerts`` schaltet die Sofortmeldung.
+ */
+export type SaveReportSubscription = {
+  /**
+   * Alerts
+   */
+  alerts?: boolean;
+  /**
+   * Depot Ids
+   */
+  depot_ids?: Array<number>;
+  /**
+   * Modules
+   */
+  modules: Array<'overview' | 'hints' | 'scores' | 'news' | 'maturities' | 'market'>;
+  schedule: ReportScheduleV1;
 };
 
 /**
@@ -4877,6 +5001,305 @@ export type GetRankingResponses = {
 };
 
 export type GetRankingResponse = GetRankingResponses[keyof GetRankingResponses];
+
+export type ListReportSubscriptionsData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/api/v1/report-subscriptions';
+};
+
+export type ListReportSubscriptionsErrors = {
+  /**
+   * Nicht angemeldet
+   */
+  401: unknown;
+  /**
+   * Abos nicht verfuegbar (identity oder portfolio fehlt)
+   */
+  503: unknown;
+};
+
+export type ListReportSubscriptionsResponses = {
+  /**
+   * Response List Report Subscriptions
+   *
+   * Successful Response
+   */
+  200: Array<ReportSubscription>;
+};
+
+export type ListReportSubscriptionsResponse =
+  ListReportSubscriptionsResponses[keyof ListReportSubscriptionsResponses];
+
+export type CreateReportSubscriptionData = {
+  body: SaveReportSubscription;
+  path?: never;
+  query?: never;
+  url: '/api/v1/report-subscriptions';
+};
+
+export type CreateReportSubscriptionErrors = {
+  /**
+   * Nicht angemeldet
+   */
+  401: unknown;
+  /**
+   * Abo beendet, Version nicht mehr die neueste oder ohne Mail-Adresse
+   */
+  409: unknown;
+  /**
+   * Eingabe passt nicht (fremdes Depot, Starttag zu weit voraus)
+   */
+  422: unknown;
+  /**
+   * Abos nicht verfuegbar (identity oder portfolio fehlt)
+   */
+  503: unknown;
+};
+
+export type CreateReportSubscriptionResponses = {
+  /**
+   * Successful Response
+   */
+  201: ReportSubscription;
+};
+
+export type CreateReportSubscriptionResponse =
+  CreateReportSubscriptionResponses[keyof CreateReportSubscriptionResponses];
+
+export type GetReportSubscriptionData = {
+  body?: never;
+  path: {
+    /**
+     * Subscription Id
+     */
+    subscription_id: number;
+  };
+  query?: never;
+  url: '/api/v1/report-subscriptions/{subscription_id}';
+};
+
+export type GetReportSubscriptionErrors = {
+  /**
+   * Nicht angemeldet
+   */
+  401: unknown;
+  /**
+   * Nicht gefunden
+   */
+  404: unknown;
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+  /**
+   * Abos nicht verfuegbar (identity oder portfolio fehlt)
+   */
+  503: unknown;
+};
+
+export type GetReportSubscriptionError =
+  GetReportSubscriptionErrors[keyof GetReportSubscriptionErrors];
+
+export type GetReportSubscriptionResponses = {
+  /**
+   * Successful Response
+   */
+  200: ReportSubscription;
+};
+
+export type GetReportSubscriptionResponse =
+  GetReportSubscriptionResponses[keyof GetReportSubscriptionResponses];
+
+export type UpdateReportSubscriptionData = {
+  body: SaveReportSubscription;
+  headers?: {
+    /**
+     * If-Match
+     */
+    'if-match'?: string | null;
+  };
+  path: {
+    /**
+     * Subscription Id
+     */
+    subscription_id: number;
+  };
+  query?: never;
+  url: '/api/v1/report-subscriptions/{subscription_id}';
+};
+
+export type UpdateReportSubscriptionErrors = {
+  /**
+   * Nicht angemeldet
+   */
+  401: unknown;
+  /**
+   * Nicht gefunden
+   */
+  404: unknown;
+  /**
+   * Abo beendet, Version nicht mehr die neueste oder ohne Mail-Adresse
+   */
+  409: unknown;
+  /**
+   * Eingabe passt nicht (fremdes Depot, Starttag zu weit voraus)
+   */
+  422: unknown;
+  /**
+   * If-Match fehlt
+   */
+  428: unknown;
+  /**
+   * Abos nicht verfuegbar (identity oder portfolio fehlt)
+   */
+  503: unknown;
+};
+
+export type UpdateReportSubscriptionResponses = {
+  /**
+   * Successful Response
+   */
+  200: ReportSubscription;
+};
+
+export type UpdateReportSubscriptionResponse =
+  UpdateReportSubscriptionResponses[keyof UpdateReportSubscriptionResponses];
+
+export type EndReportSubscriptionData = {
+  body?: never;
+  path: {
+    /**
+     * Subscription Id
+     */
+    subscription_id: number;
+  };
+  query?: never;
+  url: '/api/v1/report-subscriptions/{subscription_id}/end';
+};
+
+export type EndReportSubscriptionErrors = {
+  /**
+   * Nicht angemeldet
+   */
+  401: unknown;
+  /**
+   * Nicht gefunden
+   */
+  404: unknown;
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+  /**
+   * Abos nicht verfuegbar (identity oder portfolio fehlt)
+   */
+  503: unknown;
+};
+
+export type EndReportSubscriptionError =
+  EndReportSubscriptionErrors[keyof EndReportSubscriptionErrors];
+
+export type EndReportSubscriptionResponses = {
+  /**
+   * Successful Response
+   */
+  200: ReportSubscription;
+};
+
+export type EndReportSubscriptionResponse =
+  EndReportSubscriptionResponses[keyof EndReportSubscriptionResponses];
+
+export type PauseReportSubscriptionData = {
+  body?: never;
+  path: {
+    /**
+     * Subscription Id
+     */
+    subscription_id: number;
+  };
+  query?: never;
+  url: '/api/v1/report-subscriptions/{subscription_id}/pause';
+};
+
+export type PauseReportSubscriptionErrors = {
+  /**
+   * Nicht angemeldet
+   */
+  401: unknown;
+  /**
+   * Nicht gefunden
+   */
+  404: unknown;
+  /**
+   * Abo beendet, Version nicht mehr die neueste oder ohne Mail-Adresse
+   */
+  409: unknown;
+  /**
+   * Eingabe passt nicht (fremdes Depot, Starttag zu weit voraus)
+   */
+  422: unknown;
+  /**
+   * Abos nicht verfuegbar (identity oder portfolio fehlt)
+   */
+  503: unknown;
+};
+
+export type PauseReportSubscriptionResponses = {
+  /**
+   * Successful Response
+   */
+  200: ReportSubscription;
+};
+
+export type PauseReportSubscriptionResponse =
+  PauseReportSubscriptionResponses[keyof PauseReportSubscriptionResponses];
+
+export type ResumeReportSubscriptionData = {
+  body?: never;
+  path: {
+    /**
+     * Subscription Id
+     */
+    subscription_id: number;
+  };
+  query?: never;
+  url: '/api/v1/report-subscriptions/{subscription_id}/resume';
+};
+
+export type ResumeReportSubscriptionErrors = {
+  /**
+   * Nicht angemeldet
+   */
+  401: unknown;
+  /**
+   * Nicht gefunden
+   */
+  404: unknown;
+  /**
+   * Abo beendet, Version nicht mehr die neueste oder ohne Mail-Adresse
+   */
+  409: unknown;
+  /**
+   * Eingabe passt nicht (fremdes Depot, Starttag zu weit voraus)
+   */
+  422: unknown;
+  /**
+   * Abos nicht verfuegbar (identity oder portfolio fehlt)
+   */
+  503: unknown;
+};
+
+export type ResumeReportSubscriptionResponses = {
+  /**
+   * Successful Response
+   */
+  200: ReportSubscription;
+};
+
+export type ResumeReportSubscriptionResponse =
+  ResumeReportSubscriptionResponses[keyof ResumeReportSubscriptionResponses];
 
 export type GetReportData = {
   body?: never;

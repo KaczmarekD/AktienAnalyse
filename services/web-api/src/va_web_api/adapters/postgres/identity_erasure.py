@@ -45,6 +45,12 @@ PER_USER: tuple[tuple[str, str], ...] = (
     ("user_profile_version", "user_id = :id"),
     ("user_status", "user_id = :id"),
     ("password_credential", "user_id = :id"),
+    # D7.2: Abos der Depotberichte
+    (
+        "report_subscription_version",
+        "subscription_id IN (SELECT id FROM identity.report_subscription WHERE user_id = :id)",
+    ),
+    ("report_subscription", "user_id = :id"),
     # Auch Fehlversuche unter dem Namen, bevor das Konto bekannt war
     ("login_event", "user_id = :id OR username = :name"),
     # Events fuer die Bestaetigungsmail tragen die Nutzer-ID

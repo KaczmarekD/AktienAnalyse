@@ -188,6 +188,14 @@ _EXPORT = {
         LEFT JOIN identity.email_confirmation_used u ON u.token_hash = c.token_hash
         WHERE c.user_id = :id ORDER BY c.id
     """,
+    # D7.2: Abos der Depotberichte mit allen Versionen
+    "report_subscriptions": """
+        SELECT s.id AS subscription_id, v.version, v.status, v.depot_ids, v.schedule, v.modules,
+               v.alerts, v.created_at
+        FROM identity.report_subscription s
+        JOIN identity.report_subscription_version v ON v.subscription_id = s.id
+        WHERE s.user_id = :id ORDER BY s.id, v.version
+    """,
 }
 
 

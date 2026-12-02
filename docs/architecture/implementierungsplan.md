@@ -4593,6 +4593,23 @@ Pakete; D7.7 (Sofortmeldung, BER-10) ist Soll, BER-12 und BER-13 (Kann) sind nic
   fremdes Abo ist 404; `/me/export` enthält die Abos mit allen Versionen; das Löschkommando deckt
   die neuen Tabellen ab. OpenAPI-Snapshot und TS-Client, `test_authz.py`.
 - **Review:** `/code-review high`, `/security-review` (persönliche Daten, neue Endpunkte).
+- **Umgesetzt (02.12.2026):** wie im Entwurf, dazu:
+  - Migration 0038 hängt an 0036: 0037 ist für Track F reserviert und noch nicht auf main;
+    F2.5a hängt seine 0037 beim Mergen an den dann aktuellen Kopf.
+  - `va_web_api.reports.subscriptions` (`ReportSubscriptions`, Port `SubscriptionStore`,
+    `MemorySubscriptionStore` für Tests), `PostgresSubscriptionStore` mit der Rolle
+    `va_identity`; Bausteine und Status als Literale in `va_contracts.reports`.
+  - Pausieren, fortsetzen und beenden ohne `If-Match`, eine Version nur bei geändertem Status;
+    höchstens 50 Depots je Abo; Starttag höchstens ein Jahr voraus (Befund aus D7.1).
+  - `DataExport.report_subscriptions` (additiv) aus dem Export von `identity`.
+  - Tests: `services/web-api/tests/test_report_subscriptions.py` (Dienst),
+    `tests/test_report_subscriptions_api.py` (API), DB `tests/db/web_api/test_report_subscriptions.py`,
+    Löschen in `test_identity_erasure.py`, Sitzungspflicht in `test_authz.py`.
+  - **Review (`/code-review high`):** behoben, dass eine überlange Zeitzone einen 500 ergab
+    (`max_length` 64, `OSError` abgefangen). Für D7.3: Konten, die deaktiviert sind oder keine
+    Adresse haben, bekommen keinen Slot.
+  - **Review (`/security-review`):** ohne Befund (Besitz je Abo vor allen anderen Prüfungen,
+    Depots nur aus portfolio, Empfänger nur aus dem Konto, Export und Löschen je Nutzer).
 
 **D7.3 Scheduler und Slots** (BER-04, BER-05)
 - **Test:** `identity.report_slot` (eindeutig: Abo, Art, Termin) und `report_slot_event`

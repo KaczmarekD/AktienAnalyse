@@ -17,6 +17,8 @@ import type {
   ConfirmEmailResponse,
   CreateDepotData,
   CreateDepotResponse,
+  CreateReportSubscriptionData,
+  CreateReportSubscriptionResponse,
   CreateUserData,
   CreateUserResponse,
   CurrentSessionData,
@@ -35,6 +37,8 @@ import type {
   DisableUserResponse,
   EnableUserData,
   EnableUserResponse,
+  EndReportSubscriptionData,
+  EndReportSubscriptionResponse,
   ExportDataData,
   ExportDataResponse,
   GetDepotData,
@@ -52,6 +56,8 @@ import type {
   GetReportCsvData,
   GetReportData,
   GetReportResponse,
+  GetReportSubscriptionData,
+  GetReportSubscriptionResponse,
   GetRunData,
   GetRunResponse,
   GetSecurityData,
@@ -73,6 +79,8 @@ import type {
   ListFactorsResponse,
   ListProfilesData,
   ListProfilesResponse,
+  ListReportSubscriptionsData,
+  ListReportSubscriptionsResponse,
   ListRunsData,
   ListRunsResponse,
   ListSessionsData,
@@ -87,6 +95,8 @@ import type {
   MarkNewsReadResponse,
   MeData,
   MeResponse,
+  PauseReportSubscriptionData,
+  PauseReportSubscriptionResponse,
   PreviewImportData,
   PreviewImportResponse,
   PreviewProfileData,
@@ -95,6 +105,8 @@ import type {
   ResetPasswordResponse,
   RestoreDepotData,
   RestoreDepotResponse,
+  ResumeReportSubscriptionData,
+  ResumeReportSubscriptionResponse,
   RevokeAllSessionsData,
   RevokeAllSessionsResponse,
   SaveHintParamsData,
@@ -115,6 +127,8 @@ import type {
   UpdateDepotResponse,
   UpdateProfileData,
   UpdateProfileResponse,
+  UpdateReportSubscriptionData,
+  UpdateReportSubscriptionResponse,
 } from '../types.gen';
 
 /**
@@ -743,6 +757,109 @@ export const getRankingRequest = <ThrowOnError extends boolean = false>(
     responseStyle: 'data',
     method: 'GET',
     url: '/api/v1/ranking/{scoring_run_id}',
+    ...options,
+  });
+
+/**
+ * List Report Subscriptions
+ *
+ * Die eigenen Abos, auch pausierte und beendete, aelteste zuerst.
+ */
+export const listReportSubscriptionsRequest = <ThrowOnError extends boolean = false>(
+  options?: Options<ListReportSubscriptionsData, ThrowOnError>,
+): HttpRequest<ListReportSubscriptionsResponse> =>
+  (options?.client ?? client).requestOptions<ListReportSubscriptionsResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'GET',
+    url: '/api/v1/report-subscriptions',
+    ...options,
+  });
+
+/**
+ * Create Report Subscription
+ *
+ * Ein neues aktives Abo (BER-01); Empfaenger ist die Mail-Adresse des Kontos (BER-06).
+ */
+export const createReportSubscriptionRequest = <ThrowOnError extends boolean = false>(
+  options: Options<CreateReportSubscriptionData, ThrowOnError>,
+): HttpRequest<CreateReportSubscriptionResponse> =>
+  (options?.client ?? client).requestOptions<CreateReportSubscriptionResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'POST',
+    url: '/api/v1/report-subscriptions',
+    ...options,
+  });
+
+/**
+ * Get Report Subscription
+ */
+export const getReportSubscriptionRequest = <ThrowOnError extends boolean = false>(
+  options: Options<GetReportSubscriptionData, ThrowOnError>,
+): HttpRequest<GetReportSubscriptionResponse> =>
+  (options?.client ?? client).requestOptions<GetReportSubscriptionResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'GET',
+    url: '/api/v1/report-subscriptions/{subscription_id}',
+    ...options,
+  });
+
+/**
+ * Update Report Subscription
+ *
+ * Neue Einstellungen als neue Version auf die Version aus ``If-Match``; der Status bleibt.
+ */
+export const updateReportSubscriptionRequest = <ThrowOnError extends boolean = false>(
+  options: Options<UpdateReportSubscriptionData, ThrowOnError>,
+): HttpRequest<UpdateReportSubscriptionResponse> =>
+  (options?.client ?? client).requestOptions<UpdateReportSubscriptionResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'PUT',
+    url: '/api/v1/report-subscriptions/{subscription_id}',
+    ...options,
+  });
+
+/**
+ * End Report Subscription
+ *
+ * Beenden: inaktiv, nicht geloescht; danach aendert sich das Abo nicht mehr.
+ */
+export const endReportSubscriptionRequest = <ThrowOnError extends boolean = false>(
+  options: Options<EndReportSubscriptionData, ThrowOnError>,
+): HttpRequest<EndReportSubscriptionResponse> =>
+  (options?.client ?? client).requestOptions<EndReportSubscriptionResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'POST',
+    url: '/api/v1/report-subscriptions/{subscription_id}/end',
+    ...options,
+  });
+
+/**
+ * Pause Report Subscription
+ *
+ * Pausieren (BER-09); bis zum Fortsetzen kommt kein Bericht.
+ */
+export const pauseReportSubscriptionRequest = <ThrowOnError extends boolean = false>(
+  options: Options<PauseReportSubscriptionData, ThrowOnError>,
+): HttpRequest<PauseReportSubscriptionResponse> =>
+  (options?.client ?? client).requestOptions<PauseReportSubscriptionResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'POST',
+    url: '/api/v1/report-subscriptions/{subscription_id}/pause',
+    ...options,
+  });
+
+/**
+ * Resume Report Subscription
+ *
+ * Fortsetzen; braucht die Mail-Adresse am Konto.
+ */
+export const resumeReportSubscriptionRequest = <ThrowOnError extends boolean = false>(
+  options: Options<ResumeReportSubscriptionData, ThrowOnError>,
+): HttpRequest<ResumeReportSubscriptionResponse> =>
+  (options?.client ?? client).requestOptions<ResumeReportSubscriptionResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'POST',
+    url: '/api/v1/report-subscriptions/{subscription_id}/resume',
     ...options,
   });
 
@@ -1494,6 +1611,95 @@ export const getRankingResource = <ThrowOnError extends boolean = false>(
   httpResource<GetRankingResponse>(() => {
     const opts = options ? options() : undefined;
     return opts ? getRankingRequest(opts) : undefined;
+  });
+
+/**
+ * List Report Subscriptions
+ *
+ * Die eigenen Abos, auch pausierte und beendete, aelteste zuerst.
+ */
+export const listReportSubscriptionsResource = <ThrowOnError extends boolean = false>(
+  options?: () => Options<ListReportSubscriptionsData, ThrowOnError> | undefined,
+) =>
+  httpResource<ListReportSubscriptionsResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? listReportSubscriptionsRequest(opts) : undefined;
+  });
+
+/**
+ * Create Report Subscription
+ *
+ * Ein neues aktives Abo (BER-01); Empfaenger ist die Mail-Adresse des Kontos (BER-06).
+ */
+export const createReportSubscriptionResource = <ThrowOnError extends boolean = false>(
+  options: () => Options<CreateReportSubscriptionData, ThrowOnError> | undefined,
+) =>
+  httpResource<CreateReportSubscriptionResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? createReportSubscriptionRequest(opts) : undefined;
+  });
+
+/**
+ * Get Report Subscription
+ */
+export const getReportSubscriptionResource = <ThrowOnError extends boolean = false>(
+  options: () => Options<GetReportSubscriptionData, ThrowOnError> | undefined,
+) =>
+  httpResource<GetReportSubscriptionResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? getReportSubscriptionRequest(opts) : undefined;
+  });
+
+/**
+ * Update Report Subscription
+ *
+ * Neue Einstellungen als neue Version auf die Version aus ``If-Match``; der Status bleibt.
+ */
+export const updateReportSubscriptionResource = <ThrowOnError extends boolean = false>(
+  options: () => Options<UpdateReportSubscriptionData, ThrowOnError> | undefined,
+) =>
+  httpResource<UpdateReportSubscriptionResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? updateReportSubscriptionRequest(opts) : undefined;
+  });
+
+/**
+ * End Report Subscription
+ *
+ * Beenden: inaktiv, nicht geloescht; danach aendert sich das Abo nicht mehr.
+ */
+export const endReportSubscriptionResource = <ThrowOnError extends boolean = false>(
+  options: () => Options<EndReportSubscriptionData, ThrowOnError> | undefined,
+) =>
+  httpResource<EndReportSubscriptionResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? endReportSubscriptionRequest(opts) : undefined;
+  });
+
+/**
+ * Pause Report Subscription
+ *
+ * Pausieren (BER-09); bis zum Fortsetzen kommt kein Bericht.
+ */
+export const pauseReportSubscriptionResource = <ThrowOnError extends boolean = false>(
+  options: () => Options<PauseReportSubscriptionData, ThrowOnError> | undefined,
+) =>
+  httpResource<PauseReportSubscriptionResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? pauseReportSubscriptionRequest(opts) : undefined;
+  });
+
+/**
+ * Resume Report Subscription
+ *
+ * Fortsetzen; braucht die Mail-Adresse am Konto.
+ */
+export const resumeReportSubscriptionResource = <ThrowOnError extends boolean = false>(
+  options: () => Options<ResumeReportSubscriptionData, ThrowOnError> | undefined,
+) =>
+  httpResource<ResumeReportSubscriptionResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? resumeReportSubscriptionRequest(opts) : undefined;
   });
 
 /**

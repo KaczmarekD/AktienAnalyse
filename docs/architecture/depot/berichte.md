@@ -2,7 +2,9 @@
 
 > **Status:** Spezifikation, Entwurf vom 04.11.2026. Teil der
 > [Depot-Spezifikation](README.md), Stufe D7. Umgesetzt: die Termine (D7.1,
-> `va_contracts.reports.ReportScheduleV1`, `va_web_api.reports.schedule`).
+> `va_contracts.reports.ReportScheduleV1`, `va_web_api.reports.schedule`); die Abos (D7.2,
+> `identity.report_subscription` und `…_version`, Migration 0038,
+> `va_web_api.reports.subscriptions`, `/report-subscriptions`).
 
 ## Ausgangslage
 
@@ -111,6 +113,16 @@ nicht in `reporting`. `web` und `reporting` stehen in `SCHEMAS` und vergeben jed
 automatisch an `va_read`. Die persönlichen Schemas tun das nicht
 ([nutzer.md](nutzer.md#persönliche-schemas-und-va_read)). `reporting.report` und
 `reporting.delivery` bleiben für den Marktbericht unverändert.
+
+**Umgesetzt (02.12.2026, D7.2):** `report_subscription` und `report_subscription_version` wie
+oben, Bausteine als Liste (`overview`, `hints`, `scores`, `news`, `maturities`, `market`). Die
+Endpunkte unter `/report-subscriptions` brauchen eine echte Sitzung wie die Depots; ein fremdes
+Abo ist 404. Ändern mit `If-Match` auf die Version (409 veraltet, 428 ohne), pausieren,
+fortsetzen und beenden legen eine Version nur an, wenn sich der Status ändert; ein beendetes Abo
+ändert sich nicht mehr (409). Depots nur eigene aktive (portfolio nennt sie), leer heißt alle
+eigenen zusammen, höchstens 50. Aktiv nur mit Mail-Adresse am Konto (409); ein Starttag von
+„alle N Tage“ höchstens ein Jahr voraus. Die Antwort nennt Empfänger und nächsten Termin. Export
+und Löschkommando decken beide Tabellen ab.
 
 ## Events
 

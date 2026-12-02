@@ -49,6 +49,7 @@ from va_platform.nats import NatsBus
 from va_platform.redaction import install_redaction
 
 from .adapters.postgres.identity_store import PostgresIdentityStore
+from .adapters.postgres.report_store import PostgresSubscriptionStore
 from .api import (
     account,
     admin,
@@ -57,6 +58,7 @@ from .api import (
     health,
     instruments,
     ranking,
+    report_subscriptions,
     reports,
     runs,
     scoring,
@@ -69,6 +71,7 @@ from .read_models import ProjectionReadModel, TableReadModel
 from .realtime import endpoint
 from .realtime.hub import HubBroadcaster, WebSocketHub
 from .realtime.replay import NatsReplayer
+from .reports.subscriptions import ReportSubscriptions
 from .rpc import RemoteDepots, RemoteReads, RemoteScoring, RemoteSecurities
 from .runs import NewsScheduler, PriceScheduler, RunManager
 from .security import JsonOnlyMiddleware, OriginCheckMiddleware
@@ -227,6 +230,12 @@ def create_app(
                 PostgresIdentityStore(app.state.identity_engine), sessions=settings.session_policy
             )
         )
+        # D7.2: Abos der Depotberichte, im Schema identity mit derselben Rolle
+        app.state.report_subscriptions = (
+            None
+            if app.state.identity_engine is None
+            else ReportSubscriptions(PostgresSubscriptionStore(app.state.identity_engine))
+        )
         # P4.5: WebSocket-Hub; der Eventmanager meldet ueber den Broadcaster aus seinen Threads
         app.state.settings = settings
         app.state.hub = WebSocketHub()
@@ -329,13 +338,15 @@ def create_app(
             dependencies=[Depends(auth.current_user)],
             responses=auth.UNAUTHORIZED,
         )
-    # D3.2: Depots gehoeren einer Person: immer eine echte Sitzung, auch im Uebergang
-    app.include_router(
-        depots.router,
-        prefix=API_PREFIX,
-        dependencies=[Depends(auth.depot_owner)],
-        responses=auth.UNAUTHORIZED,
-    )
+    # D3.2: Depots gehoeren einer Person: immer eine echte Sitzung, auch im Uebergang; seit D7.2
+    # ebenso die Abos der Depotberichte
+    for module in (depots, report_subscriptions):
+        app.include_router(
+            module.router,
+            prefix=API_PREFIX,
+            dependencies=[Depends(auth.depot_owner)],
+            responses=auth.UNAUTHORIZED,
+        )
     # P4.5: WebSocket unter /ws, nginx reicht ihn neben /api/ weiter
     app.include_router(endpoint.router)
 

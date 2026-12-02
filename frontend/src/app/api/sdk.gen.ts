@@ -23,6 +23,9 @@ import type {
   CreateDepotData,
   CreateDepotErrors,
   CreateDepotResponses,
+  CreateReportSubscriptionData,
+  CreateReportSubscriptionErrors,
+  CreateReportSubscriptionResponses,
   CreateUserData,
   CreateUserErrors,
   CreateUserResponses,
@@ -49,6 +52,9 @@ import type {
   EnableUserData,
   EnableUserErrors,
   EnableUserResponses,
+  EndReportSubscriptionData,
+  EndReportSubscriptionErrors,
+  EndReportSubscriptionResponses,
   ExportDataData,
   ExportDataErrors,
   ExportDataResponses,
@@ -76,6 +82,9 @@ import type {
   GetReportData,
   GetReportErrors,
   GetReportResponses,
+  GetReportSubscriptionData,
+  GetReportSubscriptionErrors,
+  GetReportSubscriptionResponses,
   GetRunData,
   GetRunErrors,
   GetRunResponses,
@@ -108,6 +117,9 @@ import type {
   ListProfilesData,
   ListProfilesErrors,
   ListProfilesResponses,
+  ListReportSubscriptionsData,
+  ListReportSubscriptionsErrors,
+  ListReportSubscriptionsResponses,
   ListRunsData,
   ListRunsErrors,
   ListRunsResponses,
@@ -129,6 +141,9 @@ import type {
   MeData,
   MeErrors,
   MeResponses,
+  PauseReportSubscriptionData,
+  PauseReportSubscriptionErrors,
+  PauseReportSubscriptionResponses,
   PreviewImportData,
   PreviewImportErrors,
   PreviewImportResponses,
@@ -141,6 +156,9 @@ import type {
   RestoreDepotData,
   RestoreDepotErrors,
   RestoreDepotResponses,
+  ResumeReportSubscriptionData,
+  ResumeReportSubscriptionErrors,
+  ResumeReportSubscriptionResponses,
   RevokeAllSessionsData,
   RevokeAllSessionsErrors,
   RevokeAllSessionsResponses,
@@ -171,6 +189,9 @@ import type {
   UpdateProfileData,
   UpdateProfileErrors,
   UpdateProfileResponses,
+  UpdateReportSubscriptionData,
+  UpdateReportSubscriptionErrors,
+  UpdateReportSubscriptionResponses,
 } from './types.gen';
 import {
   zAcknowledgeHintPath,
@@ -186,6 +207,8 @@ import {
   zConfirmEmailResponse,
   zCreateDepotBody,
   zCreateDepotResponse,
+  zCreateReportSubscriptionBody,
+  zCreateReportSubscriptionResponse,
   zCreateUserBody,
   zCreateUserResponse,
   zCurrentSessionResponse,
@@ -204,6 +227,8 @@ import {
   zDisableUserResponse,
   zEnableUserPath,
   zEnableUserResponse,
+  zEndReportSubscriptionPath,
+  zEndReportSubscriptionResponse,
   zExportDataResponse,
   zGetDepotPath,
   zGetDepotResponse,
@@ -221,6 +246,8 @@ import {
   zGetReportCsvPath,
   zGetReportPath,
   zGetReportResponse,
+  zGetReportSubscriptionPath,
+  zGetReportSubscriptionResponse,
   zGetRunPath,
   zGetRunResponse,
   zGetSecurityPath,
@@ -241,6 +268,7 @@ import {
   zListDepotsResponse,
   zListFactorsResponse,
   zListProfilesResponse,
+  zListReportSubscriptionsResponse,
   zListRunsQuery,
   zListRunsResponse,
   zListSessionsResponse,
@@ -252,6 +280,8 @@ import {
   zMarkNewsReadPath,
   zMarkNewsReadResponse,
   zMeResponse,
+  zPauseReportSubscriptionPath,
+  zPauseReportSubscriptionResponse,
   zPreviewImportBody,
   zPreviewImportPath,
   zPreviewImportResponse,
@@ -263,6 +293,8 @@ import {
   zResetPasswordResponse,
   zRestoreDepotPath,
   zRestoreDepotResponse,
+  zResumeReportSubscriptionPath,
+  zResumeReportSubscriptionResponse,
   zRevokeAllSessionsResponse,
   zSaveHintParamsBody,
   zSaveHintParamsHeaders,
@@ -292,6 +324,10 @@ import {
   zUpdateDepotResponse,
   zUpdateProfileBody,
   zUpdateProfileResponse,
+  zUpdateReportSubscriptionBody,
+  zUpdateReportSubscriptionHeaders,
+  zUpdateReportSubscriptionPath,
+  zUpdateReportSubscriptionResponse,
 } from './zod.gen';
 
 export type Options<
@@ -1303,6 +1339,195 @@ export const getRanking = <ThrowOnError extends boolean = false>(
         .parseAsync(data),
     responseValidator: async (data) => await zGetRankingResponse.parseAsync(data),
     url: '/api/v1/ranking/{scoring_run_id}',
+    ...options,
+  });
+
+/**
+ * List Report Subscriptions
+ *
+ * Die eigenen Abos, auch pausierte und beendete, aelteste zuerst.
+ */
+export const listReportSubscriptions = <ThrowOnError extends boolean = false>(
+  options?: Options<ListReportSubscriptionsData, ThrowOnError>,
+): RequestResult<ListReportSubscriptionsResponses, ListReportSubscriptionsErrors, ThrowOnError> =>
+  (options?.client ?? client).get<
+    ListReportSubscriptionsResponses,
+    ListReportSubscriptionsErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zListReportSubscriptionsResponse.parseAsync(data),
+    url: '/api/v1/report-subscriptions',
+    ...options,
+  });
+
+/**
+ * Create Report Subscription
+ *
+ * Ein neues aktives Abo (BER-01); Empfaenger ist die Mail-Adresse des Kontos (BER-06).
+ */
+export const createReportSubscription = <ThrowOnError extends boolean = false>(
+  options: Options<CreateReportSubscriptionData, ThrowOnError>,
+): RequestResult<CreateReportSubscriptionResponses, CreateReportSubscriptionErrors, ThrowOnError> =>
+  (options.client ?? client).post<
+    CreateReportSubscriptionResponses,
+    CreateReportSubscriptionErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zCreateReportSubscriptionBody,
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zCreateReportSubscriptionResponse.parseAsync(data),
+    url: '/api/v1/report-subscriptions',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+/**
+ * Get Report Subscription
+ */
+export const getReportSubscription = <ThrowOnError extends boolean = false>(
+  options: Options<GetReportSubscriptionData, ThrowOnError>,
+): RequestResult<GetReportSubscriptionResponses, GetReportSubscriptionErrors, ThrowOnError> =>
+  (options.client ?? client).get<
+    GetReportSubscriptionResponses,
+    GetReportSubscriptionErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zGetReportSubscriptionPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zGetReportSubscriptionResponse.parseAsync(data),
+    url: '/api/v1/report-subscriptions/{subscription_id}',
+    ...options,
+  });
+
+/**
+ * Update Report Subscription
+ *
+ * Neue Einstellungen als neue Version auf die Version aus ``If-Match``; der Status bleibt.
+ */
+export const updateReportSubscription = <ThrowOnError extends boolean = false>(
+  options: Options<UpdateReportSubscriptionData, ThrowOnError>,
+): RequestResult<UpdateReportSubscriptionResponses, UpdateReportSubscriptionErrors, ThrowOnError> =>
+  (options.client ?? client).put<
+    UpdateReportSubscriptionResponses,
+    UpdateReportSubscriptionErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zUpdateReportSubscriptionBody,
+          headers: zUpdateReportSubscriptionHeaders.optional(),
+          path: zUpdateReportSubscriptionPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zUpdateReportSubscriptionResponse.parseAsync(data),
+    url: '/api/v1/report-subscriptions/{subscription_id}',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+/**
+ * End Report Subscription
+ *
+ * Beenden: inaktiv, nicht geloescht; danach aendert sich das Abo nicht mehr.
+ */
+export const endReportSubscription = <ThrowOnError extends boolean = false>(
+  options: Options<EndReportSubscriptionData, ThrowOnError>,
+): RequestResult<EndReportSubscriptionResponses, EndReportSubscriptionErrors, ThrowOnError> =>
+  (options.client ?? client).post<
+    EndReportSubscriptionResponses,
+    EndReportSubscriptionErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zEndReportSubscriptionPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zEndReportSubscriptionResponse.parseAsync(data),
+    url: '/api/v1/report-subscriptions/{subscription_id}/end',
+    ...options,
+  });
+
+/**
+ * Pause Report Subscription
+ *
+ * Pausieren (BER-09); bis zum Fortsetzen kommt kein Bericht.
+ */
+export const pauseReportSubscription = <ThrowOnError extends boolean = false>(
+  options: Options<PauseReportSubscriptionData, ThrowOnError>,
+): RequestResult<PauseReportSubscriptionResponses, PauseReportSubscriptionErrors, ThrowOnError> =>
+  (options.client ?? client).post<
+    PauseReportSubscriptionResponses,
+    PauseReportSubscriptionErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zPauseReportSubscriptionPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zPauseReportSubscriptionResponse.parseAsync(data),
+    url: '/api/v1/report-subscriptions/{subscription_id}/pause',
+    ...options,
+  });
+
+/**
+ * Resume Report Subscription
+ *
+ * Fortsetzen; braucht die Mail-Adresse am Konto.
+ */
+export const resumeReportSubscription = <ThrowOnError extends boolean = false>(
+  options: Options<ResumeReportSubscriptionData, ThrowOnError>,
+): RequestResult<ResumeReportSubscriptionResponses, ResumeReportSubscriptionErrors, ThrowOnError> =>
+  (options.client ?? client).post<
+    ResumeReportSubscriptionResponses,
+    ResumeReportSubscriptionErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zResumeReportSubscriptionPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zResumeReportSubscriptionResponse.parseAsync(data),
+    url: '/api/v1/report-subscriptions/{subscription_id}/resume',
     ...options,
   });
 

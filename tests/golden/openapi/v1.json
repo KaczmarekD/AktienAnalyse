@@ -680,6 +680,14 @@
             "title": "Profiles",
             "type": "array"
           },
+          "report_subscriptions": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Report Subscriptions",
+            "type": "array"
+          },
           "sessions": {
             "items": {
               "additionalProperties": true,
@@ -4923,6 +4931,195 @@
         "title": "Report",
         "type": "object"
       },
+      "ReportScheduleV1": {
+        "description": "Wann ein Depotbericht faellig ist, in der Zeitzone ``timezone`` um ``at``.\n\n- ``weekly``: ``weekday`` (0 = Montag).\n- ``every_n_days``: alle ``every_days`` Tage ab ``anchor``.\n- ``monthly``/``quarterly``: am Tag ``day`` (1 bis 28) oder am letzten Handelstag\n  (``last_trading_day``); quartalsweise in den letzten Monaten der Quartale.\nHandelstage sind Montag bis Freitag, Feiertage kennt der Termin nicht.",
+        "properties": {
+          "anchor": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Anchor"
+          },
+          "at": {
+            "default": "07:00:00",
+            "format": "time",
+            "title": "At",
+            "type": "string"
+          },
+          "day": {
+            "anyOf": [
+              {
+                "maximum": 28.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day"
+          },
+          "every_days": {
+            "anyOf": [
+              {
+                "maximum": 90.0,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Every Days"
+          },
+          "kind": {
+            "enum": [
+              "daily",
+              "weekly",
+              "every_n_days",
+              "monthly",
+              "quarterly"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "last_trading_day": {
+            "default": false,
+            "title": "Last Trading Day",
+            "type": "boolean"
+          },
+          "timezone": {
+            "default": "Europe/Berlin",
+            "maxLength": 64,
+            "title": "Timezone",
+            "type": "string"
+          },
+          "weekday": {
+            "anyOf": [
+              {
+                "maximum": 6.0,
+                "minimum": 0.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Weekday"
+          }
+        },
+        "required": [
+          "kind"
+        ],
+        "title": "ReportScheduleV1",
+        "type": "object"
+      },
+      "ReportSubscription": {
+        "additionalProperties": false,
+        "description": "D7.2: ein Abo der Depotberichte mit seiner juengsten Version. ``depot_ids`` leer: alle\neigenen Depots zusammen; ``recipient``: die Mail-Adresse des Kontos (BER-06);\n``next_due``: der naechste Termin, nur bei einem aktiven Abo.",
+        "properties": {
+          "alerts": {
+            "title": "Alerts",
+            "type": "boolean"
+          },
+          "changed_at": {
+            "format": "date-time",
+            "title": "Changed At",
+            "type": "string"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "depot_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Depot Ids",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "modules": {
+            "items": {
+              "enum": [
+                "overview",
+                "hints",
+                "scores",
+                "news",
+                "maturities",
+                "market"
+              ],
+              "type": "string"
+            },
+            "title": "Modules",
+            "type": "array"
+          },
+          "next_due": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Next Due"
+          },
+          "recipient": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recipient"
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/ReportScheduleV1"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "paused",
+              "ended"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "version": {
+            "title": "Version",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "version",
+          "status",
+          "depot_ids",
+          "schedule",
+          "modules",
+          "alerts",
+          "recipient",
+          "created_at",
+          "changed_at",
+          "next_due"
+        ],
+        "title": "ReportSubscription",
+        "type": "object"
+      },
       "RunDetail": {
         "additionalProperties": false,
         "properties": {
@@ -5321,6 +5518,51 @@
           "params"
         ],
         "title": "SaveProfileVersion",
+        "type": "object"
+      },
+      "SaveReportSubscription": {
+        "additionalProperties": false,
+        "description": "D7.2: Einstellungen eines Abos (BER-01, 02, 03); ``alerts`` schaltet die Sofortmeldung.",
+        "properties": {
+          "alerts": {
+            "default": false,
+            "title": "Alerts",
+            "type": "boolean"
+          },
+          "depot_ids": {
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 50,
+            "title": "Depot Ids",
+            "type": "array"
+          },
+          "modules": {
+            "items": {
+              "enum": [
+                "overview",
+                "hints",
+                "scores",
+                "news",
+                "maturities",
+                "market"
+              ],
+              "type": "string"
+            },
+            "maxItems": 6,
+            "minItems": 1,
+            "title": "Modules",
+            "type": "array"
+          },
+          "schedule": {
+            "$ref": "#/components/schemas/ReportScheduleV1"
+          }
+        },
+        "required": [
+          "schedule",
+          "modules"
+        ],
+        "title": "SaveReportSubscription",
         "type": "object"
       },
       "SavedProfileVersion": {
@@ -8276,6 +8518,354 @@
         "summary": "Get Ranking",
         "tags": [
           "ranking"
+        ]
+      }
+    },
+    "/api/v1/report-subscriptions": {
+      "get": {
+        "description": "Die eigenen Abos, auch pausierte und beendete, aelteste zuerst.",
+        "operationId": "list_report_subscriptions",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/ReportSubscription"
+                  },
+                  "title": "Response List Report Subscriptions",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nicht angemeldet"
+          },
+          "503": {
+            "description": "Abos nicht verfuegbar (identity oder portfolio fehlt)"
+          }
+        },
+        "summary": "List Report Subscriptions",
+        "tags": [
+          "report-subscriptions"
+        ]
+      },
+      "post": {
+        "description": "Ein neues aktives Abo (BER-01); Empfaenger ist die Mail-Adresse des Kontos (BER-06).",
+        "operationId": "create_report_subscription",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveReportSubscription"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportSubscription"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nicht angemeldet"
+          },
+          "409": {
+            "description": "Abo beendet, Version nicht mehr die neueste oder ohne Mail-Adresse"
+          },
+          "422": {
+            "description": "Eingabe passt nicht (fremdes Depot, Starttag zu weit voraus)"
+          },
+          "503": {
+            "description": "Abos nicht verfuegbar (identity oder portfolio fehlt)"
+          }
+        },
+        "summary": "Create Report Subscription",
+        "tags": [
+          "report-subscriptions"
+        ]
+      }
+    },
+    "/api/v1/report-subscriptions/{subscription_id}": {
+      "get": {
+        "operationId": "get_report_subscription",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subscription_id",
+            "required": true,
+            "schema": {
+              "title": "Subscription Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportSubscription"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nicht angemeldet"
+          },
+          "404": {
+            "description": "Nicht gefunden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Abos nicht verfuegbar (identity oder portfolio fehlt)"
+          }
+        },
+        "summary": "Get Report Subscription",
+        "tags": [
+          "report-subscriptions"
+        ]
+      },
+      "put": {
+        "description": "Neue Einstellungen als neue Version auf die Version aus ``If-Match``; der Status bleibt.",
+        "operationId": "update_report_subscription",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subscription_id",
+            "required": true,
+            "schema": {
+              "title": "Subscription Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "header",
+            "name": "if-match",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "If-Match"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SaveReportSubscription"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportSubscription"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nicht angemeldet"
+          },
+          "404": {
+            "description": "Nicht gefunden"
+          },
+          "409": {
+            "description": "Abo beendet, Version nicht mehr die neueste oder ohne Mail-Adresse"
+          },
+          "422": {
+            "description": "Eingabe passt nicht (fremdes Depot, Starttag zu weit voraus)"
+          },
+          "428": {
+            "description": "If-Match fehlt"
+          },
+          "503": {
+            "description": "Abos nicht verfuegbar (identity oder portfolio fehlt)"
+          }
+        },
+        "summary": "Update Report Subscription",
+        "tags": [
+          "report-subscriptions"
+        ]
+      }
+    },
+    "/api/v1/report-subscriptions/{subscription_id}/end": {
+      "post": {
+        "description": "Beenden: inaktiv, nicht geloescht; danach aendert sich das Abo nicht mehr.",
+        "operationId": "end_report_subscription",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subscription_id",
+            "required": true,
+            "schema": {
+              "title": "Subscription Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportSubscription"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nicht angemeldet"
+          },
+          "404": {
+            "description": "Nicht gefunden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Abos nicht verfuegbar (identity oder portfolio fehlt)"
+          }
+        },
+        "summary": "End Report Subscription",
+        "tags": [
+          "report-subscriptions"
+        ]
+      }
+    },
+    "/api/v1/report-subscriptions/{subscription_id}/pause": {
+      "post": {
+        "description": "Pausieren (BER-09); bis zum Fortsetzen kommt kein Bericht.",
+        "operationId": "pause_report_subscription",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subscription_id",
+            "required": true,
+            "schema": {
+              "title": "Subscription Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportSubscription"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nicht angemeldet"
+          },
+          "404": {
+            "description": "Nicht gefunden"
+          },
+          "409": {
+            "description": "Abo beendet, Version nicht mehr die neueste oder ohne Mail-Adresse"
+          },
+          "422": {
+            "description": "Eingabe passt nicht (fremdes Depot, Starttag zu weit voraus)"
+          },
+          "503": {
+            "description": "Abos nicht verfuegbar (identity oder portfolio fehlt)"
+          }
+        },
+        "summary": "Pause Report Subscription",
+        "tags": [
+          "report-subscriptions"
+        ]
+      }
+    },
+    "/api/v1/report-subscriptions/{subscription_id}/resume": {
+      "post": {
+        "description": "Fortsetzen; braucht die Mail-Adresse am Konto.",
+        "operationId": "resume_report_subscription",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subscription_id",
+            "required": true,
+            "schema": {
+              "title": "Subscription Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportSubscription"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nicht angemeldet"
+          },
+          "404": {
+            "description": "Nicht gefunden"
+          },
+          "409": {
+            "description": "Abo beendet, Version nicht mehr die neueste oder ohne Mail-Adresse"
+          },
+          "422": {
+            "description": "Eingabe passt nicht (fremdes Depot, Starttag zu weit voraus)"
+          },
+          "503": {
+            "description": "Abos nicht verfuegbar (identity oder portfolio fehlt)"
+          }
+        },
+        "summary": "Resume Report Subscription",
+        "tags": [
+          "report-subscriptions"
         ]
       }
     },

@@ -19,8 +19,11 @@ from sqlalchemy.exc import DBAPIError
 
 from va_contracts import new_envelope
 from va_contracts.events.v1 import EMAIL_CONFIRMATION_REQUESTED, EmailConfirmationRequestedV1
+from va_contracts.reports import ReportScheduleV1
 from va_web_api.adapters.postgres.identity_erasure import UnknownAccount, erase_user
 from va_web_api.adapters.postgres.identity_store import PostgresIdentityStore
+from va_web_api.adapters.postgres.report_store import PostgresSubscriptionStore
+from va_web_api.reports.subscriptions import SubscriptionSettings
 
 T0 = datetime(2026, 11, 7, 12, 0, tzinfo=UTC)
 HASH = "scrypt$1024$8$1$c2FsdA$aGFzaA"
@@ -40,6 +43,11 @@ PER_USER = {
         "token_hash IN (SELECT token_hash FROM identity.email_confirmation WHERE user_id = :id)"
     ),
     "outbox": "(payload -> 'data' ->> 'user_id')::bigint = :id",
+    # D7.2: Abos der Depotberichte
+    "report_subscription": "user_id = :id",
+    "report_subscription_version": (
+        "subscription_id IN (SELECT id FROM identity.report_subscription WHERE user_id = :id)"
+    ),
 }
 
 
@@ -101,7 +109,14 @@ def _account(store: PostgresIdentityStore, name: str, n: int) -> int:
 @pytest.fixture
 def two(identity_engine: Engine) -> dict[str, int]:
     store = PostgresIdentityStore(identity_engine)
-    return {"anna": _account(store, "anna", 1), "ben": _account(store, "ben", 2)}
+    ids = {"anna": _account(store, "anna", 1), "ben": _account(store, "ben", 2)}
+    # D7.2: je ein Abo mit zwei Versionen
+    subscriptions = PostgresSubscriptionStore(identity_engine)
+    settings = SubscriptionSettings((), ReportScheduleV1(kind="daily"), ("overview",))
+    for user_id in ids.values():
+        sub = subscriptions.create(user_id, settings, "active", T0)
+        subscriptions.add_version(sub.id, 2, settings, "paused", T0 + timedelta(hours=1))
+    return ids
 
 
 def test_every_row_of_the_account_is_gone(engine, two):

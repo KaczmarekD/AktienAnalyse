@@ -56,6 +56,8 @@ class TestContract:
             {"kind": "monthly", "day": 5, "last_trading_day": True},
             {"kind": "quarterly", "day": 0},
             {"kind": "daily", "timezone": "Mars/Olympus"},
+            {"kind": "daily", "timezone": "A" * 300},  # zu lang
+            {"kind": "daily", "timezone": "../../etc/passwd"},
         ],
     )
     def test_invalid(self, fields):

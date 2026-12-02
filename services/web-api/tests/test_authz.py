@@ -57,6 +57,8 @@ OWN_ACCOUNT = "/api/v1/me"
 ADMIN = "/api/v1/admin"
 # D3.2: Depots gehoeren einer Person: auch im Uebergang nur mit echter Sitzung
 DEPOTS = "/api/v1/depots"
+# D7.2: Abos der Depotberichte gehoeren einer Person wie die Depots
+REPORT_SUBSCRIPTIONS = "/api/v1/report-subscriptions"
 PATH_VALUES = {
     "{run_id}": "1",
     "{scoring_run_id}": "1",
@@ -65,6 +67,7 @@ PATH_VALUES = {
     "{profile_id}": "1",
     "{user_id}": "2",
     "{depot_id}": "1",
+    "{subscription_id}": "1",
 }
 
 
@@ -268,7 +271,8 @@ class TestLanTransition:
             r
             for r in _routes()
             # D6.5: die News eines Wertpapiers nur aus eigenen Depots
-            if r[1].startswith((OWN_ACCOUNT, ADMIN, DEPOTS)) or r[1].endswith("/news")
+            if r[1].startswith((OWN_ACCOUNT, ADMIN, DEPOTS, REPORT_SUBSCRIPTIONS))
+            or r[1].endswith("/news")
         ],
     )
     def test_own_account_and_user_management_need_a_real_session(

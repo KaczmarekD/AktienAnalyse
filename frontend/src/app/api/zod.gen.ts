@@ -1135,6 +1135,49 @@ export const zReport = z.object({
 });
 
 /**
+ * ReportScheduleV1
+ *
+ * Wann ein Depotbericht faellig ist, in der Zeitzone ``timezone`` um ``at``.
+ *
+ * - ``weekly``: ``weekday`` (0 = Montag).
+ * - ``every_n_days``: alle ``every_days`` Tage ab ``anchor``.
+ * - ``monthly``/``quarterly``: am Tag ``day`` (1 bis 28) oder am letzten Handelstag
+ * (``last_trading_day``); quartalsweise in den letzten Monaten der Quartale.
+ * Handelstage sind Montag bis Freitag, Feiertage kennt der Termin nicht.
+ */
+export const zReportScheduleV1 = z.object({
+  anchor: z.iso.date().nullish(),
+  at: z.iso.time().optional().default('07:00:00'),
+  day: z.int().gte(1).lte(28).nullish(),
+  every_days: z.int().gte(1).lte(90).nullish(),
+  kind: z.enum(['daily', 'weekly', 'every_n_days', 'monthly', 'quarterly']),
+  last_trading_day: z.boolean().optional().default(false),
+  timezone: z.string().max(64).optional().default('Europe/Berlin'),
+  weekday: z.int().gte(0).lte(6).nullish(),
+});
+
+/**
+ * ReportSubscription
+ *
+ * D7.2: ein Abo der Depotberichte mit seiner juengsten Version. ``depot_ids`` leer: alle
+ * eigenen Depots zusammen; ``recipient``: die Mail-Adresse des Kontos (BER-06);
+ * ``next_due``: der naechste Termin, nur bei einem aktiven Abo.
+ */
+export const zReportSubscription = z.object({
+  alerts: z.boolean(),
+  changed_at: z.iso.datetime({ offset: true }),
+  created_at: z.iso.datetime({ offset: true }),
+  depot_ids: z.array(z.int()),
+  id: z.int(),
+  modules: z.array(z.enum(['overview', 'hints', 'scores', 'news', 'maturities', 'market'])),
+  next_due: z.iso.datetime({ offset: true }).nullable(),
+  recipient: z.string().nullable(),
+  schedule: zReportScheduleV1,
+  status: z.enum(['active', 'paused', 'ended']),
+  version: z.int(),
+});
+
+/**
  * RunDetail
  */
 export const zRunDetail = z.object({
@@ -1237,6 +1280,21 @@ export const zSaveHoldings = z.object({
 export const zSaveProfileVersion = z.object({
   comment: z.string().max(500).nullish(),
   params: zProfileParamsV1Input,
+});
+
+/**
+ * SaveReportSubscription
+ *
+ * D7.2: Einstellungen eines Abos (BER-01, 02, 03); ``alerts`` schaltet die Sofortmeldung.
+ */
+export const zSaveReportSubscription = z.object({
+  alerts: z.boolean().optional().default(false),
+  depot_ids: z.array(z.int()).max(50).optional(),
+  modules: z
+    .array(z.enum(['overview', 'hints', 'scores', 'news', 'maturities', 'market']))
+    .min(1)
+    .max(6),
+  schedule: zReportScheduleV1,
 });
 
 /**
@@ -1424,6 +1482,7 @@ export const zDataExport = z.object({
   exported_at: z.iso.datetime({ offset: true }),
   logins: z.array(z.record(z.string(), z.unknown())),
   profiles: z.array(z.record(z.string(), z.unknown())),
+  report_subscriptions: z.array(z.record(z.string(), z.unknown())).optional(),
   sessions: z.array(z.record(z.string(), z.unknown())),
   statuses: z.array(z.record(z.string(), z.unknown())),
 });
@@ -1840,6 +1899,71 @@ export const zGetRankingPath = z.object({
  * Successful Response
  */
 export const zGetRankingResponse = zRanking;
+
+/**
+ * Response List Report Subscriptions
+ *
+ * Successful Response
+ */
+export const zListReportSubscriptionsResponse = z.array(zReportSubscription);
+
+export const zCreateReportSubscriptionBody = zSaveReportSubscription;
+
+/**
+ * Successful Response
+ */
+export const zCreateReportSubscriptionResponse = zReportSubscription;
+
+export const zGetReportSubscriptionPath = z.object({
+  subscription_id: z.int(),
+});
+
+/**
+ * Successful Response
+ */
+export const zGetReportSubscriptionResponse = zReportSubscription;
+
+export const zUpdateReportSubscriptionBody = zSaveReportSubscription;
+
+export const zUpdateReportSubscriptionHeaders = z.object({
+  'if-match': z.string().nullish(),
+});
+
+export const zUpdateReportSubscriptionPath = z.object({
+  subscription_id: z.int(),
+});
+
+/**
+ * Successful Response
+ */
+export const zUpdateReportSubscriptionResponse = zReportSubscription;
+
+export const zEndReportSubscriptionPath = z.object({
+  subscription_id: z.int(),
+});
+
+/**
+ * Successful Response
+ */
+export const zEndReportSubscriptionResponse = zReportSubscription;
+
+export const zPauseReportSubscriptionPath = z.object({
+  subscription_id: z.int(),
+});
+
+/**
+ * Successful Response
+ */
+export const zPauseReportSubscriptionResponse = zReportSubscription;
+
+export const zResumeReportSubscriptionPath = z.object({
+  subscription_id: z.int(),
+});
+
+/**
+ * Successful Response
+ */
+export const zResumeReportSubscriptionResponse = zReportSubscription;
 
 export const zGetReportPath = z.object({
   report_id: z.int(),

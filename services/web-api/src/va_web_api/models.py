@@ -29,6 +29,7 @@ from va_contracts.portfolio import (
     TargetVersionV1,
 )
 from va_contracts.profile import ProfileParamsV1
+from va_contracts.reports import ReportModule, ReportScheduleV1, SubscriptionStatus
 from va_contracts.securities import IsinStr
 
 
@@ -378,6 +379,8 @@ class DataExport(_Model):
     email_confirmations: list[dict[str, Any]]
     # D3.2: die eigenen Depots aus portfolio, auch archivierte, mit allen Depotstaenden
     depots: list[DepotExport] = Field(default_factory=list)
+    # D7.2: Abos der Depotberichte mit allen Versionen
+    report_subscriptions: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class SessionInfo(_Model):
@@ -803,6 +806,33 @@ class MarkNewsRead(_Model):
 
 class NewsRead(_Model):
     read_until: datetime
+
+
+class ReportSubscription(_Model):
+    """D7.2: ein Abo der Depotberichte mit seiner juengsten Version. ``depot_ids`` leer: alle
+    eigenen Depots zusammen; ``recipient``: die Mail-Adresse des Kontos (BER-06);
+    ``next_due``: der naechste Termin, nur bei einem aktiven Abo."""
+
+    id: int
+    version: int
+    status: SubscriptionStatus
+    depot_ids: list[int]
+    schedule: ReportScheduleV1
+    modules: list[ReportModule]
+    alerts: bool
+    recipient: str | None
+    created_at: datetime
+    changed_at: datetime
+    next_due: datetime | None
+
+
+class SaveReportSubscription(_Model):
+    """D7.2: Einstellungen eines Abos (BER-01, 02, 03); ``alerts`` schaltet die Sofortmeldung."""
+
+    depot_ids: list[int] = Field(default_factory=list, max_length=50)
+    schedule: ReportScheduleV1
+    modules: list[ReportModule] = Field(min_length=1, max_length=6)
+    alerts: bool = False
 
 
 class HintRule(_Model):

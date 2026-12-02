@@ -135,7 +135,11 @@ Jeder Service hängt über einen `ReliableBus` am Bus. Er verarbeitet ein Event 
   Ist der Besitzer nicht erreichbar, antworten diese Endpunkte mit 503.
   Seit D7.1 die Termine der Depotberichte (`va_contracts.reports.ReportScheduleV1`,
   `va_web_api.reports.schedule`: Handelstage Mo bis Fr, Ortszeit des Abos, `REPORT_GRACE`,
-  Zeitraum ab dem letzten Bericht, höchstens 92 Tage).
+  Zeitraum ab dem letzten Bericht, höchstens 92 Tage). Seit D7.2 die Abos
+  (`/report-subscriptions`, Router `api/report_subscriptions.py`, `ReportSubscriptions` mit
+  `PostgresSubscriptionStore` in `identity.report_subscription` und `…_version`): echte Sitzung,
+  `If-Match` beim Ändern, pausieren, fortsetzen, beenden; nur eigene Depots, aktiv nur mit
+  Mail-Adresse; im Export (`report_subscriptions`) und im Löschkommando.
 - Rollen `va_read` (schreibgeschützte Verbindung), `va_web` und seit D1.1 `va_identity`. Die
   Zugangsdaten der Services bekommt es nie.
 - Anmeldung (D1.1, ADR-0012, `va_web_api.identity`): `POST /api/v1/auth/login` setzt ein

@@ -9,17 +9,28 @@ juengste. Von einer Sitzung steht nur der SHA-256 ihrer ID hier, nie der Wert au
 from __future__ import annotations
 
 from datetime import datetime
+from typing import Any, get_args
 
-from sqlalchemy import CheckConstraint, ForeignKey, Identity, Index, Text, func
+from sqlalchemy import (
+    CheckConstraint,
+    ForeignKey,
+    Identity,
+    Index,
+    Text,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
+from va_contracts.reports import SubscriptionStatus
 from va_platform.db import Base, in_values
 from va_platform.messaging import InboxMixin, OutboxMixin, outbox_table_args
 
 from ...identity.domain import LOGIN_REASONS, REVOKE_REASONS, ROLES, STATUSES
 
 SCHEMA = "identity"
+SUBSCRIPTION_STATUSES: tuple[str, ...] = get_args(SubscriptionStatus)
 
 
 class UserAccount(Base):
@@ -178,3 +189,36 @@ class ErasureLog(Base):
     by_admin: Mapped[str]
     rows: Mapped[dict[str, int]] = mapped_column(JSONB)
     at: Mapped[datetime] = mapped_column(server_default=func.now())
+
+
+class ReportSubscription(Base):
+    """D7.2 (BER-01): ein Abo der Depotberichte; die Einstellungen stehen in den Versionen."""
+
+    __tablename__ = "report_subscription"
+    __table_args__ = {"schema": SCHEMA}  # noqa: RUF012
+
+    id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey(f"{SCHEMA}.user_account.id"), index=True)
+    created_at: Mapped[datetime]
+
+
+class ReportSubscriptionVersion(Base):
+    """D7.2 (BER-02, 03, 09): Depots, Termin, Bausteine, Sofortmeldung und Status eines Abos;
+    gueltig ist die juengste Version."""
+
+    __tablename__ = "report_subscription_version"
+    __table_args__ = (
+        UniqueConstraint("subscription_id", "version"),
+        CheckConstraint(in_values("status", SUBSCRIPTION_STATUSES), name="status"),
+        {"schema": SCHEMA},
+    )
+
+    id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
+    subscription_id: Mapped[int] = mapped_column(ForeignKey(f"{SCHEMA}.report_subscription.id"))
+    version: Mapped[int]
+    depot_ids: Mapped[Any] = mapped_column(JSONB)
+    schedule: Mapped[Any] = mapped_column(JSONB)
+    modules: Mapped[Any] = mapped_column(JSONB)
+    alerts: Mapped[bool]
+    status: Mapped[str]
+    created_at: Mapped[datetime]
