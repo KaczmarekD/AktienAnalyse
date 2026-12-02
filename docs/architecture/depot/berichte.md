@@ -1,7 +1,8 @@
 # Berichte mit eigenem Intervall
 
 > **Status:** Spezifikation, Entwurf vom 04.11.2026. Teil der
-> [Depot-Spezifikation](README.md), Stufe D7.
+> [Depot-Spezifikation](README.md), Stufe D7. Umgesetzt: die Termine (D7.1,
+> `va_contracts.reports.ReportScheduleV1`, `va_web_api.reports.schedule`).
 
 ## Ausgangslage
 
@@ -30,6 +31,14 @@ Projektionen und `RunTracker` von ihnen nichts merken.
 | BER-11 | Soll | CSV der Positionen als Anhang (Format wie die Report-CSV: BOM, `;`, Dezimalkomma). |
 | BER-12 | Kann | Marktbericht als Abo für jeden Nutzer, statt fest an `MAIL_TO`. |
 | BER-13 | Kann | Weitere Kanäle über den Port `ReportSender`, z. B. Telegram (steht schon unter „Danach“ in der Roadmap). |
+
+**Umgesetzt (02.12.2026, D7.1):** Handelstage sind Montag bis Freitag, Feiertage kennt der
+Termin nicht (wie die Tageskurse). Quartalsweise heißt: in März, Juni, September und Dezember
+mit derselben Tagesregel wie monatlich. Die Uhrzeit gilt in der Zeitzone des Abos; eine Uhrzeit
+in der Lücke der Zeitumstellung zählt mit dem Versatz davor, es bleibt ein Termin je Tag. Ein
+Termin gilt bis 6 Stunden nach seiner Zeit (`REPORT_GRACE`, Neustart der NAS), danach fällt er
+aus und der nächste Bericht deckt seinen Zeitraum mit ab. Ohne verschickten Bericht beginnt der
+Zeitraum beim vorigen Termin, vor dem ersten Termin ab einem Starttag eine Intervall-Länge zurück.
 
 ## Bausteine
 

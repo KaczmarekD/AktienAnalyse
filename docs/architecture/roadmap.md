@@ -316,7 +316,14 @@ Spezifikation: [depot/README.md](depot/README.md). Details:
   - [x] D6.5 Endpunkte und Ansicht „News“ (`c3305bf`; `…/news`, `…/news/read`, `GET /securities/{isin}/news` mit RPC `portfolio.securities.news`, Bereich „News“ im Depot und in Beobachtungslisten, Playwright mit axe; Security-Review ohne Befund; keine Migration; NAS: nichts Neues in der `.env`)
   - [x] D6.6 GDELT als Ersatzquelle (Soll) (`2cfd7b1`; `GdeltNews` als Ersatzquelle nur für Aktien ohne Treffer bei yfinance, Namensabgleich über die Schlagzeile, ein 429 beendet den Abruf; keine Migration; NAS: optional `NEWS_GDELT=false` in der `.env`)
   - [ ] D6.7 EQS-Postfach per IMAP (Soll, braucht ein Postfach)
-- [ ] D7 Berichte mit eigenem Intervall
+- [ ] D7 Berichte mit eigenem Intervall (geschnitten am 02.12.2026, Implementierungsplan)
+  - [ ] D7.1 Termine
+  - [ ] D7.2 Abos
+  - [ ] D7.3 Scheduler und Slots
+  - [ ] D7.4 portfolio stellt den Bericht zusammen
+  - [ ] D7.5 notification rendert und versendet
+  - [ ] D7.6 Endpunkte und Ansicht „Berichte“
+  - [ ] D7.7 Sofortmeldung (Soll)
 - [ ] D8 depot-gateway, Port `DepotSource`, Datei-Adapter 🔒
 - [ ] D9 DKB über FinTS 🔒
 - [ ] NAS (du): HTTPS einrichten (mit D1), neue Passwörter der Rollen in die `.env` (je Stufe)

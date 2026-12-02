@@ -133,6 +133,9 @@ Jeder Service hängt über einen `ReliableBus` am Bus. Er verarbeitet ein Event 
   `…/positions/{isin}/comparison` (RPC `portfolio.depots.comparison`): Prüfkandidaten aus dem
   Ranking desselben Bewertungslaufs (`va_portfolio.domain.candidates`), standardmäßig aus.
   Ist der Besitzer nicht erreichbar, antworten diese Endpunkte mit 503.
+  Seit D7.1 die Termine der Depotberichte (`va_contracts.reports.ReportScheduleV1`,
+  `va_web_api.reports.schedule`: Handelstage Mo bis Fr, Ortszeit des Abos, `REPORT_GRACE`,
+  Zeitraum ab dem letzten Bericht, höchstens 92 Tage).
 - Rollen `va_read` (schreibgeschützte Verbindung), `va_web` und seit D1.1 `va_identity`. Die
   Zugangsdaten der Services bekommt es nie.
 - Anmeldung (D1.1, ADR-0012, `va_web_api.identity`): `POST /api/v1/auth/login` setzt ein

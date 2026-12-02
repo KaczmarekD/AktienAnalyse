@@ -4547,3 +4547,93 @@ Spezifikation: [depot/news.md](depot/news.md), Quellen:
 - **Review:** `/code-review high`, `/security-review` (Zugangsdaten, fremde Mails).
 
 **Fertig, wenn:** ein Depot die News seiner Positionen zeigt (mit D6.5).
+
+
+#### Stufe D7 – Berichte mit eigenem Intervall
+
+Spezifikation: [depot/berichte.md](depot/berichte.md). Geschnitten am 02.12.2026 in sieben
+Pakete; D7.7 (Sofortmeldung, BER-10) ist Soll, BER-12 und BER-13 (Kann) sind nicht geplant.
+
+- **Ausgangslage im Code:** Der Marktbericht (Samstags-Mail) bleibt unverändert, samt
+  Golden-Master und `reporting.report`/`delivery`. `ReportSender.send(..., recipient=, text=)`
+  schickt seit D1.6 an eine andere Adresse; private Events laufen seit D1.6 über `VA_PRIVATE`
+  (`EventSpec(private=True)`, Consumer `notification-private`). Die bestätigte Mail-Adresse steht
+  im Konto (`identity`). portfolio hat alle Bausteine in seinen Kopien: Bewertung, Analyse,
+  Hinweise mit Läufen, Scores mit Einordnung, News, Anleihen. Live-Updates laufen über
+  `user:<id>`.
+- **Migrationen:** 0037 gehört Track F (F2.5). D7.2, D7.3 und D7.5 nehmen die nächsten freien
+  Nummern, jeweils vorher mit Track F abgestimmt.
+- **Persönliche Daten:** Abos und Slots in `identity`, Berichte im neuen Schema `digest`
+  (notification). Beide nicht in `SCHEMAS`, also nie für `va_read`. Berichtsdaten und
+  Mail-Adresse reisen nur in `priv.va.`-Events (`VA_PRIVATE`). Jeder neue Besitzer persönlicher
+  Daten bekommt sein `erase_user` und einen Platz in `src.erase_user`.
+
+**D7.1 Termine** (BER-02, BER-04, ohne Speicher)
+- **Test:** reine Funktionen im web-api (`va_web_api.reports.schedule`): je Intervall-Art
+  (täglich an Handelstagen, wöchentlich, alle N Tage, monatlich am Tag 1–28 oder am letzten
+  Handelstag, quartalsweise) der nächste Termin nach einem Zeitpunkt, in der Zeitzone des Abos;
+  Monatsenden, Schaltjahr, Zeitumstellung in `Europe/Berlin`, „letzter Handelstag“ am Wochenende,
+  „alle N Tage“ über einen Jahreswechsel; Berichtszeitraum ab dem letzten verschickten Bericht,
+  höchstens 92 Tage zurück. Contract `ReportScheduleV1` (`va_contracts`), Grenzen dort.
+- **Review:** `/code-review high`.
+- **Umgesetzt (02.12.2026):** wie im Entwurf: `va_contracts.reports.ReportScheduleV1` (Art,
+  Uhrzeit, Zeitzone, Wochentag, alle N Tage ab Starttag, Tag 1 bis 28 oder letzter Handelstag)
+  und `va_web_api.reports.schedule` (`occurs_on`, `next_due`, `previous_due`, `latest_due` mit
+  `REPORT_GRACE` 6 h, `report_period` mit `MAX_PERIOD` 92 Tage). Quartalsweise in den letzten
+  Monaten der Quartale. Tests: `services/web-api/tests/test_report_schedule.py`.
+  - **Review (`/code-review high`):** behoben, dass der erste Bericht von „alle N Tage“ ohne
+    vorigen Termin scheiterte. Offen für D7.2: ein Starttag weit in der Zukunft (mehr als
+    400 Tage) lässt `next_due` scheitern; die API lehnt ihn ab.
+
+**D7.2 Abos** (BER-01, 02, 03, 06, 09)
+- **Test:** `identity.report_subscription` und `report_subscription_version` (Migration, nur
+  anfügen, gültig die jüngste Version); `GET/POST /report-subscriptions`, `PUT …/{id}` (neue
+  Version), `…/pause`, `…/resume`, `…/end`; nur eigene Depots (portfolio prüft), Bausteine aus
+  der Liste, Empfänger die bestätigte Adresse des Kontos (ohne Adresse kein aktives Abo); ein
+  fremdes Abo ist 404; `/me/export` enthält die Abos mit allen Versionen; das Löschkommando deckt
+  die neuen Tabellen ab. OpenAPI-Snapshot und TS-Client, `test_authz.py`.
+- **Review:** `/code-review high`, `/security-review` (persönliche Daten, neue Endpunkte).
+
+**D7.3 Scheduler und Slots** (BER-04, BER-05)
+- **Test:** `identity.report_slot` (eindeutig: Abo, Art, Termin) und `report_slot_event`
+  (Migration); `ReportScheduler` im Takt der Runs legt je fälligem Termin einen Slot an und
+  schickt `priv.va.digest.run.requested` über die Outbox im Schema `identity` (Zeitraum ab dem
+  letzten verschickten Bericht, Bausteine, Empfänger); ein doppelter Takt ergibt einen Slot;
+  `va.digest.run.failed` öffnet den Slot wieder, höchstens dreimal; Höchstalter der Kette 24 h.
+  `nats.conf`, Consumer, `events.md`.
+- **Review:** `/code-review high`, `/security-review` (private Events).
+
+**D7.4 portfolio stellt den Bericht zusammen** (Bausteine)
+- **Test:** Consumer `portfolio-private` (`VA_PRIVATE`) mit `priv.va.digest.run.requested`;
+  Bausteine je Depot oder alle zusammen: Überblick (Wert, Allokation, Einstand, Wert des heutigen
+  Bestands zu Beginn des Zeitraums), Hinweise (neu, bestehend nur Warnung und Kritisch,
+  erledigt), Scores (Perzentil ±10 Punkte, Value-Trap), News seit Beginn (Pflichtmitteilungen
+  zuerst), Fälligkeiten (90 Tage), Markt (Top und Flop des jüngsten Bewertungslaufs); nur Depots
+  des Nutzers aus dem Event; `priv.va.portfolio.digest.prepared`.
+- **Review:** `/code-review high`, `/security-review` (fremde Depots, private Events).
+
+**D7.5 notification rendert und versendet** (BER-06, BER-11)
+- **Test:** Schema `digest` mit `digest` und `digest_delivery` (Migration, eigene Rechte für
+  `va_notification`, nicht in `SCHEMAS`); Jinja-Template des Depotberichts mit Golden-Master
+  (eingefrorenes Beispieldepot, fester Zeitpunkt, byte-gleiches HTML, Footer mit Datenstand,
+  Profil-Version und Disclaimer); CSV der Positionen als Anhang (BOM, `;`, Dezimalkomma); Versand
+  an den Empfänger aus dem Event; `va.notification.digest.sent` ohne Inhalte; Archiv per RPC
+  (`notification.digests.*`); `erase_user` für `digest`. Der Golden-Master des Marktberichts
+  bleibt unverändert.
+- **Review:** `/code-review high`, `/security-review` (Mail, persönliche Daten, Löschen).
+
+**D7.6 Endpunkte und Ansicht „Berichte“** (BER-07, BER-08, BER-09)
+- **Test:** `…/preview` (rendern, nicht senden), `…/send-now` (höchstens einmal je Minute),
+  `GET /digests`, `GET /digests/{id}`; `digest.sent` an `user:<id>`; Seite „Berichte“: Abos
+  anlegen, ändern, pausieren, beenden, Vorschau abgeschottet wie die Mail im Lauf-Detail,
+  „Jetzt senden“, Archiv; E2E: „Jetzt senden“ bringt die Mail in Mailpit an die Adresse des
+  Testnutzers; Playwright mit axe.
+- **Review:** `/code-review high`, `/security-review` (HTML aus dem Bericht im UI).
+
+**D7.7 Sofortmeldung** (BER-10, Soll)
+- **Test:** portfolio meldet `va.portfolio.alert.raised` (Depot, Zahl neuer kritischer Hinweise
+  und Ad-hoc-Mitteilungen, ohne Inhalte); das web-api legt für Abos mit Sofortmeldung höchstens
+  einen Slot der Art `alert` je Depot und Tag an, mit den Bausteinen Hinweise und News.
+- **Review:** `/code-review high`.
+
+**Fertig, wenn:** ein Bericht im gewählten Intervall in Mailpit ankommt (mit D7.6).
