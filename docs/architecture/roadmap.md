@@ -313,7 +313,7 @@ Spezifikation: [depot/README.md](depot/README.md). Details:
   - [x] D6.2 Normieren, Abgleich, Speicher (`cdab851`; `va_market_data.domain.news`, `collect_news`, `YahooNews`, Migration 0034 `news_fetch_run`, `news_item`, `news_link`; noch ohne Auslöser; NAS: nichts Neues in der `.env`)
   - [x] D6.3 Abruf alle vier Stunden (`3e587d4`; `NewsScheduler` im web-api, Migration 0035 `web.news_request`, Events `marketdata.news.requested` und `news.collected`, Consumer `market-data` filtert die Anfrage, Yahoo höchstens 10 Minuten; NAS: optional `NEWS_SCHEDULE` in der `.env`, market-data gleicht seinen Consumer beim Start an)
   - [x] D6.4 News in portfolio und Hinweise (`67c1653`; `news_view` und `news_read_marker` (Migration 0036), Event `portfolio.news.matched` an `user:<id>`, HIN-N01/N02 je Meldung ein Hinweis, RPCs `portfolio.depots.news` und `…news.read`, `/me/export` mit den Marken, nur Links mit `http(s)`; Security-Review ohne Befund; NAS: nichts Neues in der `.env`, portfolio gleicht seinen Consumer beim Start an)
-  - [ ] D6.5 Endpunkte und Ansicht „News“
+  - [x] D6.5 Endpunkte und Ansicht „News“ (`c3305bf`; `…/news`, `…/news/read`, `GET /securities/{isin}/news` mit RPC `portfolio.securities.news`, Bereich „News“ im Depot und in Beobachtungslisten, Playwright mit axe; Security-Review ohne Befund; keine Migration; NAS: nichts Neues in der `.env`)
   - [ ] D6.6 GDELT als Ersatzquelle (Soll)
   - [ ] D6.7 EQS-Postfach per IMAP (Soll, braucht ein Postfach)
 - [ ] D7 Berichte mit eigenem Intervall
