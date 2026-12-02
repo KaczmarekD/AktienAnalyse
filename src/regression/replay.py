@@ -8,7 +8,7 @@ Es wird nichts gespeichert und nichts verschickt.
 
 from __future__ import annotations
 
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from datetime import datetime, time
 from typing import TYPE_CHECKING, Any
 
@@ -29,6 +29,7 @@ from va_platform.bus import InProcessBus
 from va_platform.serialization import json_safe
 from va_scoring.adapters.postgres.store import factor_rows, score_rows, scoring_symbols
 from va_scoring.application.profiles import FixedProfile
+from va_scoring.domain.scoring import ScoringConfig
 from va_scoring.entrypoints.handlers import SnapshotCompletedHandler
 
 from .case import FACTOR_COLUMNS, SCORE_COLUMNS
@@ -49,7 +50,6 @@ if TYPE_CHECKING:
     from va_notification.domain.report import ReportArtifacts
     from va_platform.bus import DeadLetter
     from va_scoring.domain.profile import ProfileVersionRef
-    from va_scoring.domain.scoring import ScoringConfig
 
     from .case import ReplayCase
 
@@ -82,6 +82,24 @@ class CaseOutcome:
     @property
     def equal(self) -> bool:
         return not self.differences and self.failure is None
+
+
+def run_config(case: ReplayCase, fallback: ScoringConfig) -> ScoringConfig:
+    """Die Konfiguration, mit der der Lauf rechnete (F2.5); ohne gespeicherte ``fallback``.
+
+    Felder, die es beim Lauf noch nicht gab, bekommen ihren Standardwert. Bei allen Regeln aus
+    ADR-0011 ist das "aus", so rechnete der Lauf damals.
+    """
+    if case.config is None:
+        return fallback
+    known = {f.name for f in fields(ScoringConfig)}
+    values: dict[str, Any] = {k: v for k, v in case.config.items() if k in known}
+    for key in ("value_factors", "quality_factors"):
+        if key in values:
+            values[key] = {name: tuple(factor) for name, factor in values[key].items()}
+    if "industry_prefixes" in values:
+        values["industry_prefixes"] = tuple(values["industry_prefixes"])
+    return ScoringConfig(**values)
 
 
 def check(case: ReplayCase, config: ScoringConfig) -> CaseOutcome:
@@ -175,9 +193,10 @@ def _report_time(case: ReplayCase) -> datetime:
 def _config_changes(stored: dict[str, Any] | None, config: ScoringConfig) -> tuple[str, ...] | None:
     if stored is None:
         return None
+    # Nur gespeicherte Felder: Was es beim Lauf noch nicht gab, rechnet mit dem Standardwert (F2.5)
     current = json_safe(asdict(config))
     old = json_safe(stored)
-    return tuple(sorted(k for k in current.keys() | old.keys() if current.get(k) != old.get(k)))
+    return tuple(sorted(k for k in old if current.get(k) != old.get(k)))
 
 
 def _frame(rows: list[Any], columns: tuple[str, ...], symbols: dict[int, str]) -> pd.DataFrame:

@@ -180,6 +180,9 @@ class NotificationHandler:
             now=cfg.clock(),
             cost_of_capital=event.params.cost_of_capital if event.params else None,
             terminal_growth=event.params.terminal_growth if event.params else None,
+            factors=[*event.params.value_factors, *event.params.quality_factors]
+            if event.params
+            else None,
         )
 
     def _send_report(self, run_id: int | None, report_id: int, report: ReportArtifacts) -> None:

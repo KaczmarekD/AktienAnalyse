@@ -229,6 +229,11 @@ angenommen am 06.11.2026):
 - [x] F2.2 Netto-Aktienemission (`fd78f9e`, Migration `0024`; abgeschaltet bis F2.5)
 - [x] F2.3 Momentum und Value-Trap-Regel (`0250070`, Migration `0026`; abgeschaltet bis F2.5)
 - [ ] F2.5 Standardprofil v2 aktivieren
+  - [ ] F2.5a ohne NAS-Daten: Parameter von v2, Seed-Migration `0037`, Replay-Regression mit der
+        Konfiguration des Laufs, Spalte „Abdeckung“ (Branch `feat/f2-5-profil-v2`, Merge erst mit
+        F2.5b)
+  - [ ] F2.5b mit dem NAS-Export: Fixture und E2E, Golden-Mail mit v2, frische Datenbanken mit v2,
+        Vergleich v1/v2, Abnahme
 - [x] F3.1 Ertragskraftwert und implizites Wachstum (`7a88847`, Migration `0029`; CSV mit zwei Spalten, vom User abgenommen)
 - [ ] F3.2 Titel-Detail: Anker, Wertlinie und Renditezerlegung
   - [x] F3.2a Anker im Titel-Detail (`a6b39ae`, Migration `0030`, vom User abgenommen)

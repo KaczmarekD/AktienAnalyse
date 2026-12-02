@@ -729,7 +729,9 @@ Lokal `make test-nats-up && make test-nats`, in der CI ein Container mit `-js`.
 **Replay-Regression** (`src/regression/`, P2b.0): Weil die DB nie löscht, ist jede gespeicherte
 Woche ein Testfall. `python -m src.regression` (`make regression`) schickt die Snapshots eines
 Abrufs durch die echten Handler von scoring und notification und vergleicht Scores, Faktor-Ränge
-und CSV mit dem gespeicherten Bewertungslauf. Das Werkzeug schreibt nichts: Die Verbindung ist
+und CSV mit dem gespeicherten Bewertungslauf. Gerechnet wird mit der gespeicherten Konfiguration
+des Laufs (seit F2.5, `run_config`): Ein Lauf mit „Standard“ v1 bleibt v1, einer mit v2 bleibt v2.
+Felder, die es beim Lauf noch nicht gab, gelten mit ihrem Standardwert. Das Werkzeug schreibt nichts: Die Verbindung ist
 schreibgeschützt (`create_db_engine(read_only=True)`). Echte Wochen liegen als Fixtures unter
 `tests/fixtures/replay/` (Export mit `--export`) und laufen in der CI. Eine gewollte
 Methodik-Änderung schreibt ihre erwarteten Werte mit `--update-golden` neu, wie beim

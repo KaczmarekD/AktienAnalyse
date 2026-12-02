@@ -221,3 +221,55 @@ class TestFinancialsSection:
     def test_missing_without_affected_titles(self, mock_universe_df):
         html = build_report(score(mock_universe_df, ScoringConfig()), universe_size=8).html
         assert "Finanzwerte" not in html
+
+
+class TestCoverage:
+    """F2.5: je Titel die aktiven Faktoren mit Rang, x von y, in Mail und CSV."""
+
+    def _header(self, report) -> list[str]:
+        return report.csv_bytes.decode("utf-8-sig").splitlines()[0].split(";")
+
+    def _coverage(self, report) -> dict[str, tuple[int, int]]:
+        import io
+
+        rows = pd.read_csv(io.BytesIO(report.csv_bytes), sep=";", decimal=",", encoding="utf-8-sig")
+        return {
+            r["symbol"]: (r["factors_present"], r["factors_active"])
+            for r in rows.to_dict("records")
+        }
+
+    def test_csv_columns_after_the_quality_score(self, mock_universe_df):
+        report = build_report(score(mock_universe_df, ScoringConfig()), universe_size=8)
+        header = self._header(report)
+        i = header.index("quality_score")
+        assert header[i + 1 : i + 3] == ["factors_present", "factors_active"]
+
+    def test_counts_the_active_factors_with_a_rank(self, mock_universe_df):
+        df = mock_universe_df.copy()
+        df.loc[df["symbol"] == "VAL.DE", ["roic", "net_debt_ebitda"]] = None
+        cfg = ScoringConfig()
+        factors = [*cfg.value_factors, *cfg.quality_factors]
+        report = build_report(score(df, cfg), universe_size=8, factors=factors)
+        coverage = self._coverage(report)
+        assert coverage["VAL.DE"] == (7, 9)
+        assert coverage["QUAL.DE"] == (9, 9)
+
+    def test_a_factor_without_column_counts_as_missing(self, mock_universe_df):
+        # Wie v2 auf einem Abruf ohne F-Score: Der Faktor ist aktiv, die Kennzahl fehlt
+        cfg = ScoringConfig()
+        factors = [*cfg.value_factors, *cfg.quality_factors, "f_score"]
+        report = build_report(score(mock_universe_df, cfg), universe_size=8, factors=factors)
+        assert self._coverage(report)["QUAL.DE"] == (9, 10)
+
+    def test_without_factors_the_rank_columns(self, mock_universe_df):
+        report = build_report(score(mock_universe_df, ScoringConfig()), universe_size=8)
+        assert self._coverage(report)["QUAL.DE"] == (9, 9)
+
+    def test_column_in_top_and_flop(self, mock_universe_df):
+        cfg = ScoringConfig()
+        factors = [*cfg.value_factors, *cfg.quality_factors]
+        report = build_report(
+            score(mock_universe_df, cfg), top_n=3, bottom_n=3, universe_size=8, factors=factors
+        )
+        assert report.html.count("<th>Abdeckung</th>") == 2
+        assert "<td>9/9</td>" in report.html

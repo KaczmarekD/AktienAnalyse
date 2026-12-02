@@ -16,7 +16,7 @@ from src.composition import scoring_config
 from src.db.import_legacy import import_directory
 from src.db.repositories.runs import RunRepository
 from src.regression.case import ReplayCase, Skipped, load_cases
-from src.regression.cli import EXIT_DIFFERENT, EXIT_EQUAL, EXIT_ERROR, format_outcome, main
+from src.regression.cli import EXIT_EQUAL, EXIT_ERROR, format_outcome, main
 from src.regression.replay import check
 from tests.db.test_import_legacy import _write_legacy_files
 from tests.db.test_pipeline_db import _patched_run
@@ -65,13 +65,13 @@ class TestLiveRun:
         assert "gleich" in out
         assert "Scores, Faktor-Raenge, CSV" in out
 
-    def test_other_weights_are_reported_as_differences(self, db_settings, capsys):
+    def test_each_run_counts_with_its_stored_config(self, db_settings, capsys):
+        # F2.5: Andere Gewichte in den Settings aendern nichts, der Lauf hat seine Konfiguration
+        # gespeichert (etwa "Standard" v1 oder v2)
         _patched_run(db_settings)
         changed = db_settings.model_copy(update={"value_weight": 0.5, "quality_weight": 0.5})
-        assert main([], settings=changed) == EXIT_DIFFERENT
-        out = capsys.readouterr().out
-        assert "composite_score" in out
-        assert "Konfiguration weicht" in out
+        assert main([], settings=changed) == EXIT_EQUAL
+        assert "Konfiguration weicht" not in capsys.readouterr().out
 
     def test_selection_by_fetch_run_and_scoring_run(self, db_settings, engine, capsys):
         _patched_run(db_settings)

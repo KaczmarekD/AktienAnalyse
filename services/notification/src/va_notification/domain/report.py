@@ -90,6 +90,24 @@ def _financial_rows(
     return _template_rows(rows.sort_values("symbol", kind="stable"))
 
 
+def _with_coverage(scored: pd.DataFrame, factors: Sequence[str] | None) -> pd.DataFrame:
+    """Je Titel die aktiven Faktoren mit Rang und die Zahl der aktiven Faktoren (F2.5).
+
+    Ohne ``factors`` gelten die Rang-Spalten aus ``score()`` als aktiv. Ein aktiver Faktor ohne
+    Spalte, etwa der F-Score auf einem aelteren Abruf, zaehlt als fehlend.
+    """
+    if factors is None:
+        factors = [
+            c.removeprefix("rank_")
+            for c in scored.columns
+            if c.startswith("rank_") and c != "rank_overall"
+        ]
+    present = pd.Series(0, index=scored.index, dtype=int)
+    for key in factors:
+        present += _numbers(scored, f"rank_{key}").notna().astype(int)
+    return scored.assign(factors_present=present, factors_active=len(factors))
+
+
 def _fmt_num(v: Any) -> str:
     if v is None or pd.isna(v):
         return "-"
@@ -148,12 +166,15 @@ def build_report(
     # ohne sie die Standardwerte des Contracts
     cost_of_capital: float | None = None,
     terminal_growth: float | None = None,
+    # F2.5: die aktiven Faktoren des Laufs fuer die Spalte "Abdeckung"; ohne sie die Rang-Spalten
+    factors: Sequence[str] | None = None,
 ) -> ReportArtifacts:
     # Injizierbar, damit Tests (Golden-Master) deterministisch sind. Lokale Zeit:
     # Dockerfile und Compose setzen TZ=Europe/Berlin.
     if now is None:
         now = datetime.now()
 
+    scored = _with_coverage(scored, factors)
     valid = scored[scored["composite_score"].notna()].copy()
     top_rows = _template_rows(valid.head(top_n))
     bottom_rows = _template_rows(valid.tail(bottom_n).iloc[::-1])
@@ -203,6 +224,9 @@ def build_report(
         "composite_score",
         "value_score",
         "quality_score",
+        # F2.5: Abdeckung, zwei Zahlen statt "7/9" (das liest Excel als Datum)
+        "factors_present",
+        "factors_active",
         "value_trap_flag",
         "market_cap",
         "price",

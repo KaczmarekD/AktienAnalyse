@@ -21,7 +21,7 @@ from va_platform.db import create_db_engine
 from ..composition import scoring_config
 from ..config import Settings
 from .case import ReplayCase, Skipped, load_cases
-from .replay import check
+from .replay import check, run_config
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
@@ -59,7 +59,8 @@ def main(argv: Sequence[str] | None = None, *, settings: Settings | None = None)
         if args.export is not None:
             _export(case, args.export)
         try:
-            outcome = check(case, config)
+            # F2.5: jeder Lauf mit seiner gespeicherten Konfiguration (v1, v2, ...)
+            outcome = check(case, run_config(case, config))
         except Exception as e:  # ein kaputter Lauf stoppt die anderen nicht
             print(f"{_title(case)}: Replay gescheitert ({type(e).__name__}: {e})")
             failed += 1

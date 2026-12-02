@@ -52,7 +52,7 @@
   <thead>
     <tr>
       <th>#</th><th class="text">Unternehmen</th><th>Index</th><th class="text">Sektor</th>
-      <th>Score</th><th>Value</th><th>Quality</th>
+      <th>Score</th><th>Value</th><th>Quality</th><th>Abdeckung</th>
       <th>EV/EBIT</th><th>P/B</th><th>P/FCF</th><th>Div.-Yld</th>
       <th>ROIC</th><th>FCF-Marge</th><th>NetDebt/EBITDA</th>
     </tr>
@@ -69,6 +69,7 @@
       <td><b>{{ "%.2f" | format(r.composite_score) }}</b></td>
       <td>{{ "%.2f" | format(r.value_score) if r.value_score == r.value_score else "-" }}</td>
       <td>{{ "%.2f" | format(r.quality_score) if r.quality_score == r.quality_score else "-" }}</td>
+      <td>{{ r.factors_present }}/{{ r.factors_active }}</td>
       <td>{{ fmt_num(r.ev_ebit) }}</td>
       <td>{{ fmt_num(r.pb_ratio) }}</td>
       <td>{{ fmt_num(r.p_fcf) }}</td>
@@ -87,7 +88,7 @@
   <thead>
     <tr>
       <th>#</th><th class="text">Unternehmen</th><th>Index</th><th class="text">Sektor</th>
-      <th>Score</th><th>Value</th><th>Quality</th>
+      <th>Score</th><th>Value</th><th>Quality</th><th>Abdeckung</th>
       <th>EV/EBIT</th><th>P/B</th><th>Verschuldung D/E</th>
     </tr>
   </thead>
@@ -101,6 +102,7 @@
       <td>{{ "%.2f" | format(r.composite_score) if r.composite_score == r.composite_score else "-" }}</td>
       <td>{{ "%.2f" | format(r.value_score) if r.value_score == r.value_score else "-" }}</td>
       <td>{{ "%.2f" | format(r.quality_score) if r.quality_score == r.quality_score else "-" }}</td>
+      <td>{{ r.factors_present }}/{{ r.factors_active }}</td>
       <td>{{ fmt_num(r.ev_ebit) }}</td>
       <td>{{ fmt_num(r.pb_ratio) }}</td>
       <td>{{ fmt_num(r.debt_to_equity) }}</td>

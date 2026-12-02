@@ -367,3 +367,67 @@ class TestAnchorParams:
     def test_round_trip_from_config(self):
         cfg = ScoringConfig(dcf_years=7)
         assert ScoringProfileParams.model_validate(profile_params(cfg)).to_config() == cfg
+
+
+class TestStandardV2:
+    """F2.5 (ADR-0011, Punkt 2, 3 und 5): die Parameter von "Standard" v2 aus einer Vorlage."""
+
+    def test_factors_and_rules_of_adr_0011(self):
+        from va_scoring.domain.profile import standard_v2
+
+        v2 = standard_v2(profile_params(ScoringConfig()))
+        assert v2["value_factors"] == ["ev_ebit", "net_share_issuance", "p_fcf"]
+        assert v2["quality_factors"] == [
+            "cfo_assets",
+            "f_score",
+            "fcf_margin",
+            "operating_accruals",
+            "roic",
+        ]
+        assert v2["industry_rules"] is True
+        assert v2["trap_momentum_rule"] is True
+
+    def test_everything_else_stays_as_in_the_template(self):
+        from va_scoring.domain.profile import STANDARD_V2_CHANGES, standard_v2
+
+        v1 = profile_params(
+            ScoringConfig(min_market_cap=500_000_000.0, value_weight=0.7, quality_weight=0.3)
+        )
+        v2 = standard_v2(v1)
+        assert v2.keys() == v1.keys()
+        assert {k: v for k, v in v2.items() if k not in STANDARD_V2_CHANGES} == {
+            k: v for k, v in v1.items() if k not in STANDARD_V2_CHANGES
+        }
+
+    def test_template_without_newer_params_gets_their_defaults(self):
+        from va_scoring.domain.profile import standard_v2
+
+        # So hat P2b.1 "Standard" v1 gespeichert, vor F2.3 und F3.1
+        stored = {
+            k: v
+            for k, v in profile_params(ScoringConfig()).items()
+            if k not in {"trap_momentum_max_rank", "trap_fscore_max", "dcf_years"}
+        }
+        v2 = standard_v2(stored)
+        assert (v2["trap_momentum_max_rank"], v2["trap_fscore_max"], v2["dcf_years"]) == (
+            0.30,
+            3,
+            10,
+        )
+
+    def test_is_a_valid_profile_for_score(self):
+        from va_scoring.domain.profile import standard_v2
+
+        cfg = ScoringProfileParams.model_validate(
+            standard_v2(profile_params(ScoringConfig()))
+        ).to_config()
+        assert list(cfg.value_factors) == ["ev_ebit", "p_fcf", "net_share_issuance"]
+        assert list(cfg.quality_factors) == [
+            "roic",
+            "fcf_margin",
+            "f_score",
+            "operating_accruals",
+            "cfo_assets",
+        ]
+        assert cfg.industry_rules
+        assert cfg.trap_momentum_rule
