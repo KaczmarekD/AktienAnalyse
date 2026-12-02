@@ -20,6 +20,12 @@ den Parametern reproduzieren lassen, mit denen es entstanden ist.
   heißt: eine ältere Version aktivieren.
 - Die heutigen ENV-Werte (`VALUE_WEIGHT`, `QUALITY_WEIGHT`, `MIN_MARKET_CAP`) legen einmalig das
   Profil „Standard“ an. Danach gilt, was in der Datenbank steht.
+- **„Standard“ v2** (F2.5, ADR-0011): Die Migration `0037` gibt einem vorhandenen „Standard“ die
+  nächste Version. Sie nimmt die Faktoren mit belegter Prämie und schaltet Branchenregel und
+  Value-Trap-Regel mit Momentum an (`standard_v2()`, `STANDARD_V2_CHANGES` in
+  `va_scoring.domain.profile`). Gewichte, Schwellen und alle anderen Parameter kommen aus der
+  Vorlage, der aktiven Version von „Standard“. Aktiv wird v2, wenn „Standard“ aktiv war.
+  Zurückrollen heißt: v1 aktivieren.
 - Die Mail nennt im Footer Profil und Version.
 
 ## Parameter

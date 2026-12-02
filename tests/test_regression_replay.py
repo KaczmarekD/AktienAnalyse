@@ -200,3 +200,76 @@ class TestCli:
         assert "Bewertungslauf #8 (Abruf #3 vom 03.10.2026, live): Replay gescheitert" in out
         assert "Bewertungslauf #7 (Abruf #3 vom 03.10.2026, live): gleich (Scores)" in out
         assert "Ergebnis: 1 von 2 Bewertungslaeufen gleich" in out
+
+
+class TestRunConfig:
+    """F2.5: Jeder Lauf wird mit seiner gespeicherten Konfiguration nachgespielt."""
+
+    def test_stored_config_comes_back(self):
+        from dataclasses import asdict
+
+        from src.regression.replay import run_config
+        from va_platform.serialization import json_safe
+
+        cfg = ScoringConfig(
+            value_weight=0.5,
+            quality_weight=0.5,
+            industry_rules=True,
+            trap_momentum_rule=True,
+            dcf_years=12,
+        )
+        stored = replace(_case(), config=json_safe(asdict(cfg)))
+        assert run_config(stored, ScoringConfig()) == cfg
+
+    def test_fields_unknown_at_the_time_get_their_defaults(self):
+        from src.regression.replay import run_config
+
+        # So steht die Konfiguration in der Fixture vom 30.10.2026, vor F2.1 bis F3.1
+        stored = replace(_case(), config={"value_weight": 0.7, "quality_weight": 0.3})
+        cfg = run_config(stored, ScoringConfig(min_market_cap=1.0))
+        assert (cfg.value_weight, cfg.quality_weight) == (0.7, 0.3)
+        assert cfg.min_market_cap == ScoringConfig().min_market_cap
+        assert not cfg.industry_rules
+        assert not cfg.trap_momentum_rule
+
+    def test_without_stored_config_the_fallback(self):
+        from src.regression.replay import run_config
+
+        fallback = ScoringConfig(min_market_cap=1.0)
+        assert run_config(_case(), fallback) is fallback
+
+    def test_other_config_is_named_in_the_outcome(self):
+        from dataclasses import asdict
+
+        from src.regression.cli import format_outcome
+        from va_platform.serialization import json_safe
+
+        stored = replace(_case(), config=json_safe(asdict(ScoringConfig())))
+        outcome = check(stored, ScoringConfig(value_weight=0.5, quality_weight=0.5))
+        assert outcome.config_changes == ("quality_weight", "value_weight")
+        assert "Konfiguration weicht vom gespeicherten Lauf ab: quality_weight, value_weight" in (
+            format_outcome(outcome)
+        )
+
+    def test_fields_unknown_at_the_time_are_no_config_change(self):
+        from src.regression.replay import run_config
+
+        stored = replace(_case(), config={"value_weight": 0.6, "quality_weight": 0.4})
+        assert check(stored, run_config(stored, ScoringConfig())).config_changes == ()
+
+    def test_cli_compares_each_run_with_its_own_config(self, settings, monkeypatch, capsys):
+        from dataclasses import asdict
+
+        from src.regression import cli
+        from va_platform.serialization import json_safe
+
+        # Ein Lauf mit anderen Gewichten als in den Settings (etwa ein anderes Profil)
+        cfg = ScoringConfig(value_weight=0.5, quality_weight=0.5)
+        case = replace(
+            _case(),
+            config=json_safe(asdict(cfg)),
+            scores=_expected_scores(_snapshots(), cfg),
+        )
+        monkeypatch.setattr(cli, "load_cases", lambda *a, **k: [case])
+        assert cli.main([], settings=settings) == cli.EXIT_EQUAL
+        assert "Ergebnis: 1 von 1 Bewertungslaeufen gleich" in capsys.readouterr().out

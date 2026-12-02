@@ -9,7 +9,7 @@ dem aktiven Profil und speichert dessen Version. Details: docs/architecture/scor
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from va_contracts.profile import (
     MIN_ACTIVE_FACTORS,
@@ -20,19 +20,38 @@ from va_contracts.profile import (
 
 from .scoring import QUALITY_FACTOR_CATALOG, VALUE_FACTOR_CATALOG, ScoringConfig
 
+if TYPE_CHECKING:
+    from collections.abc import Mapping
+
 __all__ = [
     "DEFAULT_PROFILE_NAME",
     "FACTOR_INFO",
     "MIN_ACTIVE_FACTORS",
+    "STANDARD_V2_CHANGES",
+    "STANDARD_V2_COMMENT",
     "ActiveProfile",
     "ProfileVersionRef",
     "QualityFactorKey",
     "ScoringProfileParams",
     "ValueFactorKey",
     "profile_params",
+    "standard_v2",
 ]
 
 DEFAULT_PROFILE_NAME = "Standard"
+
+# F2.5 (ADR-0011, Punkt 2, 3 und 5): was "Standard" v2 gegenueber seiner Vorlage aendert. Die
+# Seed-Migration 0037 schreibt dieselben Werte als Literal; ein DB-Test haelt beide gleich.
+STANDARD_V2_CHANGES: dict[str, Any] = {
+    "value_factors": ["ev_ebit", "net_share_issuance", "p_fcf"],
+    "quality_factors": ["cfo_assets", "f_score", "fcf_margin", "operating_accruals", "roic"],
+    "industry_rules": True,
+    "trap_momentum_rule": True,
+}
+STANDARD_V2_COMMENT = (
+    "ADR-0011 (F2.5): Faktoren mit belegter Praemie, Branchenregel und Value-Trap-Regel mit "
+    "Momentum an"
+)
 
 # Fuer das UI (P3.3): Name und Methodik-Hinweis je Faktor. Die Richtung steht im Katalog, das UI
 # haengt sie an. Seit Track G (G2) mit den Texten aus dem Katalog der Spec
@@ -191,6 +210,16 @@ class ActiveProfile:
     @property
     def label(self) -> str | None:
         return None if self.ref is None else self.ref.label
+
+
+def standard_v2(template: Mapping[str, Any]) -> dict[str, Any]:
+    """Die Parameter von "Standard" v2 aus einer gespeicherten Version (F2.5, ADR-0011).
+
+    Faktoren und Regeln nach ADR-0011, Gewichte, Schwellen und alle anderen Parameter wie in der
+    Vorlage. Fehlen ihr neuere Parameter, kommen deren Standardwerte dazu.
+    """
+    params = ScoringProfileParams.model_validate({**template, **STANDARD_V2_CHANGES})
+    return params.model_dump(mode="json")
 
 
 def profile_params(cfg: ScoringConfig) -> dict[str, Any]:

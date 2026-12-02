@@ -2933,6 +2933,47 @@ Aus dem Gesamt-Review am 19.10.2026 entstanden.
   die Unterschiede in der Abnahme begründet.
 - **Doku:** Den Methodik-Abschnitt in CLAUDE.md auf den neuen Ist-Stand umschreiben.
 - **NAS (du):** v2 wirkt ab dem nächsten Lauf. Rollback heißt: v1 aktivieren.
+- **Zuschnitt (02.12.2026):** F2.5 wird auf einem Branch vorbereitet. Gemergt wird erst nach dem
+  Vergleich auf dem NAS-Export und deiner Abnahme.
+  - **F2.5a, ohne Daten von der NAS:** die Parameter von v2, die Seed-Migration, die Replay-Regression
+    mit der Konfiguration des Laufs und die Spalte „Abdeckung“.
+  - **F2.5b, mit dem NAS-Export:** Fixture, E2E-Test, Golden-Mail mit v2, frische Datenbanken mit v2,
+    der Vergleich v1/v2 und CLAUDE.md. Auf den gespeicherten Wochen gäbe v2 keinem Titel einen
+    Composite: Es fehlen F-Score, Accruals und CFO/Bilanzsumme, damit liegen höchstens 2 von 5
+    Quality-Faktoren vor, nötig sind 3.
+- **Festgelegt für F2.5a (02.12.2026):**
+  - **Parameter von v2:** `standard_v2()` in `va_scoring.domain.profile` setzt auf eine gespeicherte
+    Version die Faktoren und Schalter aus ADR-0011: Value `ev_ebit`, `p_fcf`, `net_share_issuance`,
+    Quality `roic`, `fcf_margin`, `f_score`, `operating_accruals`, `cfo_assets`, dazu
+    `industry_rules` und `trap_momentum_rule` an. Gewichte, Schwellen und alle anderen Parameter
+    bleiben wie in der Vorlage.
+  - **Seed-Migration** `0037` (mit der Depot-Session abgestimmt, bleibt reserviert): Gibt es das Profil
+    „Standard“, bekommt es die nächste Version mit diesen Werten. Vorlage ist die aktive Version von
+    „Standard“, sonst seine neueste. Die neue Version nennt die Vorlage als `parent_version` und
+    trägt den Kommentar „ADR-0011 (F2.5)“. Aktiviert wird sie, wenn „Standard“ aktiv ist oder gar
+    nichts. Ein anderes aktives Profil bleibt aktiv. Ohne „Standard“ tut die Migration nichts. Auf
+    der NAS heißt das nach der Umstellung: v1 bleibt, v2 kommt dazu und ist aktiv. Die Migration
+    schreibt die Werte als Literal, damit sie nicht vom späteren Code abhängt. Ein DB-Test hält sie
+    gleich mit `standard_v2()`.
+  - **Replay-Regression:** `make regression` und der Fixture-Test spielen jeden Lauf mit seiner
+    gespeicherten Konfiguration nach, bisher mit der aus den Settings. Sonst meldete `make
+    regression` auf der NAS nach dem ersten Lauf mit v2 jede neue Woche als Abweichung, und das
+    Runbook verlangt Exit 0 vor `make up`. Felder, die es beim Lauf noch nicht gab, bekommen ihren
+    Standardwert, und der ist bei allen Regeln aus ADR-0011 „aus“. Ohne gespeicherte
+    Konfiguration (Import) bleibt es bei den Settings.
+  - **Abdeckung:** notification zählt je Titel die aktiven Faktoren mit Rang und teilt durch die
+    Zahl der aktiven Faktoren des Laufs (aus den Profil-Parametern im Event). Die Mail bekommt in
+    Top und Flop die Spalte „Abdeckung“ (etwa „7/9“). Die CSV bekommt nach `quality_score` zwei
+    Zahlenspalten `factors_present` und `factors_active`, denn Excel liest „7/9“ als Datum. Die
+    Golden-Files werden dafür bewusst erneuert, noch mit v1.
+- **Offen für F2.5b:**
+  - Fixture des NAS-Laufs unter `tests/fixtures/replay/`, `E2E_FIXTURE` darauf umstellen.
+  - Frische Datenbanken (E2E, neue Installation): Der erste Lauf legt v1 aus den ENV-Werten an,
+    dazu v2, und aktiviert v2. Sonst rechnete eine neue Installation still mit der alten
+    Methodik. Der E2E-Test rechnet seine Erwartung dann mit den Parametern des aktiven Profils aus
+    der Fixture nach.
+  - Golden-Mail mit v2: Die Eingabe bekommt die neuen Kennzahlen der acht Titel aus dem NAS-Export.
+  - Vergleich der Top- und Flop-Listen v1/v2, Abnahme, Methodik-Abschnitt in CLAUDE.md.
 
 #### F3.1 Ertragskraftwert und implizites Wachstum
 

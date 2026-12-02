@@ -18,20 +18,18 @@ import pytest
 
 from src.regression.case import ReplayCase
 from src.regression.cli import format_outcome
-from src.regression.replay import check, replay
+from src.regression.replay import check, replay, run_config
 from va_scoring.domain.profile import ScoringProfileParams
 from va_scoring.domain.scoring import ScoringConfig
 
 FIXTURE_DIR = Path(__file__).parent / "fixtures" / "replay"
 FIXTURES = sorted(FIXTURE_DIR.glob("*.json"))
-# Kommen auf der NAS aus der .env (Settings); alles andere ist Methodik und kommt aus dem Code
-DEPLOYMENT_KEYS = ("min_market_cap", "value_weight", "quality_weight")
 
 
 def _config(case: ReplayCase) -> ScoringConfig:
-    """Die Einstellungen des Deployments wie in der gespeicherten Woche, sonst die Standards."""
-    stored = case.config or {}
-    return ScoringConfig(**{k: stored[k] for k in DEPLOYMENT_KEYS if k in stored})
+    """Die Konfiguration der gespeicherten Woche (F2.5, wie ``make regression``), sonst die
+    Standards. Die Rechenwege kommen aus dem Code."""
+    return run_config(case, ScoringConfig())
 
 
 def test_there_is_at_least_one_real_week():
