@@ -94,6 +94,7 @@ def _portfolio(db_url: str, nats_url: str, stop: threading.Event) -> threading.T
             "settings": settings,
             "setup": partial(portfolio.setup, settings=settings),
             "stop": stop,
+            "consumers": portfolio.CONSUMERS,  # wie im Image, seit D7.4 mit VA_PRIVATE
         },
         daemon=True,
     )
@@ -274,6 +275,58 @@ def test_prices_reach_the_valuation(db_url, nats_url):
         client.close()
         stop.set()
         service.join(timeout=30)
+
+
+def test_a_digest_request_comes_back_prepared(db_url, nats_url):
+    """D7.4: die Anfrage des web-api ueber VA_PRIVATE, der Bericht zurueck an notification; eine
+    Anfrage ohne eigene Depots ergibt va.digest.run.failed ohne Inhalte."""
+    from datetime import UTC, datetime, timedelta
+
+    from va_contracts.events.v1 import DIGEST_RUN_REQUESTED, DigestRunRequestedV1
+
+    stop = threading.Event()
+    service = _portfolio(db_url, nats_url, stop)
+    service.start()
+    client = NatsBus(nats_url, consumers=())
+    client.start()
+    now = datetime.now(UTC)
+    try:
+        _wait_for_portfolio(client)
+        depot = client.call(DEPOTS_CREATE, DepotCreateRequestV1(user_id=ANNA, name="DKB")).depot
+        assert depot is not None
+        for slot_id, user_id in ((5, ANNA), (6, 2)):
+            request = DigestRunRequestedV1(
+                subscription_id=4,
+                slot_id=slot_id,
+                kind="scheduled",
+                attempt=1,
+                user_id=user_id,
+                depot_ids=[],
+                period_from=now - timedelta(days=7),
+                period_to=now,
+                modules=["overview", "news"],
+                recipient="anna@example.com",
+                timezone="Europe/Berlin",
+            )
+            client.publish(new_envelope(DIGEST_RUN_REQUESTED, request, source="va/web-api"))
+        deadline = time.monotonic() + 60
+        while True:
+            prepared = _events(nats_url, "priv.va.portfolio.digest.prepared")
+            failed = _events(nats_url, "va.digest.run.failed")
+            if prepared and failed:
+                break
+            assert time.monotonic() < deadline, "kein Bericht zurueck"
+            time.sleep(0.5)
+    finally:
+        client.close()
+        stop.set()
+        service.join(timeout=30)
+    [report] = prepared
+    assert report["data"]["slot_id"] == 5
+    assert [d["name"] for d in report["data"]["depots"]] == ["DKB"]
+    [failure] = failed
+    assert (failure["data"]["slot_id"], failure["data"]["reason"]) == (6, "no_depots")
+    assert "anna@example.com" not in json.dumps(failure)
 
 
 def _isin(n: int) -> str:

@@ -12,6 +12,7 @@ from .payloads import (
     CoverageChangedV1,
     CoverageFetchedV1,
     DepotChangedV1,
+    DigestPreparedV1,
     DigestRunFailedV1,
     DigestRunRequestedV1,
     EmailConfirmationRequestedV1,
@@ -120,6 +121,10 @@ DIGEST_RUN_REQUESTED = EventSpec(
     "digest.run.requested", DigestRunRequestedV1, private=True, max_age=timedelta(hours=24)
 )
 DIGEST_RUN_FAILED = EventSpec("digest.run.failed", DigestRunFailedV1, max_age=timedelta(hours=24))
+# D7.4: die Bausteine eines Depotberichts an notification, privat wie die Anfrage
+DIGEST_PREPARED = EventSpec(
+    "portfolio.digest.prepared", DigestPreparedV1, private=True, max_age=timedelta(hours=24)
+)
 
 EVENTS: dict[str, EventSpec[Any]] = {
     spec.type: spec
@@ -146,6 +151,7 @@ EVENTS: dict[str, EventSpec[Any]] = {
         NEWS_MATCHED,
         DIGEST_RUN_REQUESTED,
         DIGEST_RUN_FAILED,
+        DIGEST_PREPARED,
     )
 }
 

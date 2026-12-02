@@ -63,6 +63,26 @@ FROM portfolio.score_view
 WHERE scoring_run_id = :run AND payload ->> 'reference' = 'universe'
 ORDER BY isin, id DESC
 """
+# D7.4: der Stand zu einem Tag (Beginn eines Berichtszeitraums): Kurse und Waehrungskurse bis zu
+# diesem Handelstag, Scores der Bewertungslaeufe mit Abruf bis dahin
+_QUOTES_ON = """
+SELECT DISTINCT ON (isin) isin, trade_date, close, currency, percent_of_par, source, symbol
+FROM portfolio.price_view WHERE isin = ANY(:isins) AND trade_date <= :day
+ORDER BY isin, trade_date DESC, id DESC
+"""
+_SCORES_ON = """
+SELECT DISTINCT ON (isin) isin, scoring_run_id, as_of, payload
+FROM portfolio.score_view WHERE isin = ANY(:isins) AND as_of <= :day
+ORDER BY isin, scoring_run_id DESC, id DESC
+"""
+_FX_ON = """
+SELECT DISTINCT ON (currency) currency, rate_to_eur
+FROM portfolio.fx_view WHERE trade_date <= :day
+ORDER BY currency, trade_date DESC, id DESC
+"""
+_LATEST_RUN = """
+SELECT max(scoring_run_id) FROM portfolio.score_view WHERE payload ->> 'reference' = 'universe'
+"""
 # Spalten statt payload; payload enthaelt die uebrigen Felder von Score
 _SCORE_COLUMNS = ("isin", "scoring_run_id", "as_of")
 _SCORE_FIELDS = {f.name for f in fields(Score)}
@@ -249,12 +269,26 @@ class PostgresMarketStore:
         return {r.isin: r.payload for r in rows}
 
     def market(self, isins: Collection[str]) -> Market:
-        wanted = sorted(set(isins))
+        return self._market(isins, None)
+
+    def market_on(self, isins: Collection[str], day: date) -> Market:
+        return self._market(isins, day)
+
+    def latest_scoring_run(self) -> int | None:
         with self._engine.connect() as conn:
-            securities = conn.execute(text(_SECURITIES), {"isins": wanted}).all() if wanted else []
-            quotes = conn.execute(text(_QUOTES), {"isins": wanted}).all() if wanted else []
-            scores = conn.execute(text(_SCORES), {"isins": wanted}).all() if wanted else []
-            fx = conn.execute(text(_FX)).all()
+            return conn.execute(text(_LATEST_RUN)).scalar()
+
+    def _market(self, isins: Collection[str], day: date | None) -> Market:
+        wanted = sorted(set(isins))
+        quotes_sql, scores_sql, fx_sql = (
+            (_QUOTES, _SCORES, _FX) if day is None else (_QUOTES_ON, _SCORES_ON, _FX_ON)
+        )
+        values = {"isins": wanted, "day": day}
+        with self._engine.connect() as conn:
+            securities = conn.execute(text(_SECURITIES), values).all() if wanted else []
+            quotes = conn.execute(text(quotes_sql), values).all() if wanted else []
+            scores = conn.execute(text(scores_sql), values).all() if wanted else []
+            fx = conn.execute(text(fx_sql), {"day": day}).all()
         return Market(
             securities={
                 r.isin: SecurityInfo(r.isin, r.name, r.asset_class, r.currency) for r in securities

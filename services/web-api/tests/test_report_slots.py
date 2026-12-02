@@ -226,6 +226,17 @@ class TestRetry:
             "anna@example.org",
         ]
 
+    @pytest.mark.parametrize("reason", ["no_depots", "too_large"])
+    def test_no_retry_for_a_final_reason(self, scheduler, store, clock, reason):
+        """D7.4: keine eigenen Depots oder zu gross: eine Wiederholung aendert nichts."""
+        [slot_id] = scheduler.tick()
+        data = DigestRunFailedV1(
+            subscription_id=4, slot_id=slot_id, attempt=1, stage="portfolio", reason=reason
+        )
+        assert scheduler.record(new_envelope(DIGEST_RUN_FAILED, data, source="va/portfolio"))
+        clock.now += RETRY_DELAY
+        assert scheduler.tick() == []
+
 
 class TestRecord:
     def test_record_is_idempotent(self, scheduler, store):

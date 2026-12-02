@@ -10,6 +10,7 @@ Mit der Rolle des Dienstes (``va_portfolio``):
 
 from __future__ import annotations
 
+from dataclasses import replace
 from datetime import UTC, date, datetime
 from decimal import Decimal
 
@@ -180,3 +181,27 @@ def test_the_previous_scoring_run_per_isin(market):
     assert set(previous) == {SAP}  # Apple kennt nur einen Lauf
     assert (previous[SAP].scoring_run_id, previous[SAP].rank) == (7, 21)
     assert market.previous_scores([]) == {}
+
+
+def test_the_state_on_a_day(market):
+    """D7.4: Kurse und Waehrungskurse bis zu einem Handelstag, Scores mit Abruf bis dahin."""
+    market.record_prices([_quote(SAP, THURSDAY, "220.1")], [], at=T0)
+    market.record_prices([_quote(SAP, FRIDAY, "231.5")], [], at=T0)
+    rates = [FxRate("USD", THURSDAY, Decimal("0.9")), FxRate("USD", FRIDAY, Decimal("0.92"))]
+    market.record_prices([], rates, at=T0)
+    older = replace(_score(SAP, 7, composite_percentile=0.4), as_of=THURSDAY)
+    market.record_scores([older], at=T0)
+    market.record_scores([_score(SAP, 8, composite_percentile=0.6)], at=T0)
+    then = market.market_on([SAP], THURSDAY)
+    assert then.quotes[SAP].close == Decimal("220.1")
+    assert then.fx["USD"] == Decimal("0.9")
+    assert then.scores[SAP].scoring_run_id == 7
+    assert market.market_on([SAP], date(2026, 11, 1)).quotes == {}
+    assert market.market_on([SAP], FRIDAY).scores[SAP].scoring_run_id == 8
+
+
+def test_the_latest_scoring_run_with_a_ranking(market):
+    assert market.latest_scoring_run() is None
+    market.record_scores([_score(SAP, 8, rank=1)], at=T0)
+    market.record_scores([_score(APPLE, 9, reference="outside")], at=T0)  # nur eingeordnet
+    assert market.latest_scoring_run() == 8

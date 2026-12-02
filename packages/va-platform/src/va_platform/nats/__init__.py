@@ -44,6 +44,17 @@ MAX_DELIVER = 5  # danach endet der Run ueber va.screening.run.failed (P4.3)
 ACK_WAIT = 60.0  # lange Handler senden In-Progress-Acks (market-data, ab P4.3)
 
 
+# D7.4: Wer einen Stream zuerst anlegt, bestimmt seinen ganzen Aufbau; die Rechte in nats.conf
+# pruefen nur das Subject. VA_PRIVATE liegt nur im Speicher und entsteht nach einem Neustart von
+# NATS neu. Leitet ein Stream Nachrichten weiter oder schreibt sie um, laese ein fremder Dienst mit;
+# speichert er anders, laegen private Daten auf der Platte. Einen solchen nutzt kein Dienst.
+UNTRUSTED_STREAM_FIELDS = ("republish", "subject_transform", "mirror", "sources")
+
+
+class StreamTampered(RuntimeError):
+    """Ein Stream leitet weiter, schreibt um oder speichert anders als vorgegeben."""
+
+
 def stream_for(subject: str) -> str:
     """Der Stream, in dem ein Subject landet."""
     return PRIVATE_STREAM if subject.startswith("priv.va.") else STREAM_NAME
@@ -218,6 +229,15 @@ async def _ensure_stream(jsm: JetStreamManager, wanted: StreamConfig) -> None:
         await jsm.add_stream(wanted)
         log.info("Stream %s angelegt", name)
         return
+    tampered = [field for field in UNTRUSTED_STREAM_FIELDS if getattr(current, field, None)]
+    if current.storage != wanted.storage:
+        tampered.append("storage")
+    if tampered:
+        msg = (
+            f"Stream {name} weicht in {', '.join(tampered)} ab und wird nicht genutzt; "
+            "pruefen, loeschen und mit make nats-provision neu anlegen"
+        )
+        raise StreamTampered(msg)
     drift = {
         field: getattr(wanted, field)
         for field in ("subjects", "max_age", "duplicate_window")
@@ -302,10 +322,12 @@ __all__ = [
     "PRIVATE_STREAM",
     "RPC_TIMEOUT",
     "STREAM_NAME",
+    "UNTRUSTED_STREAM_FIELDS",
     "ConsumerSpec",
     "JetStreamPublisher",
     "NatsBus",
     "RpcUnavailable",
+    "StreamTampered",
     "answer_request",
     "current_sequence",
     "provision",

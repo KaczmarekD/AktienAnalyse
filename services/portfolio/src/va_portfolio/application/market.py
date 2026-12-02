@@ -47,6 +47,15 @@ class MarketReader(Protocol):
         """Je ISIN die juengsten Stammdaten und Kurse, dazu der juengste Kurs jeder Waehrung."""
         ...
 
+    def market_on(self, isins: Collection[str], day: date) -> Market:
+        """D7.4: wie ``market``, aber der Stand am Tag ``day``: Kurse und Waehrungskurse bis zu
+        diesem Handelstag, Scores der Bewertungslaeufe mit Abruf bis dahin."""
+        ...
+
+    def latest_scoring_run(self) -> int | None:
+        """D7.4: der juengste Bewertungslauf mit Ranking (fuer den Baustein Markt)."""
+        ...
+
     def previous_scores(self, isins: Collection[str]) -> dict[str, Score]:
         """D5.2: je ISIN die Scores des vorherigen Bewertungslaufs, der sie kannte (HIN-Q03)."""
         ...

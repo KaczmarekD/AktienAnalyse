@@ -418,6 +418,25 @@ class TestDigestRequests:
 
         _run(scenario)
 
+    def test_portfolio_sends_the_prepared_digest_to_notification_only(self):
+        """D7.4: die Bausteine (privat) sendet nur portfolio."""
+
+        async def scenario() -> None:
+            async with Connection("portfolio") as portfolio:
+                ack = await portfolio.nc.jetstream().publish(
+                    "priv.va.portfolio.digest.prepared", b"{}", timeout=TIMEOUT * 3
+                )
+                assert ack.stream == "VA_PRIVATE"
+            for service in ("web-api", "notification", "market-data"):
+                async with Connection(service) as c:
+                    with pytest.raises(Exception):  # noqa: B017, PT011 - kein PubAck
+                        await c.nc.jetstream().publish(
+                            "priv.va.portfolio.digest.prepared", b"{}", timeout=TIMEOUT
+                        )
+                    assert await c.violations(), service
+
+        _run(scenario)
+
     def test_portfolio_does_not_read_the_confirmations(self):
         async def scenario() -> None:
             async with Connection("web-api") as web:

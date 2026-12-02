@@ -8,6 +8,7 @@ from typing import Literal, Self
 from pydantic import Field, model_validator
 
 from ...base import Contract, PositiveId
+from ...digest import DigestDepotV1, DigestMarketV1
 from ...news import NewsKind, NewsMatchedBy, NewsRelevance
 from ...profile import ProfileParamsV1
 from ...reports import (
@@ -409,6 +410,20 @@ class DigestRunRequestedV1(Contract):
             msg = "period_from liegt nach period_to"
             raise ValueError(msg)
         return self
+
+
+class DigestPreparedV1(DigestRunRequestedV1):
+    """portfolio -> notification (privat, D7.4): die Bausteine eines Depotberichts.
+
+    Alle Felder der Anfrage (Slot, Versuch, Empfaenger, Zeitraum, Bausteine), dazu je Depot die
+    gewaehlten Teile und einmal der Markt. Laeuft ueber ``priv.va.`` (Stream ``VA_PRIVATE``):
+    Werte, Positionen und Empfaenger sind persoenlich. ``depot_ids`` bleibt wie angefragt (leer:
+    alle eigenen), ``depots`` sind die, die portfolio dem Nutzer zuordnen konnte.
+    """
+
+    prepared_at: datetime
+    depots: list[DigestDepotV1] = Field(min_length=1, max_length=50)
+    market: DigestMarketV1 | None = None
 
 
 class DigestRunFailedV1(Contract):

@@ -92,8 +92,9 @@ haben (`EventSpec.max_age`): Der `ReliableBus` überspringt es erst danach, nich
 | `va.portfolio.news.matched` (D6.4, 24 h) | portfolio (Outbox, nach neuen News) | web-api (an `user:<id>` des Besitzers) | depot_id, owner_user_id, count (neue Meldungen zu Positionen des Depots), adhoc (davon Ad-hoc-Mitteilungen als Hauptthema); keine Schlagzeilen, ISINs oder Beträge |
 | `va.scoring.placements.updated` (D4.6, 7 Tage) | scoring | portfolio (`score_view`) | scoring_run_id (gegen diesen Bewertungslauf eingeordnet), as_of (Tag des Abrufs), placements[] (`PlacementV1`); der nächste Wochenlauf ersetzt sie |
 | `priv.va.identity.email_confirmation.requested` (D1.6, privat, 24 h) | web-api (Outbox im Schema `identity`) | notification (`notification-private`) | user_id, email (die neue Adresse), link (mit Token, aus der geprüften Herkunft der Anfrage), expires_at |
-| `priv.va.digest.run.requested` (D7.3, privat, 24 h) | web-api (`ReportScheduler`, Outbox im Schema `identity`) | portfolio (`portfolio-private`, ab D7.4) | subscription_id, slot_id, kind (`scheduled`, `alert`, `manual`), attempt (1 bis 3), user_id, depot_ids (leer: alle eigenen), period_from, period_to, modules, recipient (Mail-Adresse des Kontos), timezone |
+| `priv.va.digest.run.requested` (D7.3, privat, 24 h) | web-api (`ReportScheduler`, Outbox im Schema `identity`) | portfolio (`portfolio-private`, seit D7.4) | subscription_id, slot_id, kind (`scheduled`, `alert`, `manual`), attempt (1 bis 3), user_id, depot_ids (leer: alle eigenen), period_from, period_to, modules, recipient (Mail-Adresse des Kontos), timezone |
 | `va.digest.run.failed` (D7.3, 24 h) | portfolio, notification | web-api (Slot wieder öffnen, höchstens drei Versuche) | subscription_id, slot_id, attempt, stage (`portfolio`, `notification`), reason (nur die Art des Fehlers, höchstens 200 Zeichen); keine Adresse, keine Inhalte |
+| `priv.va.portfolio.digest.prepared` (D7.4, privat, 24 h) | portfolio (Outbox im Schema `portfolio`) | notification (`notification-private`, ab D7.5) | alle Felder der Anfrage, prepared_at, depots[] (je Depot Name, Art, Depotstand und die gewählten Bausteine: overview, hints, scores, news, maturities; missing[] für Bausteine ohne Daten), market (Top und Flop des jüngsten Bewertungslaufs); höchstens 900 kB, sonst `va.digest.run.failed` mit `too_large` |
 
 Trigger und Optionen reisen mit jedem Event der Kette mit. So entscheidet jede Stufe allein: scoring
 setzt den Trigger fort, notification verschickt bei `dry_run` oder `notify=false` keine Mail und
@@ -259,7 +260,7 @@ NATS. Er umhüllt den Bus je Service, mit Inbox und Outbox aus dessen Schema.
 | `web-api` | `va.>` | Projektionen und WebSocket, siehe [web-api-realtime.md](web-api-realtime.md) |
 | `batch` | `va.marketdata.snapshot.completed`, `va.scoring.run.completed`, `va.notification.report.sent`, `va.screening.run.failed` | seit P4.3: der `RunTracker` des Batches, Vorläufer der Run-Projektion im web-api |
 | `notification-private` | `priv.va.identity.email_confirmation.requested` | seit D1.6, im Stream `VA_PRIVATE`: Bestätigungsmail an die neue Adresse, ohne Versandprotokoll (die Adresse gehört nicht ins Schema `reporting`); ein abgelaufener Link geht nicht mehr raus |
-| `portfolio-private` | `priv.va.digest.run.requested` | seit D7.3 vorgegeben, im Stream `VA_PRIVATE`: Anfragen der Depotberichte. Bis D7.4 legt ihn nur `provision()` ohne Auswahl an (`make nats-provision`), niemand liest ihn, und jede Anfrage gilt nach 24 h als gescheitert (`timeout`); ab D7.4 legt portfolio ihn selbst an. Nur mit genau diesem Filter anlegbar (`ConsumerSpec.exact_filter`), so liest portfolio die Bestätigungsmails nie mit |
+| `portfolio-private` | `priv.va.digest.run.requested` | seit D7.4, im Stream `VA_PRIVATE`: Anfragen der Depotberichte; portfolio stellt die Bausteine zusammen (`priv.va.portfolio.digest.prepared`), sonst `va.digest.run.failed`. Nur mit genau diesem Filter anlegbar (`ConsumerSpec.exact_filter`), so liest portfolio die Bestätigungsmails nie mit |
 
 Consumer-Namen sind über beide Streams eindeutig: Der Bus führt seine Consumer nur nach Namen,
 den Stream kennt er aus `ConsumerSpec.stream`.
@@ -294,7 +295,7 @@ Nutzername in der `NATS_URL` des Dienstes.
 | Nutzer | Sendet | Liest | RPC |
 |---|---|---|---|
 | `market-data` | `va.marketdata.>`, `live.va.marketdata.>`, `va.screening.run.failed` | Consumer `market-data` | seit D2.1 antwortet auf `rpc.va.marketdata.>` |
-| `portfolio` (D3.1) | `va.portfolio.>`, `va.screening.run.failed`, seit D7.3 `va.digest.run.failed` | Consumer `portfolio` (seit D3.4, seit D4.2 auch `va.scoring.run.completed`, seit D6.4 `va.marketdata.news.collected`), seit D7.3 `portfolio-private` (`VA_PRIVATE`) | antwortet auf `rpc.va.portfolio.>` |
+| `portfolio` (D3.1) | `va.portfolio.>`, `va.screening.run.failed`, seit D7.3 `va.digest.run.failed`, seit D7.4 `priv.va.portfolio.digest.prepared` | Consumer `portfolio` (seit D3.4, seit D4.2 auch `va.scoring.run.completed`, seit D6.4 `va.marketdata.news.collected`), seit D7.3 `portfolio-private` (`VA_PRIVATE`) | antwortet auf `rpc.va.portfolio.>` |
 | `scoring` | `va.scoring.>`, `va.screening.run.failed` | Consumer `scoring` | antwortet auf `rpc.va.scoring.>` |
 | `notification` | `va.notification.>`, `va.screening.run.failed`, seit D7.3 `va.digest.run.failed` | Consumer `notification`, seit D1.6 `notification-private` (`VA_PRIVATE`) | antwortet auf `rpc.va.notification.>` |
 | `web-api` | `va.screening.run.requested`, `va.screening.run.failed`, seit D1.6 `priv.va.identity.>`, seit D2.3 `va.marketdata.prices.requested`, seit D6.3 `va.marketdata.news.requested`, seit D7.3 `priv.va.digest.run.requested` | Consumer `web-api`, `live.va.>`, einzelne Nachrichten aus `VA_EVENTS` (Nachspielen); nichts aus `VA_PRIVATE` | fragt `rpc.va.scoring.>`, `rpc.va.notification.>`, seit D2.1 `rpc.va.marketdata.>`, seit D3.1 `rpc.va.portfolio.>` |
@@ -307,6 +308,11 @@ Nutzername in der `NATS_URL` des Dienstes.
   portfolio über `portfolio-private`. Anlegen darf es ihn nur über
   `$JS.API.CONSUMER.CREATE.VA_PRIVATE.portfolio-private.priv.va.digest.run.requested`, ohne
   `…DURABLE.CREATE…`: Den Filter kann es nicht auf `priv.va.>` umstellen.
+- **Fremd angelegte Streams (D7.4):** Die Rechte prüfen nur das Subject. Wer einen Stream zuerst anlegt
+  (`VA_PRIVATE` liegt nur im Speicher und entsteht nach einem Neustart von NATS neu), bestimmt seinen
+  Aufbau. Leitet ein Stream weiter oder schreibt um (`republish`, `subject_transform`, `mirror`,
+  `sources`) oder speichert er anders als vorgegeben, nutzt ihn kein Dienst (`StreamTampered`, der
+  Start scheitert sichtbar). Dann den Stream prüfen, löschen und mit `make nats-provision` neu anlegen.
 - **Provisionierung:** Jeder Dienst legt den Stream und nur seinen eigenen Consumer an. Umstellen
   darf den Stream nur `batch`; weicht er ab, meldet ein Dienst das im Log und läuft weiter. Alle
   Consumer legt `provision()` ohne `consumers` an: der Batch, `src.worker`, `make nats-provision`

@@ -156,6 +156,13 @@ class MemoryDepotStore:
         runs = [r for r in self.runs if r.depot_id == depot_id]
         return runs[-1] if runs else None
 
+    def run_at(self, depot_id: int, at: datetime) -> StoredRun | None:
+        runs = [r for r in self.runs if r.depot_id == depot_id and r.computed_at <= at]
+        return runs[-1] if runs else None
+
+    def runs_between(self, depot_id: int, since: datetime, until: datetime) -> list[StoredRun]:
+        return [r for r in self.runs if r.depot_id == depot_id and since < r.computed_at <= until]
+
     def save_run(
         self,
         depot_id: int,
@@ -269,6 +276,8 @@ class MemoryMarketStore:
         self.scores: dict[str, Score] = {}
         self.score_history: list[Score] = []  # D5.2
         self.news_rows: list[NewsMention] = []  # D6.4
+        self.quote_history: list[Quote] = []  # D7.4: Stand zu einem Tag
+        self.fx_history: list[FxRate] = []
 
     def record_securities(
         self, copies: Sequence[SecurityCopy], *, as_of: date, at: datetime
@@ -284,6 +293,8 @@ class MemoryMarketStore:
         self, quotes: Sequence[Quote], rates: Sequence[FxRate], *, at: datetime
     ) -> None:
         del at
+        self.quote_history.extend(quotes)
+        self.fx_history.extend(rates)
         for quote in quotes:
             known = self.quotes.get(quote.isin)
             if known is None or known.trade_date <= quote.trade_date:
@@ -365,3 +376,28 @@ class MemoryMarketStore:
             fx={c: rate for c, (_, rate) in self.fx.items()},
             scores={i: s for i, s in self.scores.items() if i in wanted},
         )
+
+    def market_on(self, isins: Collection[str], day: date) -> Market:
+        wanted = set(isins)
+        quotes: dict[str, Quote] = {}
+        for quote in sorted(self.quote_history, key=lambda q: q.trade_date):
+            if quote.isin in wanted and quote.trade_date <= day:
+                quotes[quote.isin] = quote
+        fx: dict[str, Decimal] = {}
+        for rate in sorted(self.fx_history, key=lambda r: r.trade_date):
+            if rate.trade_date <= day:
+                fx[rate.currency] = rate.rate_to_eur
+        scores: dict[str, Score] = {}
+        for score in sorted(self.score_history, key=lambda s: s.scoring_run_id):
+            if score.isin in wanted and score.as_of <= day:
+                scores[score.isin] = score
+        return Market(
+            securities={i: s for i, (_, s) in self.securities.items() if i in wanted},
+            quotes=quotes,
+            fx=fx,
+            scores=scores,
+        )
+
+    def latest_scoring_run(self) -> int | None:
+        runs = [s.scoring_run_id for s in self.score_history if s.reference == "universe"]
+        return max(runs, default=None)

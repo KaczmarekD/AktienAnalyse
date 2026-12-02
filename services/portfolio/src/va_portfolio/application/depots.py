@@ -178,6 +178,14 @@ class DepotStore(Protocol):
 
     def latest_run(self, depot_id: int) -> StoredRun | None: ...
 
+    def run_at(self, depot_id: int, at: datetime) -> StoredRun | None:
+        """D7.4: der Lauf, der zum Zeitpunkt ``at`` galt."""
+        ...
+
+    def runs_between(self, depot_id: int, since: datetime, until: datetime) -> list[StoredRun]:
+        """D7.4: die Laeufe nach ``since`` bis ``until``, aelteste zuerst."""
+        ...
+
     # --- D5.3: Einstellungen und Kenntnisnahme ---
 
     def settings(self, depot_id: int) -> StoredSettings: ...

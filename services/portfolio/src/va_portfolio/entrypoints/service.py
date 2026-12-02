@@ -8,6 +8,9 @@ Consumer ``portfolio`` Stammdaten und Kurse von market-data in seine Kopien
 
 Seit D3.3 meldet er market-data die Abdeckung (``portfolio.coverage.changed``): bei jeder
 Aenderung der Menge, beim Start und alle ``COVERAGE_INTERVAL`` auch unveraendert.
+
+Seit D7.4 stellt er die Depotberichte zusammen: Consumer ``portfolio-private`` (``VA_PRIVATE``)
+mit den Anfragen des web-api, Ergebnis ``priv.va.portfolio.digest.prepared`` (``digest``).
 """
 
 from __future__ import annotations
@@ -26,7 +29,8 @@ from ..adapters.postgres.market import PostgresMarketStore
 from ..adapters.postgres.models import PortfolioInbox, PortfolioOutbox
 from ..adapters.postgres.store import PostgresDepotStore
 from ..application.depots import DepotService
-from . import handlers, rpc
+from ..application.digest import DigestBuilder
+from . import digest, handlers, rpc
 from .settings import PortfolioSettings
 
 if TYPE_CHECKING:
@@ -41,6 +45,8 @@ log = logging.getLogger(__name__)
 QUEUE = "portfolio"  # Queue-Gruppe fuer Request/Reply
 OUTBOX_INTERVAL = 30.0  # Sekunden; nur fuer Liegengebliebenes, sonst gleich nach der Aenderung
 COVERAGE_INTERVAL = 24 * 3600.0  # D3.3: die ganze Abdeckung einmal am Tag
+# D7.4: dazu der private Consumer mit den Anfragen der Depotberichte
+CONSUMERS = (handlers.CONSUMER, digest.CONSUMER)
 
 
 def outbox_flusher(bus: NatsBus, engine: Engine) -> Callable[[], int]:
@@ -106,16 +112,20 @@ def setup(
     del settings
     flush = outbox_flusher(bus, engine)
     market = PostgresMarketStore(engine)
-    service = DepotService(PostgresDepotStore(engine), flush=flush, market=market)
+    store = PostgresDepotStore(engine)
+    service = DepotService(store, flush=flush, market=market)
+    reliable = ReliableBus(bus, engine, inbox=PortfolioInbox, outbox=PortfolioOutbox)
     # D3.4: Stammdaten und Kurse; jedes Event einmal (Inbox), das Hoechstalter steht am Event.
     # D5.2: danach die Analysen aller aktiven Depots neu rechnen
     # D6.4: dazu die News der gehaltenen Wertpapiere
     handlers.wire(
-        ReliableBus(bus, engine, inbox=PortfolioInbox, outbox=PortfolioOutbox),
+        reliable,
         market,
         after=service.refresh_all,
         news=handlers.NewsHooks(held=service.held_isins, matched=service.news_matched),
     )
+    # D7.4: Depotberichte aus VA_PRIVATE, ueber dieselbe Inbox und Outbox
+    digest.DigestRequestedHandler(reliable, DigestBuilder(store, market)).subscribe()
     for spec, handler in rpc.handlers(service).items():
         bus.serve(spec, handler, queue=QUEUE)
     try:
@@ -140,4 +150,5 @@ def main() -> int:
         "portfolio",
         PortfolioSettings,  # type: ignore[arg-type] - Pflichtfelder kommen aus der Umgebung
         lambda settings: partial(setup, settings=settings),  # type: ignore[arg-type]
+        consumers=CONSUMERS,
     )

@@ -1,0 +1,844 @@
+{
+  "$defs": {
+    "DigestDepotV1": {
+      "description": "Ein Depot im Bericht; je gewaehltem Baustein ein Teil, ``missing`` nennt die Bausteine,\nfuer die Daten fehlten (etwa keine Kurse).",
+      "properties": {
+        "depot_id": {
+          "minimum": 1,
+          "title": "Depot Id",
+          "type": "integer"
+        },
+        "hints": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DigestHintsV1"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "kind": {
+          "enum": [
+            "depot",
+            "watchlist"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "maturities": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/DigestMaturityV1"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Maturities"
+        },
+        "missing": {
+          "items": {
+            "enum": [
+              "overview",
+              "hints",
+              "scores",
+              "news",
+              "maturities",
+              "market"
+            ],
+            "type": "string"
+          },
+          "title": "Missing",
+          "type": "array"
+        },
+        "name": {
+          "title": "Name",
+          "type": "string"
+        },
+        "news": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/DigestNewsV1"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "News"
+        },
+        "overview": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DigestOverviewV1"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "scores": {
+          "anyOf": [
+            {
+              "items": {
+                "$ref": "#/$defs/DigestScoreV1"
+              },
+              "type": "array"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Scores"
+        },
+        "version": {
+          "minimum": 0,
+          "title": "Version",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "depot_id",
+        "name",
+        "kind",
+        "version"
+      ],
+      "title": "DigestDepotV1",
+      "type": "object"
+    },
+    "DigestHintsV1": {
+      "properties": {
+        "existing": {
+          "items": {
+            "$ref": "#/$defs/HintV1"
+          },
+          "title": "Existing",
+          "type": "array"
+        },
+        "new": {
+          "items": {
+            "$ref": "#/$defs/HintV1"
+          },
+          "title": "New",
+          "type": "array"
+        },
+        "resolved": {
+          "items": {
+            "$ref": "#/$defs/HintV1"
+          },
+          "title": "Resolved",
+          "type": "array"
+        }
+      },
+      "title": "DigestHintsV1",
+      "type": "object"
+    },
+    "DigestMarketV1": {
+      "properties": {
+        "as_of": {
+          "format": "date",
+          "title": "As Of",
+          "type": "string"
+        },
+        "flop": {
+          "items": {
+            "$ref": "#/$defs/DigestTitleV1"
+          },
+          "title": "Flop",
+          "type": "array"
+        },
+        "scoring_run_id": {
+          "minimum": 1,
+          "title": "Scoring Run Id",
+          "type": "integer"
+        },
+        "top": {
+          "items": {
+            "$ref": "#/$defs/DigestTitleV1"
+          },
+          "title": "Top",
+          "type": "array"
+        }
+      },
+      "required": [
+        "scoring_run_id",
+        "as_of"
+      ],
+      "title": "DigestMarketV1",
+      "type": "object"
+    },
+    "DigestMaturityV1": {
+      "properties": {
+        "event": {
+          "enum": [
+            "maturity",
+            "coupon"
+          ],
+          "title": "Event",
+          "type": "string"
+        },
+        "isin": {
+          "pattern": "^[A-Z]{2}[A-Z0-9]{9}[0-9]$",
+          "title": "Isin",
+          "type": "string"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
+        },
+        "on": {
+          "format": "date",
+          "title": "On",
+          "type": "string"
+        },
+        "value_eur": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value Eur"
+        }
+      },
+      "required": [
+        "isin",
+        "event",
+        "on"
+      ],
+      "title": "DigestMaturityV1",
+      "type": "object"
+    },
+    "DigestNewsV1": {
+      "properties": {
+        "isins": {
+          "items": {
+            "pattern": "^[A-Z]{2}[A-Z0-9]{9}[0-9]$",
+            "type": "string"
+          },
+          "title": "Isins",
+          "type": "array"
+        },
+        "kind": {
+          "enum": [
+            "adhoc",
+            "directors_dealings",
+            "voting_rights",
+            "company",
+            "press"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "main": {
+          "default": false,
+          "title": "Main",
+          "type": "boolean"
+        },
+        "news_id": {
+          "minimum": 1,
+          "title": "News Id",
+          "type": "integer"
+        },
+        "published_at": {
+          "format": "date-time",
+          "title": "Published At",
+          "type": "string"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Source"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        },
+        "url": {
+          "title": "Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "news_id",
+        "title",
+        "url",
+        "published_at",
+        "kind"
+      ],
+      "title": "DigestNewsV1",
+      "type": "object"
+    },
+    "DigestOverviewV1": {
+      "properties": {
+        "allocation": {
+          "items": {
+            "$ref": "#/$defs/SliceV1"
+          },
+          "title": "Allocation",
+          "type": "array"
+        },
+        "complete": {
+          "default": true,
+          "title": "Complete",
+          "type": "boolean"
+        },
+        "cost_basis_eur": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cost Basis Eur"
+        },
+        "difference_eur": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Difference Eur"
+        },
+        "price_date": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Price Date"
+        },
+        "start_value_eur": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Start Value Eur"
+        },
+        "value_eur": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Value Eur"
+        }
+      },
+      "title": "DigestOverviewV1",
+      "type": "object"
+    },
+    "DigestScoreV1": {
+      "properties": {
+        "as_of": {
+          "format": "date",
+          "title": "As Of",
+          "type": "string"
+        },
+        "isin": {
+          "pattern": "^[A-Z]{2}[A-Z0-9]{9}[0-9]$",
+          "title": "Isin",
+          "type": "string"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
+        },
+        "percentile": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Percentile"
+        },
+        "percentile_before": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Percentile Before"
+        },
+        "symbol": {
+          "title": "Symbol",
+          "type": "string"
+        },
+        "value_trap_flag": {
+          "default": false,
+          "title": "Value Trap Flag",
+          "type": "boolean"
+        },
+        "value_trap_new": {
+          "default": false,
+          "title": "Value Trap New",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "isin",
+        "symbol",
+        "as_of"
+      ],
+      "title": "DigestScoreV1",
+      "type": "object"
+    },
+    "DigestTitleV1": {
+      "properties": {
+        "composite_percentile": {
+          "anyOf": [
+            {
+              "maximum": 1,
+              "minimum": 0,
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Composite Percentile"
+        },
+        "composite_score": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Composite Score"
+        },
+        "isin": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Z]{2}[A-Z0-9]{9}[0-9]$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Isin"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
+        },
+        "rank": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Rank"
+        },
+        "symbol": {
+          "title": "Symbol",
+          "type": "string"
+        },
+        "value_trap_flag": {
+          "default": false,
+          "title": "Value Trap Flag",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "symbol"
+      ],
+      "title": "DigestTitleV1",
+      "type": "object"
+    },
+    "HintV1": {
+      "description": "Ein Hinweis (D5.2) mit den Texten seines Katalogeintrags, damit das web-api den Katalog\nnicht kennen muss. ``measured``/``threshold``: Anteile als Bruchteil, TER und Kurs in Prozent,\nTage und Handelstage als Zahl; ``as_of``: Datenstand.",
+      "properties": {
+        "acknowledged": {
+          "default": false,
+          "title": "Acknowledged",
+          "type": "boolean"
+        },
+        "approach": {
+          "title": "Approach",
+          "type": "string"
+        },
+        "as_of": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "As Of"
+        },
+        "group": {
+          "title": "Group",
+          "type": "string"
+        },
+        "key": {
+          "title": "Key",
+          "type": "string"
+        },
+        "measured": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Measured"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        },
+        "rule": {
+          "enum": [
+            "HIN-K01",
+            "HIN-K02",
+            "HIN-K03",
+            "HIN-K04",
+            "HIN-K05",
+            "HIN-K06",
+            "HIN-A01",
+            "HIN-A02",
+            "HIN-Q01",
+            "HIN-Q02",
+            "HIN-Q03",
+            "HIN-Q04",
+            "HIN-Q05",
+            "HIN-Q06",
+            "HIN-E01",
+            "HIN-E02",
+            "HIN-E03",
+            "HIN-B01",
+            "HIN-B02",
+            "HIN-B03",
+            "HIN-N01",
+            "HIN-N02",
+            "HIN-D01",
+            "HIN-D02",
+            "HIN-D03"
+          ],
+          "title": "Rule",
+          "type": "string"
+        },
+        "severity": {
+          "enum": [
+            "info",
+            "warning",
+            "critical"
+          ],
+          "title": "Severity",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "new",
+            "existing",
+            "resolved"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "subject": {
+          "title": "Subject",
+          "type": "string"
+        },
+        "threshold": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Threshold"
+        },
+        "title": {
+          "title": "Title",
+          "type": "string"
+        }
+      },
+      "required": [
+        "key",
+        "rule",
+        "subject",
+        "severity",
+        "status",
+        "group",
+        "title",
+        "reason",
+        "approach"
+      ],
+      "title": "HintV1",
+      "type": "object"
+    },
+    "SliceV1": {
+      "description": "Ein Teil der Allokation. ``key``: Anlageklasse, Waehrung, Sektor (wie bei yfinance) oder\nLand (ISO 3166); ``cash``, ``bonds``, ``unknown``, ``no_look_through`` ohne Zuordnung.",
+      "properties": {
+        "key": {
+          "title": "Key",
+          "type": "string"
+        },
+        "value_eur": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*\\d*\\.?\\d*$",
+              "type": "string"
+            }
+          ],
+          "title": "Value Eur"
+        },
+        "weight": {
+          "title": "Weight",
+          "type": "number"
+        }
+      },
+      "required": [
+        "key",
+        "value_eur",
+        "weight"
+      ],
+      "title": "SliceV1",
+      "type": "object"
+    }
+  },
+  "description": "portfolio -> notification (privat, D7.4): die Bausteine eines Depotberichts.\n\nAlle Felder der Anfrage (Slot, Versuch, Empfaenger, Zeitraum, Bausteine), dazu je Depot die\ngewaehlten Teile und einmal der Markt. Laeuft ueber ``priv.va.`` (Stream ``VA_PRIVATE``):\nWerte, Positionen und Empfaenger sind persoenlich. ``depot_ids`` bleibt wie angefragt (leer:\nalle eigenen), ``depots`` sind die, die portfolio dem Nutzer zuordnen konnte.",
+  "properties": {
+    "attempt": {
+      "maximum": 3,
+      "minimum": 1,
+      "title": "Attempt",
+      "type": "integer"
+    },
+    "depot_ids": {
+      "items": {
+        "minimum": 1,
+        "type": "integer"
+      },
+      "maxItems": 50,
+      "title": "Depot Ids",
+      "type": "array"
+    },
+    "depots": {
+      "items": {
+        "$ref": "#/$defs/DigestDepotV1"
+      },
+      "maxItems": 50,
+      "minItems": 1,
+      "title": "Depots",
+      "type": "array"
+    },
+    "kind": {
+      "enum": [
+        "scheduled",
+        "alert",
+        "manual"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "market": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/DigestMarketV1"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "modules": {
+      "items": {
+        "enum": [
+          "overview",
+          "hints",
+          "scores",
+          "news",
+          "maturities",
+          "market"
+        ],
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Modules",
+      "type": "array"
+    },
+    "period_from": {
+      "format": "date-time",
+      "title": "Period From",
+      "type": "string"
+    },
+    "period_to": {
+      "format": "date-time",
+      "title": "Period To",
+      "type": "string"
+    },
+    "prepared_at": {
+      "format": "date-time",
+      "title": "Prepared At",
+      "type": "string"
+    },
+    "recipient": {
+      "maxLength": 254,
+      "minLength": 3,
+      "title": "Recipient",
+      "type": "string"
+    },
+    "slot_id": {
+      "minimum": 1,
+      "title": "Slot Id",
+      "type": "integer"
+    },
+    "subscription_id": {
+      "minimum": 1,
+      "title": "Subscription Id",
+      "type": "integer"
+    },
+    "timezone": {
+      "maxLength": 64,
+      "title": "Timezone",
+      "type": "string"
+    },
+    "user_id": {
+      "minimum": 1,
+      "title": "User Id",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "subscription_id",
+    "slot_id",
+    "kind",
+    "attempt",
+    "user_id",
+    "depot_ids",
+    "period_from",
+    "period_to",
+    "modules",
+    "recipient",
+    "timezone",
+    "prepared_at",
+    "depots"
+  ],
+  "title": "DigestPreparedV1",
+  "type": "object"
+}

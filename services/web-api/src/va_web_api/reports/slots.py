@@ -56,6 +56,8 @@ MAX_ATTEMPTS = MAX_DIGEST_ATTEMPTS
 RETRY_DELAY = timedelta(minutes=5)  # Pause vor einer Wiederholung
 ANSWER_TIMEOUT = timedelta(hours=24)  # wie das Hoechstalter der Events der Kette
 TIMEOUT_REASON = "timeout"
+# D7.4: Gruende, bei denen eine Wiederholung nichts aendert (keine eigenen Depots, zu gross)
+FINAL_REASONS = frozenset({TIMEOUT_REASON, "no_depots", "too_large"})
 
 type Period = tuple[datetime, datetime]
 type Request = Callable[[int], Envelope[Any]]  # Slot-ID -> Event der Anfrage
@@ -262,7 +264,7 @@ class ReportScheduler:
             if (
                 status.state != "failed"
                 or status.attempt >= MAX_ATTEMPTS
-                or status.reason == TIMEOUT_REASON
+                or status.reason in FINAL_REASONS
                 or status.slot.due_at < now - self._grace  # spaet angelegt: ab Termin gerechnet
                 or now - status.at < RETRY_DELAY
             ):

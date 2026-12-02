@@ -131,6 +131,32 @@ def test_a_service_without_private_consumer_does_not_touch_va_private():
     _run(scenario)
 
 
+def test_a_stream_that_forwards_or_stores_differently_is_refused():
+    """D7.4: Die Rechte pruefen nur das Subject. Wer VA_PRIVATE nach einem Neustart zuerst anlegt,
+    koennte Nachrichten weiterleiten (republish) oder auf die Platte legen: nicht nutzen."""
+    from nats.js.api import RePublish, StorageType, StreamConfig
+
+    from va_platform.nats import StreamTampered, provision
+
+    async def scenario(nc: Any, jsm: Any) -> None:
+        forwarding = StreamConfig(
+            name="VA_PRIVATE",
+            subjects=["priv.va.>"],
+            storage=StorageType.MEMORY,
+            republish=RePublish(src="priv.va.>", dest="leak.>"),
+        )
+        await jsm.add_stream(forwarding)
+        with pytest.raises(StreamTampered, match="republish"):
+            await provision(jsm, consumers=("portfolio-private",))
+        await jsm.delete_stream("VA_PRIVATE")
+        on_disk = StreamConfig(name="VA_PRIVATE", subjects=["priv.va.>"], storage=StorageType.FILE)
+        await jsm.add_stream(on_disk)
+        with pytest.raises(StreamTampered, match="storage"):
+            await provision(jsm, consumers=("notification-private",))
+
+    _run(scenario)
+
+
 def test_a_sender_can_ask_for_the_private_stream():
     """Das web-api sendet nach VA_PRIVATE, ohne dort einen Consumer zu haben."""
     from nats.js.errors import NotFoundError

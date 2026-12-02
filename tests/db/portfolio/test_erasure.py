@@ -37,7 +37,10 @@ def _rows(engine: Engine, owner: int) -> dict[str, int]:
         "holding_snapshot": f"depot_id IN ({depots})",
         "holding_line": f"snapshot_id IN ({snaps})",
         "cash_line": f"snapshot_id IN ({snaps})",
-        "outbox": "(payload -> 'data' ->> 'owner_user_id')::bigint = :id",
+        "outbox": (
+            "(payload -> 'data' ->> 'owner_user_id')::bigint = :id"
+            " OR (payload -> 'data' ->> 'user_id')::bigint = :id"
+        ),
         # D5.2: Laeufe der Analyse und ihre Hinweise
         "analysis_run": f"depot_id IN ({depots})",
         "hint": f"analysis_run_id IN (SELECT id FROM portfolio.analysis_run WHERE depot_id IN ({depots}))",
@@ -74,7 +77,37 @@ def _fill(portfolio_engine: Engine, owner: int) -> None:
     service.acknowledge(owner, depot.id, run.hints[0].hint.key)
     service.mark_read(owner, depot.id)  # D6.4
     service.update(owner, depot.id, "Neu", None)
+    _prepared_digest(portfolio_engine, owner, depot.id)  # D7.4
     service.archive(owner, depot.id)
+
+
+def _prepared_digest(portfolio_engine: Engine, owner: int, depot_id: int) -> None:
+    """D7.4: ein Bericht an notification in der Outbox, mit ``user_id`` statt ``owner_user_id``."""
+    from sqlalchemy.orm import Session
+
+    from va_contracts import new_envelope
+    from va_contracts.digest import DigestDepotV1
+    from va_contracts.events.v1 import DIGEST_PREPARED, DigestPreparedV1
+    from va_platform.messaging import Outbox
+    from va_portfolio.adapters.postgres.models import PortfolioOutbox
+
+    data = DigestPreparedV1(
+        subscription_id=1,
+        slot_id=1,
+        kind="scheduled",
+        attempt=1,
+        user_id=owner,
+        depot_ids=[],
+        period_from=T0,
+        period_to=T0,
+        modules=["overview"],
+        recipient=f"user{owner}@example.com",
+        timezone="Europe/Berlin",
+        prepared_at=T0,
+        depots=[DigestDepotV1(depot_id=depot_id, name="DKB", kind="depot", version=1)],
+    )
+    with Session(portfolio_engine) as session, session.begin():
+        Outbox(PortfolioOutbox).add(session, new_envelope(DIGEST_PREPARED, data, source="va/test"))
 
 
 def test_all_rows_of_the_person_and_only_them(engine, portfolio_engine):
@@ -91,8 +124,9 @@ def test_all_rows_of_the_person_and_only_them(engine, portfolio_engine):
     assert (rows["portfolio.hint_params"], rows["portfolio.target_allocation"]) == (1, 1)
     assert rows["portfolio.hint_ack"] == 1
     assert rows["portfolio.news_read_marker"] == 1
-    # created, holdings, analysis.completed (Depotstand, Schwellen), renamed, archived
-    assert rows["portfolio.outbox"] == 6
+    # created, holdings, analysis.completed (Depotstand, Schwellen), renamed, archived, dazu
+    # seit D7.4 ein Bericht an notification
+    assert rows["portfolio.outbox"] == 7
     assert set(_rows(engine, ANNA).values()) == {0}
     assert _rows(engine, BEN) == ben
 

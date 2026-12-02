@@ -4662,6 +4662,52 @@ Pakete; D7.7 (Sofortmeldung, BER-10) ist Soll, BER-12 und BER-13 (Kann) sind nic
   zuerst), Fälligkeiten (90 Tage), Markt (Top und Flop des jüngsten Bewertungslaufs); nur Depots
   des Nutzers aus dem Event; `priv.va.portfolio.digest.prepared`.
 - **Review:** `/code-review high`, `/security-review` (fremde Depots, private Events).
+- **Entwurf (02.12.2026, vor der Umsetzung):**
+  - Contracts in `va_contracts.digest`:
+    - `DigestPreparedV1` (privat, 24 h): alle Felder der Anfrage, dazu `prepared_at`,
+      `depots[]` (`DigestDepotV1`) und `market`.
+    - `DigestDepotV1`: Depot, Name, Art, Depotstand, je gewähltem Baustein ein Teil, dazu
+      `missing[]` für Bausteine ohne Daten.
+    - Überblick: Wert, Einstand, Differenz, `start_value_eur` = Menge heute × Kurs und
+      Währungskurs zum Beginn, nur bei vollständiger Bewertung; Anlageklassen.
+    - Hinweise: neu im Zeitraum, bestehend (nur Warnung und Kritisch), im Zeitraum erledigt,
+      aus den Läufen bis zum Ende des Zeitraums.
+    - Scores: Perzentil zum Beginn gegen jetzt, ab 10 Punkten Abstand, dazu neue Value-Traps.
+    - News: seit Beginn, höchstens 20 je Depot, Pflichtmitteilungen und Hauptthemen zuerst.
+    - Fälligkeiten: Fälligkeit und nächster Kupon in 90 Tagen ab dem Ende des Zeitraums.
+    - Markt: Top 5 und Flop 5 des jüngsten Bewertungslaufs, einmal je Bericht.
+  - Leere `depot_ids`: alle eigenen aktiven Depots und Beobachtungslisten, je eines ein Teil
+    (keine zusammengelegte Rechnung). Genannte, die nicht mehr eigen oder aktiv sind, fallen
+    weg; bleibt keines, `va.digest.run.failed` mit Grund `no_depots`.
+  - Handler am Consumer `portfolio-private` (`ReliableBus` mit Inbox, Höchstalter 24 h),
+    Folge-Event über die Outbox in `portfolio`; ein Fehler beim Zusammenstellen ergibt
+    `va.digest.run.failed` (Stufe `portfolio`, Grund = Art des Fehlers), keine erneute
+    Zustellung.
+  - Löschkommando von portfolio: die Outbox auch nach `data.user_id`.
+  - NATS: portfolio sendet `priv.va.portfolio.digest.prepared` und liest über `portfolio-private`.
+    Zum Befund aus D7.3: `VA_PRIVATE` liegt nur im Speicher, nach einem Neustart von NATS legt
+    ihn der erste Dienst neu an. Deshalb behält portfolio das Recht dazu, sonst hinge sein Start
+    von der Reihenfolge ab. Stattdessen nutzt jeder Dienst einen Stream nicht, der Nachrichten
+    weiterleitet oder umschreibt (`republish`, `subject_transform`, `mirror`, `sources`) oder
+    anders speichert (`StreamTampered` in `va_platform.nats`).
+- **Umgesetzt (02.12.2026):** wie im Entwurf, dazu:
+  - Lesewege `MarketReader.market_on` (Kurse, Währungskurse und Scores zu einem Tag),
+    `latest_scoring_run`, `DepotStore.run_at` und `runs_between`, in Postgres und im Speicher.
+  - Bausteine als reine Funktionen in `va_portfolio.domain.digest` (`hint_changes`,
+    `score_changes`, `digest_news`, `maturities`, `market_titles`), zusammengesetzt in
+    `va_portfolio.application.digest.DigestBuilder`. Eine Beobachtungsliste hat keinen Überblick.
+  - Handler `va_portfolio.entrypoints.digest` am Consumer `portfolio-private`
+    (`service.CONSUMERS`). Ein Bericht über `MAX_DIGEST_BYTES` (900 kB) ergibt `too_large`, sonst
+    hielte die Nachricht die ganze Outbox auf.
+  - Tests: `services/portfolio/tests/test_digest.py` (Bausteine, Builder, Handler), DB
+    `tests/db/portfolio/test_market.py`, `test_store.py`, `test_erasure.py`, über NATS
+    `tests/db/test_portfolio_nats.py`, `StreamTampered` in `test_nats_provision.py`, Rechte in
+    `tests/test_nats_permissions.py`.
+  - **Review (`/code-review high`):** behoben, dass News nach dem Ende des Zeitraums mitkamen
+    und dass das web-api `no_depots` und `too_large` wie `timeout` wiederholte (jetzt
+    `FINAL_REASONS` in `va_web_api.reports.slots`).
+  - **Review (`/security-review`):** ohne Befund (nur eigene aktive Depots, Gründe ohne Inhalte,
+    Bericht nur in `VA_PRIVATE`, neue Abfragen gebunden, Löschen der Outbox nach `user_id`).
 
 **D7.5 notification rendert und versendet** (BER-06, BER-11)
 - **Test:** Schema `digest` mit `digest` und `digest_delivery` (Migration, eigene Rechte für

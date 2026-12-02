@@ -5,7 +5,8 @@
 > `va_contracts.reports.ReportScheduleV1`, `va_web_api.reports.schedule`); die Abos (D7.2,
 > `identity.report_subscription` und `…_version`, Migration 0038,
 > `va_web_api.reports.subscriptions`, `/report-subscriptions`); Scheduler und Slots (D7.3,
-> `identity.report_slot` und `…_event`, Migration 0039, `va_web_api.reports.slots`).
+> `identity.report_slot` und `…_event`, Migration 0039, `va_web_api.reports.slots`); die
+> Bausteine (D7.4, `va_portfolio.application.digest`, `va_contracts.digest`).
 
 ## Ausgangslage
 
@@ -110,6 +111,30 @@ Wiederholung.
 Den Hinweis im UI und die Fehlermail an den Admin bringt D7.6. portfolio darf den Consumer
 `portfolio-private` nur mit genau seinem Filter anlegen, siehe
 [events.md](../events.md#nats-nutzer-und-rechte-seit-d15).
+
+**Umgesetzt (02.12.2026, D7.4):** portfolio liest die Anfragen über `portfolio-private` und
+stellt je Depot die gewählten Bausteine zusammen (`priv.va.portfolio.digest.prepared`, Inhalt in
+`va_contracts.digest`):
+
+- Depots: nur eigene aktive. Leer heißt alle eigenen Depots und Beobachtungslisten, je eines ein
+  Teil, nicht zusammengerechnet. Bleibt keines, scheitert der Bericht mit `no_depots`.
+- Überblick: Wert, Einstand und Differenz des neuesten Depotstands. Dazu der Wert der heutigen
+  Mengen zu den Kursen und Währungskursen zum Beginn, nur wenn alles bewertbar war. Dazu die
+  Anlageklassen; bei Beobachtungslisten kein Überblick.
+- Hinweise: aus den gespeicherten Läufen, nicht neu gerechnet. Neu heißt, im Zeitraum erschienen
+  und am Ende offen. Bestehend sind ältere offene Hinweise, nur Warnung und Kritisch. Erledigt
+  heißt, im Zeitraum erledigt und am Ende nicht wieder offen.
+- Scores: Perzentil des Bewertungslaufs, der zum Beginn galt, gegen den jüngsten; ab 10 Punkten
+  oder bei einer neuen Value-Trap. Ohne Score zum Beginn gibt es keinen Vergleich.
+- News: seit Beginn, höchstens 20 je Depot. Ad-hoc-Meldungen und Eigengeschäfte kommen zuerst,
+  dann Hauptthemen, dann die neuesten; nur Links ins Web.
+- Fälligkeiten: Fälligkeit und nächster Kupon in den 90 Tagen nach dem Ende des Zeitraums.
+- Markt: Top 5 und Flop 5 des jüngsten Bewertungslaufs, einmal je Bericht.
+
+Fehlen Daten für einen Baustein, nennt ihn `missing`. Scheitert das Zusammenstellen, kommt
+`va.digest.run.failed` mit der Art des Fehlers. Ein Bericht über 900 kB geht nicht raus
+(`too_large`), weil NATS höchstens 1 MB nimmt. Das Löschkommando von portfolio erfasst auch diese
+Events in der Outbox.
 
 **Datenstand:** Fundamentaldaten kommen wöchentlich, Kurse an jedem Handelstag
 ([wertpapiere.md](wertpapiere.md#abdeckung-und-abrufe)). Ein täglicher Bericht zeigt also täglich

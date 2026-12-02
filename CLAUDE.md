@@ -55,7 +55,9 @@ Container. Betrieb und Updates: [betrieb-synology.md](docs/architecture/betrieb-
   `VA_PRIVATE` (nur im Speicher, 24 h, nicht im Backup). Ihn sehen nur Sender und Empfänger, heute
   web-api (sendet die Bestätigungsmail und seit D7.3 die Anfragen der Depotberichte), notification
   (Consumer `notification-private`) und portfolio (Consumer `portfolio-private`, angelegt nur mit
-  genau seinem Filter, `ConsumerSpec.exact_filter`). Das web-api abonniert keine privaten Events. `EventSpec.max_age` gibt einem Event ein eigenes
+  genau seinem Filter, `ConsumerSpec.exact_filter`; sendet seit D7.4 die Bausteine). Einen
+  Stream, der weiterleitet, umschreibt oder anders speichert, nutzt kein Dienst
+  (`StreamTampered`). Das web-api abonniert keine privaten Events. `EventSpec.max_age` gibt einem Event ein eigenes
   Höchstalter im `ReliableBus` (Bestätigung 24 h statt `RUN_TIMEOUT_MINUTES`).
 - Aus den Events füllt das web-api die Projektionen im Schema `web` (Consumer `web-api`,
   `va_web_api.events.EventManager`) und schließt `batch.run` ab. Der WebSocket `/ws`
@@ -147,6 +149,10 @@ Jeder Service hängt über einen `ReliableBus` am Bus. Er verarbeitet ein Event 
   `priv.va.digest.run.requested` über die Outbox in `identity`. `va.digest.run.failed` geht über
   `handlers` am Event-Consumer an `ReportScheduler.record`: höchstens drei Versuche, nach 24 h
   ohne Antwort gescheitert. Im Export (`report_slots`) und im Löschkommando.
+  Seit D7.4 stellt portfolio die Berichte zusammen (Consumer `portfolio-private`,
+  `va_portfolio.application.digest.DigestBuilder`, Bausteine in `va_portfolio.domain.digest`,
+  Contracts in `va_contracts.digest`): nur eigene aktive Depots, je gewähltem Baustein ein
+  Teil, Ergebnis `priv.va.portfolio.digest.prepared`, sonst `va.digest.run.failed`.
 - Rollen `va_read` (schreibgeschützte Verbindung), `va_web` und seit D1.1 `va_identity`. Die
   Zugangsdaten der Services bekommt es nie.
 - Anmeldung (D1.1, ADR-0012, `va_web_api.identity`): `POST /api/v1/auth/login` setzt ein

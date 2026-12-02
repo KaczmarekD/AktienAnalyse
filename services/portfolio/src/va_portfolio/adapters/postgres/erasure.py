@@ -39,7 +39,12 @@ PER_USER: tuple[tuple[str, str], ...] = (
     ("holding_snapshot", f"depot_id IN ({_DEPOTS})"),
     ("depot_version", f"depot_id IN ({_DEPOTS})"),
     ("depot_status", f"depot_id IN ({_DEPOTS})"),
-    ("outbox", "payload -> 'data' ->> 'owner_user_id' = CAST(:id AS text)"),
+    # D7.4: die Berichte an notification tragen user_id statt owner_user_id
+    (
+        "outbox",
+        "payload -> 'data' ->> 'owner_user_id' = CAST(:id AS text)"
+        " OR payload -> 'data' ->> 'user_id' = CAST(:id AS text)",
+    ),
     ("depot", "owner_user_id = :id"),
 )
 

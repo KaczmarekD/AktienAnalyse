@@ -426,3 +426,30 @@ def _run(store, depot_id: int, hints, trigger: str = "holdings") -> int:
         at=T0,
         event=event,
     )
+
+
+def test_runs_in_a_period(portfolio_engine):
+    """D7.4: der Lauf, der zu einem Zeitpunkt galt, und die Laeufe in einem Zeitraum."""
+    from datetime import timedelta
+
+    from va_portfolio.adapters.postgres.market import PostgresMarketStore
+    from va_portfolio.application.depots import DepotService
+    from va_portfolio.domain.valuation import Quote
+
+    market = PostgresMarketStore(portfolio_engine)
+    market.record_prices([Quote(SAP, T0.date(), Decimal(100), "EUR")], [], at=T0)
+    store = PostgresDepotStore(portfolio_engine)
+    clock = [T0]
+    service = DepotService(store, clock=lambda: clock[0], market=market)
+    depot = service.create(1, "depot", "DKB", None).depot
+    service.save(1, depot.id, 0, [HoldingLine(SAP, Decimal(3))], [])
+    clock[0] = T0 + timedelta(days=1)
+    service.save(1, depot.id, 1, [HoldingLine(SAP, Decimal(3))], [CashLine(Decimal(500))])
+    first, second = store.run_at(depot.id, T0), store.run_at(depot.id, T0 + timedelta(days=2))
+    assert first is not None
+    assert second is not None
+    assert (first.computed_at, second.computed_at) == (T0, T0 + timedelta(days=1))
+    assert store.run_at(depot.id, T0 - timedelta(seconds=1)) is None
+    between = store.runs_between(depot.id, T0, T0 + timedelta(days=1))
+    assert [r.id for r in between] == [second.id]
+    assert [t.status for t in between[0].hints]

@@ -12,6 +12,7 @@ import json
 import math
 from dataclasses import asdict, fields
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 from pathlib import Path
 from typing import Any
 from uuid import uuid4
@@ -26,6 +27,7 @@ from va_contracts.events.v1 import (
     COVERAGE_CHANGED,
     COVERAGE_FETCHED,
     DEPOT_CHANGED,
+    DIGEST_PREPARED,
     DIGEST_RUN_FAILED,
     DIGEST_RUN_REQUESTED,
     EMAIL_CONFIRMATION_REQUESTED,
@@ -49,6 +51,7 @@ from va_contracts.events.v1 import (
     CoverageChangedV1,
     CoverageFetchedV1,
     DepotChangedV1,
+    DigestPreparedV1,
     DigestRunFailedV1,
     DigestRunRequestedV1,
     EmailConfirmationRequestedV1,
@@ -383,7 +386,71 @@ def _examples() -> dict[str, Contract]:
         DIGEST_RUN_FAILED.type: DigestRunFailedV1(
             subscription_id=4, slot_id=17, attempt=1, stage="portfolio", reason="no_market_data"
         ),
+        DIGEST_PREPARED.type: _digest_prepared(),
     }
+
+
+def _digest_prepared() -> DigestPreparedV1:
+    """D7.4: die Bausteine eines Depotberichts (privat), je Baustein ein Teil."""
+    from va_contracts.digest import (
+        DigestDepotV1,
+        DigestHintsV1,
+        DigestMarketV1,
+        DigestMaturityV1,
+        DigestNewsV1,
+        DigestOverviewV1,
+        DigestScoreV1,
+        DigestTitleV1,
+    )
+
+    depot = DigestDepotV1(
+        depot_id=3,
+        name="DKB",
+        kind="depot",
+        version=4,
+        overview=DigestOverviewV1(
+            value_eur=Decimal("12345.67"),
+            cost_basis_eur=Decimal("10000"),
+            difference_eur=Decimal("2345.67"),
+            start_value_eur=Decimal("12001.10"),
+            price_date=date(2026, 12, 4),
+        ),
+        hints=DigestHintsV1(),
+        scores=[
+            DigestScoreV1(
+                isin="DE0007164600",
+                symbol="SAP.DE",
+                percentile_before=0.62,
+                percentile=0.81,
+                as_of=date(2026, 12, 5),
+            )
+        ],
+        news=[
+            DigestNewsV1(
+                news_id=7,
+                title="Made-up headline for the contract",
+                url="https://finance.example.com/news/7.html",
+                published_at=datetime(2026, 12, 4, 14, 3, tzinfo=UTC),
+                kind="adhoc",
+                isins=["DE0007164600"],
+                main=True,
+            )
+        ],
+        maturities=[DigestMaturityV1(isin="DE0001102580", event="coupon", on=date(2027, 2, 15))],
+        missing=["maturities"],
+    )
+    market = DigestMarketV1(
+        scoring_run_id=3,
+        as_of=date(2026, 12, 5),
+        top=[DigestTitleV1(rank=1, symbol="VALUE.DE", composite_score=0.91)],
+    )
+    request = _digest_request().model_dump()
+    return DigestPreparedV1(
+        **request,
+        prepared_at=datetime(2026, 12, 7, 6, 1, tzinfo=UTC),
+        depots=[depot],
+        market=market,
+    )
 
 
 def _digest_request(**update: Any) -> DigestRunRequestedV1:
@@ -492,6 +559,7 @@ class TestEventCatalog:
             # D7.3: Depotberichte, die Anfrage privat
             "digest.run.requested",
             "digest.run.failed",
+            "portfolio.digest.prepared",  # D7.4: die Bausteine, privat
         }
         for event_type, spec in EVENTS.items():
             assert spec.type == event_type
@@ -511,7 +579,11 @@ class TestEventCatalog:
         24 h), nicht ueber va.> mit 30 Tagen im Backup-Ordner."""
         private = {t for t, spec in EVENTS.items() if spec.private}
         # D7.3: dazu die Anfrage eines Depotberichts (Empfaenger und Depots)
-        assert private == {"identity.email_confirmation.requested", "digest.run.requested"}
+        assert private == {
+            "identity.email_confirmation.requested",
+            "digest.run.requested",
+            "portfolio.digest.prepared",  # D7.4: Werte und Positionen
+        }
         for event_type in private:
             spec = EVENTS[event_type]
             assert spec.subject == f"priv.va.{event_type}"

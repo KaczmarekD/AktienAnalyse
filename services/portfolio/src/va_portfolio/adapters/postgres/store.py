@@ -224,11 +224,38 @@ class PostgresDepotStore:
                 .order_by(AnalysisRun.id.desc())
                 .limit(1)
             ).first()
-            if run is None:
-                return None
-            hints = conn.execute(
-                select(HintRow).where(HintRow.analysis_run_id == run.id).order_by(HintRow.id)
+            return None if run is None else self._stored_run(conn, run)
+
+    def run_at(self, depot_id: int, at: datetime) -> StoredRun | None:
+        """D7.4: der Lauf, der zum Zeitpunkt ``at`` galt (der juengste bis dahin)."""
+        with self._engine.connect() as conn:
+            run = conn.execute(
+                select(AnalysisRun)
+                .where(AnalysisRun.depot_id == depot_id, AnalysisRun.computed_at <= at)
+                .order_by(AnalysisRun.id.desc())
+                .limit(1)
+            ).first()
+            return None if run is None else self._stored_run(conn, run)
+
+    def runs_between(self, depot_id: int, since: datetime, until: datetime) -> list[StoredRun]:
+        """D7.4: die Laeufe nach ``since`` bis ``until``, aelteste zuerst."""
+        with self._engine.connect() as conn:
+            runs = conn.execute(
+                select(AnalysisRun)
+                .where(
+                    AnalysisRun.depot_id == depot_id,
+                    AnalysisRun.computed_at > since,
+                    AnalysisRun.computed_at <= until,
+                )
+                .order_by(AnalysisRun.id)
             ).all()
+            return [self._stored_run(conn, run) for run in runs]
+
+    @staticmethod
+    def _stored_run(conn: Any, run: Any) -> StoredRun:
+        hints = conn.execute(
+            select(HintRow).where(HintRow.analysis_run_id == run.id).order_by(HintRow.id)
+        ).all()
         return StoredRun(
             id=run.id,
             depot_id=run.depot_id,
