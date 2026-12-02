@@ -317,7 +317,7 @@ Spezifikation: [depot/README.md](depot/README.md). Details:
   - [x] D6.6 GDELT als Ersatzquelle (Soll) (`2cfd7b1`; `GdeltNews` als Ersatzquelle nur für Aktien ohne Treffer bei yfinance, Namensabgleich über die Schlagzeile, ein 429 beendet den Abruf; keine Migration; NAS: optional `NEWS_GDELT=false` in der `.env`)
   - [ ] D6.7 EQS-Postfach per IMAP (Soll, braucht ein Postfach)
 - [ ] D7 Berichte mit eigenem Intervall (geschnitten am 02.12.2026, Implementierungsplan)
-  - [ ] D7.1 Termine
+  - [x] D7.1 Termine (`2ee3724`; `ReportScheduleV1`, `va_web_api.reports.schedule`: Handelstage Mo bis Fr, Ortszeit des Abos, `REPORT_GRACE` 6 h, Zeitraum ab dem letzten Bericht, höchstens 92 Tage; keine Migration, nichts für die NAS)
   - [ ] D7.2 Abos
   - [ ] D7.3 Scheduler und Slots
   - [ ] D7.4 portfolio stellt den Bericht zusammen
