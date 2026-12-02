@@ -318,7 +318,7 @@ Spezifikation: [depot/README.md](depot/README.md). Details:
   - [ ] D6.7 EQS-Postfach per IMAP (Soll, braucht ein Postfach)
 - [ ] D7 Berichte mit eigenem Intervall (geschnitten am 02.12.2026, Implementierungsplan)
   - [x] D7.1 Termine (`2ee3724`; `ReportScheduleV1`, `va_web_api.reports.schedule`: Handelstage Mo bis Fr, Ortszeit des Abos, `REPORT_GRACE` 6 h, Zeitraum ab dem letzten Bericht, höchstens 92 Tage; keine Migration, nichts für die NAS)
-  - [ ] D7.2 Abos
+  - [x] D7.2 Abos (`0131b04`; `identity.report_subscription` und `…_version`, Migration 0038, `/report-subscriptions` mit `If-Match`, pausieren, fortsetzen, beenden; nur eigene Depots, aktiv nur mit Mail-Adresse; Export und Löschkommando; NAS: nichts Neues in der `.env`)
   - [ ] D7.3 Scheduler und Slots
   - [ ] D7.4 portfolio stellt den Bericht zusammen
   - [ ] D7.5 notification rendert und versendet
