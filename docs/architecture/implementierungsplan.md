@@ -2954,7 +2954,9 @@ Aus dem Gesamt-Review am 19.10.2026 entstanden.
     nichts. Ein anderes aktives Profil bleibt aktiv. Ohne „Standard“ tut die Migration nichts. Auf
     der NAS heißt das nach der Umstellung: v1 bleibt, v2 kommt dazu und ist aktiv. Die Migration
     schreibt die Werte als Literal, damit sie nicht vom späteren Code abhängt. Ein DB-Test hält sie
-    gleich mit `standard_v2()`.
+    gleich mit `standard_v2()`. Beim Merge kommt ihre `down_revision` auf den dann aktuellen Kopf
+    von main (Track D hängt `0038` bis `0040` an `0036`). Die Nummer bleibt `0037`.
+    `tests/test_migrate.py` prüft, dass die Kette genau einen Kopf hat.
   - **Replay-Regression:** `make regression` und der Fixture-Test spielen jeden Lauf mit seiner
     gespeicherten Konfiguration nach, bisher mit der aus den Settings. Sonst meldete `make
     regression` auf der NAS nach dem ersten Lauf mit v2 jede neue Woche als Abweichung, und das

@@ -155,3 +155,12 @@ class TestGuardFinished:
         assert _function(module.GUARD_FINISHED, "va_guard_finished") == _function(
             ddl.CREATE_FUNCTIONS, "va_guard_finished"
         )
+
+
+def test_one_head():
+    """Eine Kette ohne Abzweig. Track D und F nummerieren parallel: Wer spaeter mergt, haengt
+    seine Migration an den aktuellen Kopf von main (``down_revision``), sonst gibt es zwei Koepfe
+    und ``upgrade head`` scheitert."""
+    from alembic.script import ScriptDirectory
+
+    assert len(ScriptDirectory(str(migrate.MIGRATIONS_DIR)).get_heads()) == 1
