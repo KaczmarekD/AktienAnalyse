@@ -141,6 +141,8 @@ services:
       OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER:-}
       UNIVERSE: ${UNIVERSE:-}
       DEFAULT_TAX_RATE: ${DEFAULT_TAX_RATE:-}
+      # D6.6: GDELT als Ersatzquelle der News; false schaltet sie ab
+      NEWS_GDELT: ${NEWS_GDELT:-}
     volumes:
       # Fallback-CSV wie beim Batch aus ./data (von Hand gepflegt)
       - ./data:/app/data:ro

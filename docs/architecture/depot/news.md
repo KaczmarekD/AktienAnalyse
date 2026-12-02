@@ -10,8 +10,8 @@
 > Events `marketdata.news.requested` und `news.collected`); News in portfolio (D6.4,
 > `news_view`, `news_read_marker`, Migration 0036, HIN-N01/N02, Event `portfolio.news.matched`,
 > RPCs `portfolio.depots.news` und `…news.read`); Endpunkte und Bereich „News“ im Depot (D6.5,
-> `NewsPanel`, RPC `portfolio.securities.news`). GDELT und das EQS-Postfach folgen mit D6.6
-> und D6.7.
+> `NewsPanel`, RPC `portfolio.securities.news`); GDELT als Ersatzquelle (D6.6,
+> `adapters.gdelt.GdeltNews`, `name_matches`, `NEWS_GDELT`). Das EQS-Postfach folgt mit D6.7.
 
 ## Ziel
 
@@ -52,6 +52,20 @@ Ausgeschlossen: Google-News-RSS im Abruf (robots.txt und Bedingungen verbieten e
 
 Jede Quelle ist ein Adapter hinter dem Port `NewsProvider` in market-data. market-data bleibt der
 einzige Service, der Marktdaten von außen holt.
+
+**Umgesetzt (02.12.2026, D6.6):** GDELT DOC 2.0 (`GdeltNews`) ist Ersatzquelle: `collect_news`
+fragt sie nur nach Aktien, zu denen yfinance im selben Abruf nichts geliefert hat. Je Aktie eine
+Anfrage mit dem Namen in Anführungszeichen und `(sourcelang:german OR sourcelang:english)`, ab
+`since`, höchstens 25 Artikel, 6 s Pause dazwischen, höchstens 10 Minuten je Abruf. GDELT sucht
+im ganzen Text, die Antwort nennt aber nur Schlagzeile, Domain, Zeitpunkt und Sprache; zugeordnet
+wird deshalb nur, wenn die Schlagzeile das Unternehmen nennt (`name_matches`, `matched_by =
+name`, `confidence` 0,5, Hauptthema). Ein Name mit höchstens drei Zeichen oder ein allgemeines
+Wort (`GENERIC_NAMES`, etwa „Continental“) zählt nur mit Rechtsform, als Kürzel genau so
+geschrieben („SAP“, nicht „sap“) oder über die ISIN; ein Bindestrich daneben ist eine Wortgrenze
+(„SAP-Aktie“), „SAPPI“ trifft nicht. Quellenangabe: als Quelle steht die Domain mit „(GDELT)“.
+Die Live-Prüfung zeigte eine strenge Drosselung (HTTP 429 mit Text, auch nach 20 s Pause noch):
+Ein 429 beendet den Abruf, die übrigen Aktien stehen als Fehler im Abruflauf, der nächste Termin
+versucht es wieder. `NEWS_GDELT=false` schaltet die Quelle ab.
 
 ```python
 class NewsProvider(Protocol):

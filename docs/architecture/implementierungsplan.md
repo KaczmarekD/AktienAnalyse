@@ -4526,6 +4526,20 @@ Spezifikation: [depot/news.md](depot/news.md), Quellen:
   name`): „SAP“ trifft nicht „SAPPI“, kurze oder allgemeine Namen brauchen Kürzel oder ISIN im
   Text.
 - **Review:** `/code-review high`.
+- **Umgesetzt (02.12.2026):** wie im Entwurf, dazu:
+  - Keine Migration: `provider` in `news_fetch_run`/`news_item` ist frei, `matched_by = name`
+    kennt die Datenbank seit 0034.
+  - Live-Prüfung (02.12.2026): Aufbau der Antwort (`articles`, `seendate`, `language`) wie
+    erwartet; GDELT sucht im Volltext, die Schlagzeile nennt das Unternehmen oft nicht, deshalb
+    nur Treffer in der Schlagzeile. Die Drosselung ist strenger als dokumentiert (429 auch nach
+    20 s): 6 s Pause, ein 429 beendet den Abruf.
+  - `RawNews.language` und `RawNews.matched_by` je Meldung; Ersatzquellen über das Attribut
+    `fallback` am Adapter; `NEWS_GDELT` (market-data, docker-compose, `.env.example`).
+  - Im UI ohne „nur auf Englisch“ im leeren Zustand.
+  - Tests: `services/market-data/tests/test_news_gdelt.py` (Namensabgleich, Adapter gegen eine
+    nachgebildete HTTP-Schicht mit Pause, 429, Antwort ohne JSON, Zeitbudget, Ersatzquelle).
+  - **Review (`/code-review high`):** behoben, dass alte Meldungen von yfinance (vor `since`)
+    als Treffer zählten und GDELT für diese Aktien nie gefragt wurde.
 
 **D6.7 EQS-Postfach per IMAP** (NEWS-09, Soll, 🔒 braucht ein eigenes Postfach vom User)
 - **Test:** Adapter, der ein eigenes Postfach per IMAP nur liest; Mails von EQS ergeben Ad-hoc,

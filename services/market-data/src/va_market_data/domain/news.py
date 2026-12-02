@@ -13,6 +13,10 @@ Reine Funktionen ohne Ein- und Ausgabe:
 - Relevanz (NEWS-13): Hauptthema bei hoechstens ``MAIN_TOPIC_TICKERS`` verschiedenen Titeln oder
   dem Namen des Unternehmens in der Schlagzeile, sonst Erwaehnung. Ein Symbol, das die Quelle
   doppelt nennt, zaehlt einmal (Live-Pruefung 28.11.2026).
+- Namensabgleich (D6.6, NEWS-05, 10): fuer Quellen ohne Symbole (GDELT) ``name_matches`` ueber
+  die Schlagzeile. Kurze (hoechstens ``SHORT_NAME`` Zeichen) oder allgemeine Namen
+  (``GENERIC_NAMES``) brauchen ihr Kuerzel genau so geschrieben, den vollen Namen mit Rechtsform
+  oder die ISIN.
 """
 
 from __future__ import annotations
@@ -45,8 +49,25 @@ MAX_TITLE = 500
 # D6.4: nur Links ins Web; ``javascript:`` oder ``data:`` aus einer Quelle kaemen sonst bis ins UI
 WEB_SCHEMES = ("http", "https")
 MAIN_TOPIC_TICKERS = 2  # NEWS-13
-# Zuordnung, ohne dass die Quelle das gefragte Wertpapier nennt (nur weil es gefragt war)
+# Zuordnung, ohne dass die Quelle das gefragte Wertpapier nennt (nur weil es gefragt war, oder
+# per Namensabgleich)
 UNTAGGED_CONFIDENCE = 0.5
+# D6.6: Namen bis zu dieser Laenge (ohne Rechtsform) treffen allein zu leicht anderes („SAP“)
+SHORT_NAME = 3
+# D6.6: Namen, die auch gewoehnliche Woerter sind; allein treffen sie zu leicht anderes
+GENERIC_NAMES = frozenset(
+    {
+        "continental",
+        "deutsche",
+        "general",
+        "global",
+        "international",
+        "national",
+        "standard",
+        "union",
+        "united",
+    }
+)
 # Query-Parameter, die nur Klicks verfolgen; ohne sie ist eine URL dieselbe Meldung
 TRACKING_PREFIXES = ("utm_", "guce", "guccounter", "ncid", "soc_", "yptr", "fbclid", "gclid")
 # Rechtsformen am Ende eines Namens; ohne sie steht das Unternehmen in der Schlagzeile
@@ -104,6 +125,10 @@ class RawNews:
     summary: str | None = None
     tickers: tuple[str, ...] = ()  # die Titel, die die Quelle nennt
     kind: NewsKind = "press"
+    # D6.6: Sprache dieser Meldung, ohne die des Abrufs; Herkunft der Zuordnung zum gefragten
+    # Wertpapier, wenn die Quelle es nicht nennt (GDELT: per Namensabgleich)
+    language: str | None = None
+    matched_by: MatchedBy = "source_symbol"
 
 
 @dataclass(frozen=True)
@@ -210,6 +235,34 @@ def name_in_title(name: str | None, title: str) -> bool:
     return re.search(pattern, title, flags=re.IGNORECASE) is not None
 
 
+def _whole_word(term: str, text: str, *, case: bool) -> bool:
+    """Als ganzes Wort; ein Bindestrich daneben zaehlt als Grenze („SAP-Aktie“, nicht „SAPPI“)."""
+    pattern = rf"(?<!\w){re.escape(term)}(?!\w)"
+    return re.search(pattern, text, flags=0 if case else re.IGNORECASE) is not None
+
+
+def name_matches(ref: NewsRef, title: str) -> bool:
+    """D6.6: Meint die Schlagzeile dieses Wertpapier? Ueber Namen, Kuerzel oder ISIN.
+
+    Ein gewoehnlicher Name genuegt als ganzes Wort. Ein kurzer oder allgemeiner Name zaehlt nur
+    mit Rechtsform („Continental AG“), als Kuerzel genau so geschrieben („SAP“, nicht „sap“) oder
+    ueber die ISIN.
+    """
+    if ref.isin in title:
+        return True
+    if not ref.name:
+        return False
+    plain = company_name(ref.name)
+    if len(plain) < 2:
+        return False
+    if len(plain) > SHORT_NAME and plain.casefold() not in GENERIC_NAMES:
+        return _whole_word(plain, title, case=False)
+    if plain != _plain(ref.name) and _whole_word(_plain(ref.name), title, case=False):
+        return True
+    bases = {symbol.split(".")[0] for symbol in ref.symbols} | {plain.upper()}
+    return any(len(base) >= 2 and _whole_word(base, title, case=True) for base in bases)
+
+
 def _relevance(ref: NewsRef, title: str, tickers: Collection[str]) -> Relevance:
     """Hauptthema: der Name in der Schlagzeile, oder die Quelle nennt das Wertpapier unter
     hoechstens zwei Titeln, oder sie nennt gar keine (dann bleibt nur das gefragte)."""
@@ -247,7 +300,7 @@ def normalize(
         published_at=raw.published_at,
         fetched_at=fetched_at,
         source=source,
-        language=language,
+        language=raw.language or language,
         kind=raw.kind,
     )
     tickers = set(raw.tickers)
@@ -260,7 +313,7 @@ def normalize(
             ref.isin,
             NewsLink(
                 isin=ref.isin,
-                matched_by="source_symbol",
+                matched_by="source_symbol" if tagged else raw.matched_by,
                 relevance=_relevance(ref, title, tickers),
                 confidence=1.0 if tagged else UNTAGGED_CONFIDENCE,
             ),

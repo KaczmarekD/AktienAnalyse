@@ -372,8 +372,7 @@ export const NEWS = {
   period: 'Nur Meldungen, die in diesem Zeitraum veröffentlicht wurden.',
   search:
     'Öffnet die Suche von Google News zu diesem Wertpapier im Browser. Der Server ruft sie nicht ab.',
-  empty:
-    'Keine News zu den Positionen. Neue kommen alle vier Stunden zwischen 6 und 22 Uhr, im Moment nur auf Englisch.',
+  empty: 'Keine News zu den Positionen. Neue kommen alle vier Stunden zwischen 6 und 22 Uhr.',
   noMain: 'Keine Meldung hat eine Position als Hauptthema.',
   showMentions:
     'Zeigt Meldungen, die eine Position nur nebenbei erwähnen, etwa einen Vergleich vieler Titel.',

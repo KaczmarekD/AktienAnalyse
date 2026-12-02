@@ -19,3 +19,6 @@ class MarketDataSettings(ServiceSettings):
     replay_source: FilePath | None = None
     # Von Hand gepflegtes Sicherheitsnetz des Universums, im Image unter /app/data
     fallback_csv: Path = Path("data/dax_mdax_fallback.csv")
+    # D6.6: GDELT als Ersatzquelle der News (nur Aktien ohne Treffer bei yfinance); aus, falls
+    # GDELT dauerhaft drosselt oder seine Antworten aendert
+    news_gdelt: bool = True

@@ -21,6 +21,7 @@ from ..adapters.bundesbank import BundesbankPrices
 from ..adapters.csv_universe import load_fallback
 from ..adapters.deka import DekaSource
 from ..adapters.firds import FirdsSource
+from ..adapters.gdelt import GdeltNews
 from ..adapters.ishares import IsharesFunds, IsharesSource
 from ..adapters.openfigi import OpenFigiLookup, resolve_isins_openfigi
 from ..adapters.postgres.etf import PostgresEtfStore
@@ -49,7 +50,7 @@ from ..application.coverage import (
     follow_portfolio,
 )
 from ..application.fetch import fetch_all
-from ..application.news import NEWS_LOOKBACK, NewsCollection, collect_news
+from ..application.news import NEWS_LOOKBACK, NewsCollection, NewsProvider, collect_news
 from ..application.prices import (
     PricesResult,
     collect_bond_prices,
@@ -191,14 +192,17 @@ def build_adapters(
         follow_coverage=portfolio_coverage(store, engine) if live else None,
         refresh_items=refresh_items(engine) if live else None,
         fetch_added=partial(fetch_added, store=store, fetch=fetch) if live else None,
-        news=news_collection(engine) if live else None,
+        news=news_collection(engine, gdelt=settings.news_gdelt) if live else None,
     )
 
 
-def news_collection(engine: Engine) -> Callable[[], NewsCollection]:
-    """D6.3: alle Quellen der News (heute yfinance) ueber die Abdeckung, die letzten 7 Tage."""
+def news_collection(engine: Engine, *, gdelt: bool = True) -> Callable[[], NewsCollection]:
+    """D6.3: alle Quellen der News ueber die Abdeckung, die letzten 7 Tage: yfinance, seit D6.6
+    GDELT als Ersatzquelle fuer Aktien ohne Treffer (``NEWS_GDELT``)."""
     store = PostgresNewsStore(engine)
-    providers = [YahooNews()]
+    providers: list[NewsProvider] = [YahooNews()]
+    if gdelt:
+        providers.append(GdeltNews())
 
     def collect() -> NewsCollection:
         now = datetime.now(UTC)

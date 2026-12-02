@@ -473,7 +473,9 @@ aktuellen, teils nachträglich korrigierten Stand und maximal 4 Geschäftsjahre.
   im Takt: Das web-api stößt um 6, 10, 14, 18 und 22 Uhr `marketdata.news.requested` an
   (`NewsScheduler`, `web.news_request`, `WEB_API_NEWS_SCHEDULE`), market-data holt die letzten
   7 Tage und meldet nur Neues in `marketdata.news.collected` (höchstens 100 je Event, nur über
-  Wertpapiere).
+  Wertpapiere). Seit D6.6 GDELT als Ersatzquelle (`GdeltNews`, `fallback`): nur Aktien ohne
+  Treffer bei yfinance, Zuordnung über den Namen in der Schlagzeile (`name_matches`,
+  `matched_by = name`), ein 429 beendet den Abruf; `NEWS_GDELT=false` schaltet sie ab.
 - Neu-Berechnungen erzeugen neue Zeilen (z.B. neuer `scoring_run` auf alten
   Abruf), nie Überschreibungen. Abschlusswerte sind versioniert
   (`statement_value`: neue Zeile nur bei geändertem Wert → Restatements sichtbar,
@@ -672,6 +674,9 @@ Es landet im Versandprotokoll. Eine Mail an eine andere Adresse geht schon heute
 - **ESMA FIRDS** (seit D2.1): Stammdaten je ISIN (CFI-Code, LEI, Anleihe-Ausstattung) über
   die Suche des Registers, nicht als API dokumentiert, ohne Schlüssel. Die Feldnamen stehen
   nur in `FIELDS` am Kopf von `va_market_data/adapters/firds.py`.
+- **GDELT DOC 2.0** (seit D6.6): Ersatzquelle der News, frei mit Quellenangabe, höchstens eine
+  Anfrage je 5 s und streng gedrosselt (HTTP 429 mit Text). URL, Felder und Parameter nur am Kopf
+  von `va_market_data/adapters/gdelt.py`.
 - Keine dieser Quellen erlaubt automatisierten Abruf ausdrücklich; robots.txt
   sperrt die genutzten Pfade nicht. Private Nutzung, 1× pro Woche.
 - **Gmail SMTP**: kostenlos bis ~500 Mails/Tag; App-Passwort erforderlich.

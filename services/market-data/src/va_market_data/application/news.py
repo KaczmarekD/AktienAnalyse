@@ -5,6 +5,10 @@ Duplikate zusammenfassen, speichern (``news_fetch_run``, ``news_item``, ``news_l
 Transaktion). Faellt eine Quelle aus, laufen die anderen weiter (NEWS-06): Der Fehler steht im
 Log und im Abruflauf, Status ``partial`` bei einzelnen Wertpapieren, ``failed`` ohne ein einziges.
 Meldungen vor ``since`` fallen weg; die Quellen liefern ohnehin nur die juengsten.
+
+Ersatzquellen (D6.6, NEWS-10, Attribut ``fallback`` am Adapter, heute GDELT) fragen nur nach den
+Wertpapieren, zu denen die Quellen davor in diesem Abruf nichts im Zeitraum (ab ``since``)
+geliefert haben.
 """
 
 from __future__ import annotations
@@ -36,7 +40,8 @@ class NewsBatch:
 
 
 class NewsProvider(Protocol):
-    """Eine Quelle der News (yfinance, spaeter GDELT, EQS-Postfach); wirft nie."""
+    """Eine Quelle der News (yfinance, GDELT, spaeter EQS-Postfach); wirft nie. Ein Adapter mit
+    ``fallback = True`` ist Ersatzquelle (D6.6)."""
 
     name: str
 
@@ -100,10 +105,17 @@ def collect_news(
     refs = store.news_refs()
     by_isin = {ref.isin: ref for ref in refs}
     result = NewsCollection()
+    hits: set[str] = set()  # Wertpapiere mit Meldungen der Quellen davor
     for provider in providers:
         started = now()
+        # D6.6: eine Ersatzquelle nur fuer Wertpapiere ohne Treffer
+        asked = (
+            [r for r in refs if r.isin not in hits]
+            if getattr(provider, "fallback", False)
+            else refs
+        )
         try:
-            batch = provider.fetch(refs, since)
+            batch = provider.fetch(asked, since)
         except Exception as error:
             log.warning("News von %s nicht abrufbar", provider.name, exc_info=True)
             batch = NewsBatch(errors={"*": f"{type(error).__name__}: {error}"[:MAX_ERROR]})
@@ -124,6 +136,8 @@ def collect_news(
             )
             is not None
         ]
+        # Treffer nur im Zeitraum: yfinance liefert immer die juengsten zehn, auch alte
+        hits.update(isin for isin, raw in batch.raw if raw.published_at >= since)
         status = _status(batch)
         if batch.errors:
             log.warning(

@@ -51,6 +51,7 @@ class TestMarketData:
         assert (settings.universe, settings.default_tax_rate) == ("DAX_MDAX", 0.27)
         assert settings.replay_source is None
         assert settings.fallback_csv == Path("data/dax_mdax_fallback.csv")
+        assert settings.news_gdelt is True  # D6.6
         assert not hasattr(settings, "smtp_user")
 
 
