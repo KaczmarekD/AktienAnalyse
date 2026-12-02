@@ -319,7 +319,7 @@ Spezifikation: [depot/README.md](depot/README.md). Details:
 - [ ] D7 Berichte mit eigenem Intervall (geschnitten am 02.12.2026, Implementierungsplan)
   - [x] D7.1 Termine (`2ee3724`; `ReportScheduleV1`, `va_web_api.reports.schedule`: Handelstage Mo bis Fr, Ortszeit des Abos, `REPORT_GRACE` 6 h, Zeitraum ab dem letzten Bericht, höchstens 92 Tage; keine Migration, nichts für die NAS)
   - [x] D7.2 Abos (`0131b04`; `identity.report_subscription` und `…_version`, Migration 0038, `/report-subscriptions` mit `If-Match`, pausieren, fortsetzen, beenden; nur eigene Depots, aktiv nur mit Mail-Adresse; Export und Löschkommando; NAS: nichts Neues in der `.env`)
-  - [ ] D7.3 Scheduler und Slots
+  - [x] D7.3 Scheduler und Slots (`a942a0e`; `identity.report_slot` und `…_event`, Migration 0039, `ReportScheduler` im Takt der Runs, `priv.va.digest.run.requested` über die Outbox in `identity`, höchstens drei Versuche, Consumer `portfolio-private` mit genauem Filter; NAS: `docker compose restart nats` für die neuen Rechte, nichts Neues in der `.env`)
   - [ ] D7.4 portfolio stellt den Bericht zusammen
   - [ ] D7.5 notification rendert und versendet
   - [ ] D7.6 Endpunkte und Ansicht „Berichte“
