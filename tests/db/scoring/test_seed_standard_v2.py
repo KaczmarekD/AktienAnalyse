@@ -10,9 +10,10 @@ import uuid
 from collections.abc import Iterator
 
 import pytest
+from alembic.script import ScriptDirectory
 from sqlalchemy import text
 
-from src.db.migrate import upgrade
+from src.db.migrate import MIGRATIONS_DIR, upgrade
 from tests.db.conftest import _admin, _url_for
 from va_platform.db import create_db_engine, session_scope
 from va_scoring.adapters.postgres import ScoringRepository
@@ -24,7 +25,11 @@ from va_scoring.domain.profile import (
 )
 from va_scoring.domain.scoring import ScoringConfig
 
-BEFORE = "0036"  # Stand vor der Seed-Migration
+# Stand vor der Seed-Migration: ihr Vorgaenger in der Kette. Der wandert beim Merge auf den Kopf
+# von main (Track D nummeriert parallel), die Nummer 0037 bleibt.
+_before = ScriptDirectory(str(MIGRATIONS_DIR)).get_revision("0037").down_revision
+assert isinstance(_before, str)
+BEFORE: str = _before
 V1 = profile_params(ScoringConfig())
 
 
