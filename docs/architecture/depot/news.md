@@ -9,7 +9,9 @@
 > `va_web_api.runs.NewsScheduler`, `web.news_request`, Migration 0035, `NewsRequestedHandler`,
 > Events `marketdata.news.requested` und `news.collected`); News in portfolio (D6.4,
 > `news_view`, `news_read_marker`, Migration 0036, HIN-N01/N02, Event `portfolio.news.matched`,
-> RPCs `portfolio.depots.news` und `…news.read`). Endpunkte und Ansicht folgen mit D6.5.
+> RPCs `portfolio.depots.news` und `…news.read`); Endpunkte und Bereich „News“ im Depot (D6.5,
+> `NewsPanel`, RPC `portfolio.securities.news`). GDELT und das EQS-Postfach folgen mit D6.6
+> und D6.7.
 
 ## Ziel
 
@@ -134,6 +136,18 @@ Depots.
 | `GET /api/v1/depots/{id}/news?kind=&since=&limit=` | News zu den Positionen eines Depots |
 | `GET /api/v1/securities/{isin}/news` | News zu einem Wertpapier (nur wenn es in einem eigenen Depot steht) |
 | `POST /api/v1/depots/{id}/news/read` | Marke „gelesen bis“ setzen |
+
+**Umgesetzt (29.11.2026, D6.5):** wie oben, dazu `isin` als Filter je Depot; `kind` mehrfach
+(`?kind=adhoc&kind=press`), `limit` höchstens 100. Ein Wertpapier, das nicht im Depot steht, ist
+404, ebenso `GET /securities/{isin}/news` ohne eigenes aktives Depot mit diesem Wertpapier (RPC
+`portfolio.securities.news`, „neu“ gegen die jüngste Marke dieser Depots). Ohne lesbare Kopien
+503. Der Bereich „News“ im Depot (auch in Beobachtungslisten, `NewsPanel`): Hauptthemen zuerst,
+Erwähnungen eingeklappt, Filter nach Art, Wertpapier und Zeitraum (beim Server) und Quelle (in
+der Liste), „neu seit dem letzten Besuch“; nach dem ersten Laden setzt die Ansicht die Marke auf
+jetzt. Namensabgleiche tragen „Namensabgleich“. Links öffnen in einem neuen Tab mit
+`noopener noreferrer nofollow`; „Weitere News suchen“ öffnet die Suche von Google News zum
+gewählten Wertpapier, der Server ruft sie nie ab. Schlagzeile und Auszug tragen die Sprache der
+Meldung (`lang`).
 
 ## Tests und Abnahme
 

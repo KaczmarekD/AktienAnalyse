@@ -264,7 +264,12 @@ class TestLanTransition:
 
     @pytest.mark.parametrize(
         ("method", "path"),
-        [r for r in _routes() if r[1].startswith((OWN_ACCOUNT, ADMIN, DEPOTS))],
+        [
+            r
+            for r in _routes()
+            # D6.5: die News eines Wertpapiers nur aus eigenen Depots
+            if r[1].startswith((OWN_ACCOUNT, ADMIN, DEPOTS)) or r[1].endswith("/news")
+        ],
     )
     def test_own_account_and_user_management_need_a_real_session(
         self, identity, runs, method, path

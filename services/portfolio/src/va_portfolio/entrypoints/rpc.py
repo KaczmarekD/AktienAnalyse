@@ -49,6 +49,7 @@ from va_contracts.portfolio import (
     PositionScoreV1,
     PositionValueV1,
     RejectedRowV1,
+    SecurityNewsV1,
     TargetAllocationV1,
     TargetVersionV1,
 )
@@ -75,6 +76,7 @@ from va_contracts.rpc.v1 import (
     HOLDINGS_IMPORT_PREVIEW,
     HOLDINGS_SAVE,
     NEWS_READ,
+    SECURITY_NEWS,
     TARGET_SAVE,
     DepotAnalysisReplyV1,
     DepotComparisonReplyV1,
@@ -91,6 +93,7 @@ from va_contracts.rpc.v1 import (
     ImportPreviewReplyV1,
     NewsReadReplyV1,
     RpcErrorV1,
+    SecurityNewsReplyV1,
 )
 
 from ..application.depots import ArchivedDepot, DepotNotFound
@@ -116,6 +119,7 @@ if TYPE_CHECKING:
         NewsReadRequestV1,
         RpcReplyV1,
         RpcSpec,
+        SecurityNewsRequestV1,
         TargetSaveRequestV1,
     )
 
@@ -128,7 +132,7 @@ if TYPE_CHECKING:
     )
     from ..domain.depots import Snapshot
     from ..domain.hints import SettingsHistory, StoredRun, StoredSettings
-    from ..domain.news import DepotNews
+    from ..domain.news import DepotNews, DepotNewsItem
     from ..domain.valuation import DepotValue, PositionValue, Score
 
 
@@ -296,34 +300,34 @@ def _export(
 
 def _news(news: DepotNews) -> DepotNewsV1:
     """D6.4: die News eines Depots; Arten und Herkunft sind dieselben wie im Contract."""
-    return DepotNewsV1(
-        depot_id=news.depot_id,
-        read_until=news.read_until,
-        items=[
-            DepotNewsItemV1(
-                news_id=item.news_id,
-                title=item.title,
-                url=item.url,
-                source=item.source,
-                published_at=item.published_at,
-                kind=item.kind,  # type: ignore[arg-type]
-                language=item.language,
-                snippet=item.snippet,
-                received_at=item.received_at,
-                new=item.new,
-                links=[
-                    DepotNewsLinkV1(
-                        isin=link.isin,
-                        matched_by=link.matched_by,  # type: ignore[arg-type]
-                        relevance=link.relevance,  # type: ignore[arg-type]
-                        confidence=link.confidence,
-                    )
-                    for link in item.links
-                ],
-            )
-            for item in news.items
-        ],
-    )
+    return DepotNewsV1(depot_id=news.depot_id, read_until=news.read_until, items=_items(news.items))
+
+
+def _items(items: list[DepotNewsItem]) -> list[DepotNewsItemV1]:
+    return [
+        DepotNewsItemV1(
+            news_id=item.news_id,
+            title=item.title,
+            url=item.url,
+            source=item.source,
+            published_at=item.published_at,
+            kind=item.kind,  # type: ignore[arg-type]
+            language=item.language,
+            snippet=item.snippet,
+            received_at=item.received_at,
+            new=item.new,
+            links=[
+                DepotNewsLinkV1(
+                    isin=link.isin,
+                    matched_by=link.matched_by,  # type: ignore[arg-type]
+                    relevance=link.relevance,  # type: ignore[arg-type]
+                    confidence=link.confidence,
+                )
+                for link in item.links
+            ],
+        )
+        for item in items
+    ]
 
 
 def _valuation(value: DepotValue, *, positions: bool) -> DepotValuationV1:
@@ -466,6 +470,25 @@ def handlers(service: DepotService) -> dict[RpcSpec[Any, Any], Callable[[Any], R
             return DepotNewsReplyV1(news=None if result is None else _news(result))
 
         return _guarded(DepotNewsReplyV1, work)
+
+    def security_news(request: SecurityNewsRequestV1) -> SecurityNewsReplyV1:
+        def work() -> SecurityNewsReplyV1:
+            result = service.security_news(
+                request.user_id,
+                str(request.isin),
+                kinds=list(request.kinds),
+                since=request.since,
+                limit=request.limit,
+            )
+            if result is None:
+                return SecurityNewsReplyV1()
+            return SecurityNewsReplyV1(
+                news=SecurityNewsV1(
+                    isin=result.isin, read_until=result.read_until, items=_items(result.items)
+                )
+            )
+
+        return _guarded(SecurityNewsReplyV1, work)
 
     def read(request: NewsReadRequestV1) -> NewsReadReplyV1:
         return _guarded(
@@ -675,4 +698,5 @@ def handlers(service: DepotService) -> dict[RpcSpec[Any, Any], Callable[[Any], R
         DEPOTS_COMPARISON: comparison,
         DEPOTS_NEWS: news,
         NEWS_READ: read,
+        SECURITY_NEWS: security_news,
     }

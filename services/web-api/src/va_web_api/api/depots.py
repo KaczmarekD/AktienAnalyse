@@ -11,6 +11,9 @@ Depots. Jede Anfrage nennt den angemeldeten Nutzer, portfolio prueft den Besitz 
 - Datei im eigenen Format (D3.5): ``import/preview`` gleicht ab, ``import`` uebernimmt (mit
   ``If-Match``), ``holdings/csv`` liefert die Positionen. Lesen und Schreiben des Formats macht
   portfolio; das web-api prueft nur Base64 und Groesse (413) und nennt eine sichere Datei.
+- News (D6.5): ``…/news`` je Depot (Wertpapier, Arten, Zeitpunkt, hoechstens 100),
+  ``/securities/{isin}/news`` nur mit dem Wertpapier in einem eigenen aktiven Depot,
+  ``…/news/read`` setzt die Marke "gelesen bis". Ohne lesbare Kopien 503.
 """
 
 from __future__ import annotations
@@ -22,10 +25,13 @@ from collections.abc import Callable
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Path, Query, Request, Response
+from pydantic import AwareDatetime
 
+from va_contracts.news import NewsKind
 from va_contracts.portfolio import (
     MAX_FILE_BYTES,
     MAX_HINT_KEY,
+    MAX_NEWS,
     CashLineV1,
     DepotSettingsV1,
     HintParamsV1,
@@ -41,13 +47,17 @@ from ..models import (
     DepotComparison,
     DepotHintParams,
     DepotHints,
+    DepotNews,
     DepotTarget,
     HintRule,
     HistoryEntry,
     Holdings,
     ImportFile,
     ImportPreview,
+    MarkNewsRead,
+    NewsRead,
     SaveHoldings,
+    SecurityNews,
     UpdateDepot,
 )
 from ..ports import (
@@ -255,6 +265,61 @@ def depot_comparison(
     if comparison is None:
         raise HTTPException(status_code=503, detail="Vergleich ohne Marktdaten nicht moeglich")
     return DepotComparison.model_validate(comparison.model_dump())
+
+
+# D6.5: Filter der News; ``kind`` mehrfach (``?kind=adhoc&kind=press``)
+Kinds = Annotated[list[NewsKind], Query(alias="kind", max_length=5)]
+# nur mit Zeitzone: ohne waere der Zeitpunkt mehrdeutig
+Since = Annotated[AwareDatetime | None, Query()]
+Limit = Annotated[int, Query(ge=1, le=MAX_NEWS)]
+
+
+@router.get("/depots/{depot_id}/news", responses={**NOT_FOUND, **UNAVAILABLE})
+def depot_news(
+    user: DepotOwner,
+    directory: Directory,
+    depot_id: int,
+    kinds: Kinds = [],  # noqa: B006 - FastAPI kopiert den Standardwert
+    since: Since = None,
+    limit: Limit = 50,
+    isin: Annotated[str | None, Query(pattern=ISIN_PATTERN)] = None,
+) -> DepotNews:
+    """D6.5 (NEWS-07): die Meldungen zu den Positionen des neuesten Depotstands, neueste zuerst,
+    mit Zuordnungen und "neu seit der Marke"; 404 fuer ein Wertpapier, das nicht im Depot steht."""
+    news = _guarded(
+        lambda: directory.news(user.id, depot_id, isin=isin, kinds=kinds, since=since, limit=limit)
+    )
+    if news is None:
+        raise HTTPException(status_code=503, detail="News nicht verfuegbar")
+    return DepotNews.model_validate(news.model_dump())
+
+
+@router.get("/securities/{isin}/news", responses={**NOT_FOUND, **UNAVAILABLE})
+def security_news(
+    user: DepotOwner,
+    directory: Directory,
+    isin: Annotated[str, Path(pattern=ISIN_PATTERN)],
+    kinds: Kinds = [],  # noqa: B006
+    since: Since = None,
+    limit: Limit = 50,
+) -> SecurityNews:
+    """D6.5: die Meldungen zu einem Wertpapier; 404, wenn es in keinem eigenen aktiven Depot
+    steht (wie ein unbekanntes)."""
+    news = _guarded(
+        lambda: directory.security_news(user.id, isin, kinds=kinds, since=since, limit=limit)
+    )
+    if news is None:
+        raise HTTPException(status_code=503, detail="News nicht verfuegbar")
+    return SecurityNews.model_validate(news.model_dump())
+
+
+@router.post("/depots/{depot_id}/news/read", responses={**NOT_FOUND, **UNAVAILABLE})
+def mark_news_read(
+    user: DepotOwner, directory: Directory, depot_id: int, body: MarkNewsRead
+) -> NewsRead:
+    """D6.5: die Marke "gelesen bis" fuer die News des Depots; leer oder in der Zukunft: jetzt."""
+    until = _guarded(lambda: directory.mark_read(user.id, depot_id, body.read_until))
+    return NewsRead(read_until=until)
 
 
 @router.get("/hints/catalog", responses=UNAVAILABLE)

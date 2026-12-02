@@ -1,0 +1,157 @@
+﻿<app-section heading="News" data-news>
+  @if (result(); as result) {
+    <span sectionInfo class="hint" tabindex="0" data-fresh [matTooltip]="tips.fresh">
+      {{ fresh() }} neu seit dem letzten Besuch
+    </span>
+  }
+
+  <div class="filters cluster" data-filters>
+    <mat-form-field>
+      <mat-label>Art</mat-label>
+      <!-- natives select: mat-select zöge Teile von Overlay und A11y ins Start-Bundle -->
+      <select
+        matNativeControl
+        data-filter="kind"
+        [value]="kind()"
+        [matTooltip]="tips.kind"
+        (change)="select('kind', $event)"
+      >
+        <option value="">alle</option>
+        @for (option of kindOptions; track option.value) {
+          <option [value]="option.value">{{ option.label }}</option>
+        }
+      </select>
+    </mat-form-field>
+    <mat-form-field>
+      <mat-label>Wertpapier</mat-label>
+      <select
+        matNativeControl
+        data-filter="security"
+        [value]="security()"
+        [matTooltip]="tips.security"
+        (change)="select('security', $event)"
+      >
+        <option value="">alle Positionen</option>
+        @for (entry of securities(); track entry[0]) {
+          <option [value]="entry[0]">{{ entry[1] }}</option>
+        }
+      </select>
+    </mat-form-field>
+    <mat-form-field>
+      <mat-label>Quelle</mat-label>
+      <select
+        matNativeControl
+        data-filter="source"
+        [value]="source()"
+        [matTooltip]="tips.source"
+        (change)="select('source', $event)"
+      >
+        <option value="">alle</option>
+        @for (name of sources(); track name) {
+          <option [value]="name">{{ name }}</option>
+        }
+      </select>
+    </mat-form-field>
+    <mat-form-field>
+      <mat-label>Zeitraum</mat-label>
+      <select
+        matNativeControl
+        data-filter="period"
+        [value]="period()"
+        [matTooltip]="tips.period"
+        (change)="select('period', $event)"
+      >
+        @for (option of periods; track option.value) {
+          <option [value]="option.value">{{ option.label }}</option>
+        }
+      </select>
+    </mat-form-field>
+    @if (searchUrl(); as url) {
+      <a
+        matButton="outlined"
+        data-search
+        [href]="url"
+        target="_blank"
+        rel="noopener noreferrer"
+        [matTooltip]="tips.search"
+      >
+        <app-icon name="search" />
+        Weitere News suchen
+      </a>
+    }
+  </div>
+
+  @if (result(); as result) {
+    @if (main().length === 0 && mentions().length === 0) {
+      <app-state [empty]="tips.empty" emptyIcon="info" />
+    } @else {
+      @if (main().length === 0) {
+        <p class="hint" data-no-main>{{ tips.noMain }}</p>
+      } @else {
+        <ul class="divided-list news" data-main>
+          @for (item of main(); track item.news_id) {
+            <ng-container *ngTemplateOutlet="entry; context: { $implicit: item }" />
+          }
+        </ul>
+      }
+      @if (mentions().length) {
+        <button
+          matButton
+          type="button"
+          data-action="toggle-mentions"
+          [attr.aria-expanded]="showMentions()"
+          [matTooltip]="showMentions() ? tips.hideMentions : tips.showMentions"
+          (click)="showMentions.set(!showMentions())"
+        >
+          <app-icon name="expand_more" />
+          Erwähnungen ({{ mentions().length }})
+        </button>
+        @if (showMentions()) {
+          <ul class="divided-list news" data-mentions>
+            @for (item of mentions(); track item.news_id) {
+              <ng-container *ngTemplateOutlet="entry; context: { $implicit: item }" />
+            }
+          </ul>
+        }
+      }
+    }
+  } @else {
+    <app-state [error]="error()" loading="Lade die News …" />
+  }
+</app-section>
+
+<ng-template #entry let-item>
+  <li [attr.data-item]="item.news_id">
+    <div class="head">
+      @if (item.new) {
+        <span class="badge" tabindex="0" data-new [matTooltip]="tips.new">neu</span>
+      }
+      <span class="badge badge--muted" tabindex="0" data-kind [matTooltip]="kindOf(item).tip">
+        {{ kindOf(item).label }}
+      </span>
+      <a
+        class="title"
+        data-title
+        [href]="item.url"
+        target="_blank"
+        rel="noopener noreferrer nofollow"
+        [attr.lang]="item.language"
+        [matTooltip]="tips.link"
+        >{{ item.title }}</a
+      >
+    </div>
+    <p class="meta hint">
+      <span data-source>{{ item.source }}</span>
+      · <span data-published>{{ item.published_at | dayTime }}</span> ·
+      <span data-securities>{{ securitiesOf(item) }}</span>
+      @if (byName(item)) {
+        <span class="badge badge--muted" tabindex="0" data-name-match [matTooltip]="tips.nameMatch"
+          >Namensabgleich</span
+        >
+      }
+    </p>
+    @if (item.snippet) {
+      <p class="snippet" data-snippet [attr.lang]="item.language">{{ item.snippet }}</p>
+    }
+  </li>
+</ng-template>

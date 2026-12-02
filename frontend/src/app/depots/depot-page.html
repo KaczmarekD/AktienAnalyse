@@ -246,6 +246,14 @@
       [readonly]="archived()"
     />
   }
+  @if (positions().length && !editing()) {
+    <app-news-panel
+      [depotId]="depot.id"
+      [version]="depot.version"
+      [isins]="isins()"
+      [names]="names()"
+    />
+  }
 
   <app-import-panel [depotId]="depot.id" [readonly]="archived()" (imported)="onImported()" />
 

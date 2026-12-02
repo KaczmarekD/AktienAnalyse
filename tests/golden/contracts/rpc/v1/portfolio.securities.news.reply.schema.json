@@ -1,0 +1,234 @@
+{
+  "$defs": {
+    "DepotNewsItemV1": {
+      "description": "Eine Meldung ohne Volltext (NEWS-01) mit ihren Zuordnungen zu Positionen des Depots.\n``new``: nach der Marke \"gelesen bis\" eingegangen (ohne Marke: alle).",
+      "properties": {
+        "kind": {
+          "enum": [
+            "adhoc",
+            "directors_dealings",
+            "voting_rights",
+            "company",
+            "press"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "language": {
+          "title": "Language",
+          "type": "string"
+        },
+        "links": {
+          "items": {
+            "$ref": "#/$defs/DepotNewsLinkV1"
+          },
+          "title": "Links",
+          "type": "array"
+        },
+        "new": {
+          "title": "New",
+          "type": "boolean"
+        },
+        "news_id": {
+          "minimum": 1,
+          "title": "News Id",
+          "type": "integer"
+        },
+        "published_at": {
+          "format": "date-time",
+          "title": "Published At",
+          "type": "string"
+        },
+        "received_at": {
+          "format": "date-time",
+          "title": "Received At",
+          "type": "string"
+        },
+        "snippet": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Snippet"
+        },
+        "source": {
+          "title": "Source",
+          "type": "string"
+        },
+        "title": {
+          "maxLength": 500,
+          "title": "Title",
+          "type": "string"
+        },
+        "url": {
+          "maxLength": 2000,
+          "pattern": "^https?://",
+          "title": "Url",
+          "type": "string"
+        }
+      },
+      "required": [
+        "news_id",
+        "title",
+        "url",
+        "source",
+        "published_at",
+        "kind",
+        "language",
+        "received_at",
+        "new"
+      ],
+      "title": "DepotNewsItemV1",
+      "type": "object"
+    },
+    "DepotNewsLinkV1": {
+      "description": "Wozu eine Meldung im Depot gehoert: Wertpapier, Herkunft der Zuordnung und Relevanz.",
+      "properties": {
+        "confidence": {
+          "maximum": 1,
+          "minimum": 0,
+          "title": "Confidence",
+          "type": "number"
+        },
+        "isin": {
+          "pattern": "^[A-Z]{2}[A-Z0-9]{9}[0-9]$",
+          "title": "Isin",
+          "type": "string"
+        },
+        "matched_by": {
+          "enum": [
+            "source_symbol",
+            "disclosure",
+            "name"
+          ],
+          "title": "Matched By",
+          "type": "string"
+        },
+        "relevance": {
+          "enum": [
+            "main",
+            "mention"
+          ],
+          "title": "Relevance",
+          "type": "string"
+        }
+      },
+      "required": [
+        "isin",
+        "matched_by",
+        "relevance",
+        "confidence"
+      ],
+      "title": "DepotNewsLinkV1",
+      "type": "object"
+    },
+    "RpcErrorV1": {
+      "properties": {
+        "code": {
+          "enum": [
+            "no_data",
+            "unknown_profile",
+            "unknown_version",
+            "conflict",
+            "invalid",
+            "internal",
+            "not_found",
+            "archived"
+          ],
+          "title": "Code",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "newest": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Newest"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "title": "RpcErrorV1",
+      "type": "object"
+    },
+    "SecurityNewsV1": {
+      "description": "D6.5: die News zu einem Wertpapier aus einem eigenen aktiven Depot, neueste zuerst;\n``read_until``: die juengste Marke der Depots, in denen es steht.",
+      "properties": {
+        "isin": {
+          "pattern": "^[A-Z]{2}[A-Z0-9]{9}[0-9]$",
+          "title": "Isin",
+          "type": "string"
+        },
+        "items": {
+          "items": {
+            "$ref": "#/$defs/DepotNewsItemV1"
+          },
+          "maxItems": 100,
+          "title": "Items",
+          "type": "array"
+        },
+        "read_until": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Read Until"
+        }
+      },
+      "required": [
+        "isin"
+      ],
+      "title": "SecurityNewsV1",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "error": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RpcErrorV1"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "news": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/SecurityNewsV1"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "title": "SecurityNewsReplyV1",
+  "type": "object"
+}

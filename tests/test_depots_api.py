@@ -21,7 +21,7 @@ from __future__ import annotations
 
 import base64
 from collections.abc import Iterator
-from datetime import date
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -693,3 +693,139 @@ class TestComparison:
             assert other.get(f"{base}/{SAP}/comparison").status_code == 404
         finally:
             other.__exit__(None, None, None)
+
+
+class TestNews:
+    """D6.5 (NEWS-07): News je Depot und je Wertpapier, die Marke "gelesen bis"."""
+
+    ALV = "DE0008404005"
+
+    @pytest.fixture
+    def market(self) -> MemoryMarketStore:
+        from va_portfolio.domain.news import NewsMention
+
+        noon = datetime(2026, 11, 28, 12, tzinfo=UTC)
+
+        def mention(news_id: int, isin: str, kind: str, hours: int, relevance: str = "main"):
+            return NewsMention(
+                news_id=news_id,
+                isin=isin,
+                title=f"Made-up headline number {news_id}",
+                url=f"https://finance.example.com/news/{news_id}.html",
+                source="Example Wire",
+                published_at=noon - timedelta(hours=hours),
+                kind=kind,
+                language="en",
+                snippet="Invented text, only for the test.",
+                matched_by="source_symbol",
+                relevance=relevance,
+                confidence=1.0,
+            )
+
+        market = MemoryMarketStore()
+        market.record_news(
+            [
+                mention(1, SAP, "adhoc", 30),
+                mention(2, SAP, "press", 2),
+                mention(2, self.ALV, "press", 2, relevance="mention"),
+                mention(3, self.ALV, "company", 5),
+            ],
+            at=noon,
+        )
+        return market
+
+    @pytest.fixture
+    def reader(self, identity, store, market) -> Iterator[TestClient]:
+        client = _client(identity, store, "anna", market)
+        yield client
+        client.__exit__(None, None, None)
+
+    def _depot(self, client: TestClient, *isins: str) -> int:
+        depot_id = _create(client)
+        lines = [{"isin": isin, "quantity": "10"} for isin in isins]
+        response = _write(
+            client,
+            "PUT",
+            f"/api/v1/depots/{depot_id}/holdings",
+            json={"lines": lines},
+            headers={"If-Match": '"0"'},
+        )
+        assert response.status_code == 200, response.text
+        return depot_id
+
+    @staticmethod
+    def _ids(client: TestClient, url: str) -> list[int]:
+        response = client.get(url)
+        assert response.status_code == 200, response.text
+        return [item["news_id"] for item in response.json()["items"]]
+
+    def test_newest_first_with_links(self, reader):
+        depot_id = self._depot(reader, SAP, self.ALV)
+        response = reader.get(f"/api/v1/depots/{depot_id}/news")
+        assert response.status_code == 200, response.text
+        body = response.json()
+        assert body["read_until"] is None
+        assert [i["news_id"] for i in body["items"]] == [2, 3, 1]
+        first = body["items"][0]
+        assert [(lk["isin"], lk["relevance"]) for lk in first["links"]] == [
+            (SAP, "main"),
+            (self.ALV, "mention"),
+        ]
+        assert first["new"] is True
+        assert first["url"].startswith("https://")
+
+    def test_filters_and_limits(self, reader):
+        depot_id = self._depot(reader, SAP, self.ALV)
+        url = f"/api/v1/depots/{depot_id}/news"
+        assert self._ids(reader, f"{url}?kind=adhoc&kind=company") == [3, 1]
+        assert self._ids(reader, f"{url}?isin={self.ALV}") == [2, 3]
+        assert self._ids(reader, f"{url}?since=2026-11-28T06:00:00Z") == [2, 3]
+        assert len(self._ids(reader, f"{url}?limit=1")) == 1
+        for bad in (
+            "limit=0",
+            "limit=101",
+            "kind=rumour",
+            "isin=keine-isin",
+            "since=2026-11-28T06:00:00",  # ohne Zeitzone
+        ):
+            assert reader.get(f"{url}?{bad}").status_code == 422, bad
+        assert reader.get(f"{url}?isin=DE0005190003").status_code == 404
+
+    def test_only_the_own_depot(self, reader, identity, store, market):
+        depot_id = self._depot(reader, SAP)
+        other = _client(identity, store, "ben", market)
+        try:
+            assert other.get(f"/api/v1/depots/{depot_id}/news").status_code == 404
+            read = _write(other, "POST", f"/api/v1/depots/{depot_id}/news/read", json={})
+            assert read.status_code == 404
+            assert other.get(f"/api/v1/securities/{SAP}/news").status_code == 404
+        finally:
+            other.__exit__(None, None, None)
+
+    def test_the_marker(self, reader):
+        depot_id = self._depot(reader, SAP)
+        url = f"/api/v1/depots/{depot_id}/news/read"
+        foreign = reader.post(url, json={}, headers={"Origin": "http://boese.example"})
+        assert foreign.status_code == 403
+        response = _write(reader, "POST", url, json={})
+        assert response.status_code == 200, response.text
+        until = response.json()["read_until"]
+        body = reader.get(f"/api/v1/depots/{depot_id}/news").json()
+        assert body["read_until"] == until
+        assert {i["new"] for i in body["items"]} == {False}
+        earlier = _write(reader, "POST", url, json={"read_until": "2026-11-27T00:00:00Z"})
+        assert earlier.json()["read_until"].startswith("2026-11-27")
+        naive = _write(reader, "POST", url, json={"read_until": "2026-11-27T00:00:00"})
+        assert naive.status_code == 422
+
+    def test_news_of_a_security_in_an_own_depot(self, reader):
+        self._depot(reader, SAP)
+        assert self._ids(reader, f"/api/v1/securities/{SAP}/news?kind=adhoc") == [1]
+        assert reader.get(f"/api/v1/securities/{SAP}/news").json()["isin"] == SAP
+        assert reader.get(f"/api/v1/securities/{self.ALV}/news").status_code == 404
+        assert reader.get("/api/v1/securities/keine-isin/news").status_code == 422
+
+    def test_without_market_data_503(self, anna):
+        depot_id = self._depot(anna, SAP)
+        assert anna.get(f"/api/v1/depots/{depot_id}/news").status_code == 503
+        assert anna.get(f"/api/v1/securities/{SAP}/news").status_code == 503

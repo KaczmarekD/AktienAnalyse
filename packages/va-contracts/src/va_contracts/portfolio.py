@@ -594,6 +594,15 @@ class DepotNewsV1(Contract):
     items: list[DepotNewsItemV1] = Field(default_factory=list, max_length=MAX_NEWS)
 
 
+class SecurityNewsV1(Contract):
+    """D6.5: die News zu einem Wertpapier aus einem eigenen aktiven Depot, neueste zuerst;
+    ``read_until``: die juengste Marke der Depots, in denen es steht."""
+
+    isin: IsinStr
+    read_until: datetime | None = None
+    items: list[DepotNewsItemV1] = Field(default_factory=list, max_length=MAX_NEWS)
+
+
 DepotExportV1.model_rebuild()
 
 
@@ -653,6 +662,7 @@ __all__ = [
     "RejectedRowV1",
     "ScoreReason",
     "ScoreReference",
+    "SecurityNewsV1",
     "SliceV1",
     "SnapshotSource",
     "TargetAllocationV1",

@@ -80,7 +80,7 @@ from ..domain.holdings_file import (
     parse_holdings,
     write_holdings,
 )
-from ..domain.news import DepotNews, group, matched
+from ..domain.news import DepotNews, SecurityNews, group, matched
 from ..domain.valuation import DepotValue, Score, value_depot
 from .analysis import analysis_input, fund_isins, fund_sizes, securities
 
@@ -323,6 +323,11 @@ def _analysis_completed(depot: Depot, run_id: int, tracked: Sequence[TrackedHint
 
 def _utcnow() -> datetime:
     return datetime.now(UTC)
+
+
+def _aware(moment: datetime) -> datetime:
+    """Ein Zeitpunkt ohne Zone gilt als UTC (das web-api nimmt nur Zeitpunkte mit Zone an)."""
+    return moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
 
 
 def _coverage(isins: list[str]) -> Envelope[Any]:
@@ -595,11 +600,46 @@ class DepotService:
         if self._market is None:
             return None
         try:
-            mentions = self._market.news(isins, since=since, kinds=kinds, limit=limit)
+            mentions = self._market.news(
+                isins, since=since and _aware(since), kinds=kinds, limit=limit
+            )
         except Exception:
             log.warning("News nicht lesbar", exc_info=True)
             return None
         return DepotNews(depot.id, read_until, group(mentions, read_until))
+
+    def security_news(
+        self,
+        user_id: int,
+        isin: str,
+        *,
+        kinds: Sequence[str] = (),
+        since: datetime | None = None,
+        limit: int = 50,
+    ) -> SecurityNews | None:
+        """D6.5: die News zu einem Wertpapier, nur wenn es im neuesten Depotstand eines eigenen
+        aktiven Depots steht (sonst unbekannt); "neu" gegen die juengste Marke dieser Depots."""
+        holding = [
+            depot
+            for depot in self._store.depots(user_id, include_archived=False)
+            if (snapshot := self._store.snapshot(depot.id)) is not None
+            and any(line.isin == isin for line in snapshot.lines)
+        ]
+        if not holding:
+            msg = f"Kein Wertpapier {isin} in einem eigenen Depot"
+            raise DepotNotFound(msg)
+        marks = [m for d in holding if (m := self._store.read_until(d.id, user_id)) is not None]
+        read_until = max(marks) if marks else None
+        if self._market is None:
+            return None
+        try:
+            mentions = self._market.news(
+                {isin}, since=since and _aware(since), kinds=kinds, limit=limit
+            )
+        except Exception:
+            log.warning("News nicht lesbar", exc_info=True)
+            return None
+        return SecurityNews(isin, read_until, group(mentions, read_until))
 
     def mark_read(
         self, user_id: int, depot_id: int, read_until: datetime | None = None
@@ -608,7 +648,7 @@ class DepotService:
         Depot, die Marke aendert nichts am Depot."""
         depot = self._owned(user_id, depot_id)
         now = self._clock()
-        until = now if read_until is None else min(read_until, now)
+        until = now if read_until is None else min(_aware(read_until), now)
         self._store.save_read_marker(depot.id, user_id=user_id, read_until=until, at=now)
         return until
 

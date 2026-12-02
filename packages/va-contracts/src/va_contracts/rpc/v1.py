@@ -37,6 +37,7 @@ from ..portfolio import (
     HoldingLineV1,
     HoldingsV1,
     ImportPreviewV1,
+    SecurityNewsV1,
     TargetAllocationV1,
 )
 from ..portfolio import Text as DepotText
@@ -320,6 +321,21 @@ class DepotNewsReplyV1(RpcReplyV1):
     news: DepotNewsV1 | None = None
 
 
+class SecurityNewsRequestV1(Contract):
+    """D6.5: News zu einem Wertpapier, nur wenn es in einem eigenen aktiven Depot steht (sonst
+    ``not_found``)."""
+
+    user_id: PositiveId
+    isin: IsinStr
+    kinds: list[NewsKind] = Field(default_factory=list, max_length=5)
+    since: datetime | None = None
+    limit: int = Field(default=50, ge=1, le=MAX_NEWS)
+
+
+class SecurityNewsReplyV1(RpcReplyV1):
+    news: SecurityNewsV1 | None = None
+
+
 class NewsReadRequestV1(Contract):
     """D6.4: die Marke "gelesen bis" setzen; leer oder in der Zukunft: jetzt."""
 
@@ -521,6 +537,8 @@ DEPOTS_COMPARISON = RpcSpec(
 # D6.4: News je Depot und die Marke "gelesen bis"
 DEPOTS_NEWS = RpcSpec("portfolio.depots.news", DepotNewsRequestV1, DepotNewsReplyV1)
 NEWS_READ = RpcSpec("portfolio.depots.news.read", NewsReadRequestV1, NewsReadReplyV1)
+# D6.5: News eines Wertpapiers aus den eigenen Depots
+SECURITY_NEWS = RpcSpec("portfolio.securities.news", SecurityNewsRequestV1, SecurityNewsReplyV1)
 
 RPCS: dict[str, RpcSpec[Any, Any]] = {
     spec.name: spec
@@ -558,6 +576,7 @@ RPCS: dict[str, RpcSpec[Any, Any]] = {
         DEPOTS_COMPARISON,
         DEPOTS_NEWS,
         NEWS_READ,
+        SECURITY_NEWS,
     )
 }
 
@@ -595,6 +614,7 @@ __all__ = [
     "SCORING_PREVIEW",
     "SECURITIES_RESOLVE",
     "SECURITIES_SEARCH",
+    "SECURITY_NEWS",
     "TARGET_SAVE",
     "ActivateReplyV1",
     "ActivateRequestV1",
@@ -642,6 +662,8 @@ __all__ = [
     "RpcSpec",
     "SaveVersionReplyV1",
     "SaveVersionRequestV1",
+    "SecurityNewsReplyV1",
+    "SecurityNewsRequestV1",
     "SecurityResolveReplyV1",
     "SecurityResolveRequestV1",
     "SecuritySearchReplyV1",

@@ -601,6 +601,15 @@ export const zLoginRequest = z.object({
 });
 
 /**
+ * MarkNewsRead
+ *
+ * D6.5: die Marke "gelesen bis" mit Zeitzone; leer oder in der Zukunft: jetzt.
+ */
+export const zMarkNewsRead = z.object({
+  read_until: z.iso.datetime({ offset: true }).nullish(),
+});
+
+/**
  * MaturityYear
  */
 export const zMaturityYear = z.object({
@@ -646,6 +655,58 @@ export const zNewAccount = z.object({
   one_time_password: z.string().min(1).max(1024),
   role: z.enum(['admin', 'user']).optional().default('user'),
   username: z.string().min(1).max(64),
+});
+
+/**
+ * NewsLink
+ *
+ * D6.5: wozu eine Meldung im Depot gehoert. ``matched_by``: von der Quelle genannt
+ * (``source_symbol``), aus einer Pflichtmitteilung (``disclosure``) oder per Namensabgleich
+ * (``name``, im UI gekennzeichnet); ``relevance``: Hauptthema oder Erwaehnung (NEWS-13).
+ */
+export const zNewsLink = z.object({
+  confidence: z.number(),
+  isin: z.string(),
+  matched_by: z.enum(['source_symbol', 'disclosure', 'name']),
+  relevance: z.enum(['main', 'mention']),
+});
+
+/**
+ * NewsItem
+ *
+ * D6.5: eine Meldung ohne Volltext (NEWS-01); ``url`` nur mit http(s). ``new``: nach der
+ * Marke "gelesen bis" eingegangen.
+ */
+export const zNewsItem = z.object({
+  kind: z.enum(['adhoc', 'directors_dealings', 'voting_rights', 'company', 'press']),
+  language: z.string(),
+  links: z.array(zNewsLink),
+  new: z.boolean(),
+  news_id: z.int(),
+  published_at: z.iso.datetime({ offset: true }),
+  received_at: z.iso.datetime({ offset: true }),
+  snippet: z.string().nullable(),
+  source: z.string(),
+  title: z.string(),
+  url: z.string(),
+});
+
+/**
+ * DepotNews
+ *
+ * D6.5: die News zu den Positionen eines Depots, neueste zuerst.
+ */
+export const zDepotNews = z.object({
+  depot_id: z.int(),
+  items: z.array(zNewsItem),
+  read_until: z.iso.datetime({ offset: true }).nullable(),
+});
+
+/**
+ * NewsRead
+ */
+export const zNewsRead = z.object({
+  read_until: z.iso.datetime({ offset: true }),
 });
 
 /**
@@ -1236,6 +1297,17 @@ export const zSecurityHit = z.object({
 });
 
 /**
+ * SecurityNews
+ *
+ * D6.5: die News zu einem Wertpapier aus den eigenen Depots, neueste zuerst.
+ */
+export const zSecurityNews = z.object({
+  isin: z.string(),
+  items: z.array(zNewsItem),
+  read_until: z.iso.datetime({ offset: true }).nullable(),
+});
+
+/**
  * SessionInfo
  *
  * Eine gueltige Sitzung des eigenen Kontos; ``current`` ist die dieser Anfrage.
@@ -1621,6 +1693,40 @@ export const zPreviewImportPath = z.object({
  */
 export const zPreviewImportResponse = zImportPreview;
 
+export const zDepotNewsPath = z.object({
+  depot_id: z.int(),
+});
+
+export const zDepotNewsQuery = z.object({
+  kind: z
+    .array(z.enum(['adhoc', 'directors_dealings', 'voting_rights', 'company', 'press']))
+    .max(5)
+    .optional()
+    .default([]),
+  since: z.iso.datetime({ offset: true }).nullish(),
+  limit: z.int().gte(1).lte(100).optional().default(50),
+  isin: z
+    .string()
+    .regex(/^[A-Z]{2}[A-Z0-9]{9}[0-9]$/)
+    .nullish(),
+});
+
+/**
+ * Successful Response
+ */
+export const zDepotNewsResponse = zDepotNews;
+
+export const zMarkNewsReadBody = zMarkNewsRead;
+
+export const zMarkNewsReadPath = z.object({
+  depot_id: z.int(),
+});
+
+/**
+ * Successful Response
+ */
+export const zMarkNewsReadResponse = zNewsRead;
+
 export const zDepotComparisonPath = z.object({
   depot_id: z.int(),
   isin: z.string().regex(/^[A-Z]{2}[A-Z0-9]{9}[0-9]$/),
@@ -1859,3 +1965,22 @@ export const zGetSecurityQuery = z.object({
  * Successful Response
  */
 export const zGetSecurityResponse = zSecurity;
+
+export const zSecurityNewsPath = z.object({
+  isin: z.string().regex(/^[A-Z]{2}[A-Z0-9]{9}[0-9]$/),
+});
+
+export const zSecurityNewsQuery = z.object({
+  kind: z
+    .array(z.enum(['adhoc', 'directors_dealings', 'voting_rights', 'company', 'press']))
+    .max(5)
+    .optional()
+    .default([]),
+  since: z.iso.datetime({ offset: true }).nullish(),
+  limit: z.int().gte(1).lte(100).optional().default(50),
+});
+
+/**
+ * Successful Response
+ */
+export const zSecurityNewsResponse = zSecurityNews;

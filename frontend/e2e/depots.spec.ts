@@ -6,6 +6,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 // Die Replay-Fixture hat keine Tageskurse: Die Position aus der Datei zeigt „Kurs fehlt“, der
 // Wert ist die Kasse. Den zweiten Nutzer legt der Test über die Nutzerverwaltung an.
 // Seit D5.4 auch die Hinweise: zur Kenntnis nehmen, Zielallokation, Schwellen, axe.
+// Seit D6.5 der Bereich „News“: Im Wegwerf-Stack holt niemand News, er zeigt den leeren Zustand.
 
 const SAP = 'DE0007164600';
 
@@ -141,6 +142,10 @@ test('ein Nutzer legt ein Depot an, der Wert stimmt, ein zweiter sieht es nicht'
   // Abgeschaltet: nicht mehr offen, sondern unter „Erledigt“
   await expect(hints.locator('[data-open] [data-hint^="HIN-A01:"]')).toHaveCount(0);
   await expect(hints.locator('[data-resolved] [data-hint="HIN-A01:cash"]')).toBeVisible();
+  // D6.5: News; die Seite setzt dabei die Marke „gelesen bis“
+  const news = page.locator('[data-news]');
+  await expect(news.locator('app-state')).toContainText('Keine News zu den Positionen');
+  await expect(news.locator('[data-filter="security"] option')).toHaveCount(2);
   for (const scheme of ['light', 'dark'] as const) {
     await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
     expect(await seriousViolations(page), `axe auf dem Depot (${scheme})`).toEqual([]);
@@ -158,6 +163,8 @@ test('ein Nutzer legt ein Depot an, der Wert stimmt, ein zweiter sieht es nicht'
   expect(((await list.json()) as { id: number }[]).map((depot) => depot.id)).not.toContain(id);
   expect((await other.get(`/api/v1/depots/${id}`)).status()).toBe(404);
   expect((await other.get(`/api/v1/depots/${id}/holdings/csv`)).status()).toBe(404);
+  expect((await other.get(`/api/v1/depots/${id}/news`)).status()).toBe(404);
+  expect((await other.get(`/api/v1/securities/${SAP}/news`)).status()).toBe(404);
   await other.dispose();
 
   expect(errors, 'Fehler in der Konsole').toEqual([]);

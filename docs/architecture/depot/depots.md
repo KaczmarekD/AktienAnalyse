@@ -14,7 +14,8 @@
 > Aktie ihre Scores (`score_view`, `PositionValueV1.score`, Spalten im Depot). Seit D5.3 die
 > Zielallokation (`target_allocation`, `…/target-allocation`, Grundlage von HIN-A01). Seit D5.4
 > zeigt das Depot nach der Analyse die Hinweise mit den Dialogen „Schwellen“ und
-> „Zielallokation“. Die Reiter News und Einstellungen folgen später.
+> „Zielallokation“. Seit D6.5 die News der Positionen ([news.md](news.md#api)). Einstellungen
+> folgen später.
 
 ## Begriffe
 

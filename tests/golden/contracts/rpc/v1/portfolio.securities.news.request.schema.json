@@ -1,0 +1,56 @@
+{
+  "description": "D6.5: News zu einem Wertpapier, nur wenn es in einem eigenen aktiven Depot steht (sonst\n``not_found``).",
+  "properties": {
+    "isin": {
+      "pattern": "^[A-Z]{2}[A-Z0-9]{9}[0-9]$",
+      "title": "Isin",
+      "type": "string"
+    },
+    "kinds": {
+      "items": {
+        "enum": [
+          "adhoc",
+          "directors_dealings",
+          "voting_rights",
+          "company",
+          "press"
+        ],
+        "type": "string"
+      },
+      "maxItems": 5,
+      "title": "Kinds",
+      "type": "array"
+    },
+    "limit": {
+      "default": 50,
+      "maximum": 100,
+      "minimum": 1,
+      "title": "Limit",
+      "type": "integer"
+    },
+    "since": {
+      "anyOf": [
+        {
+          "format": "date-time",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Since"
+    },
+    "user_id": {
+      "minimum": 1,
+      "title": "User Id",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "user_id",
+    "isin"
+  ],
+  "title": "SecurityNewsRequestV1",
+  "type": "object"
+}

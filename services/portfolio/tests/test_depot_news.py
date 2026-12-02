@@ -342,6 +342,16 @@ class TestNewsOfADepot:
         )
         assert reply.read_until == NOW
 
+    def test_a_marker_without_zone_counts_as_utc(self, world):
+        depot = world.depot(ANNA, SAP)
+        naive = datetime(2026, 11, 27, 8, 0)
+        reply = world.rpc[NEWS_READ](
+            NewsReadRequestV1(user_id=ANNA, depot_id=depot, read_until=naive)
+        )
+        assert reply.read_until == naive.replace(tzinfo=UTC)
+        since = datetime(2026, 11, 27, 0, 0)
+        assert world.news(depot, since=since).error is None
+
     def test_the_marker_of_a_foreign_depot(self, world):
         depot = world.depot(ANNA, SAP)
         reply = world.rpc[NEWS_READ](NewsReadRequestV1(user_id=BEN, depot_id=depot))

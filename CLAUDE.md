@@ -116,7 +116,10 @@ Jeder Service hängt über einen `ReliableBus` am Bus. Er verarbeitet ein Event 
   und HIN-N02 (Eigengeschäfte, `n02_days`) nur aus Hauptthemen, je Meldung ein Hinweis
   (Gegenstand `<ISIN>@<news_id>`). Nur Links mit `http(s)`. RPCs `portfolio.depots.news` und
   `portfolio.depots.news.read` (Marke „gelesen bis“ in `news_read_marker`, je Nutzer und Depot,
-  im Export und in `erase_user`); die Endpunkte folgen mit D6.5.
+  im Export und in `erase_user`). Seit D6.5 `…/news` (Filter `kind` mehrfach, `since`,
+  `isin`, `limit` bis 100), `…/news/read` und `GET /securities/{isin}/news` (RPC
+  `portfolio.securities.news`, nur mit dem Wertpapier in einem eigenen aktiven Depot, sonst
+  404).
   Seit D3.5 die Datei im eigenen Format (`…/import/preview`, `…/import` mit `If-Match`,
   `…/holdings/csv`): JSON mit Base64, höchstens 640 KiB und 1000 Zeilen. Lesen, Abgleich und
   Schreiben macht portfolio (`va_portfolio.domain.holdings_file`).
@@ -313,7 +316,10 @@ Depots im UI (D3.6) unter `frontend/src/app/depots/`:
   aus `GET /hints/catalog`) und „Zielallokation“ (`TargetDialog`), Texte in `HINTS`,
   `THRESHOLDS` und den Dialog-Konstanten, Einheiten und Gegenstände in `depots/hints.ts`. Seit
   D5.5 unter HIN-Q01/Q02 „Zum Vergleich“ (`COMPARISON`), wenn die Schwellen es einschalten.
-  Seit D6.4 die Zeiträume von HIN-N01/N02 im Dialog „Schwellen“.
+  Seit D6.4 die Zeiträume von HIN-N01/N02 im Dialog „Schwellen“. Seit D6.5 der Bereich „News“
+  (`NewsPanel`, Texte in `NEWS`, `NEWS_KIND`, `NEWS_PERIODS`): Hauptthemen zuerst,
+  Erwähnungen eingeklappt, „neu seit dem letzten Besuch“ (setzt nach dem Laden die Marke),
+  Links nur in einem neuen Tab mit `noopener noreferrer`.
 - Texte in `depots/controls.ts`, Begriffe in der Glossar-Gruppe „Depots“, Beträge über die
   Pipes `eur` und `dec`.
 - Live-Aktualisierung über `user:<id>` fehlt noch.

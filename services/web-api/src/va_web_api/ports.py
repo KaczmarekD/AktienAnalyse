@@ -13,7 +13,8 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
-    from datetime import date
+    from collections.abc import Sequence
+    from datetime import date, datetime
 
     from va_contracts.events.v1 import RunOptionsV1
     from va_contracts.events.v1.ranking import ValueTrapReason
@@ -24,6 +25,7 @@ if TYPE_CHECKING:
         DepotExportV1,
         DepotHintsV1,
         DepotKind,
+        DepotNewsV1,
         DepotSettingsV1,
         DepotV1,
         HintParamsV1,
@@ -32,6 +34,7 @@ if TYPE_CHECKING:
         HoldingLineV1,
         HoldingsV1,
         ImportPreviewV1,
+        SecurityNewsV1,
         TargetAllocationV1,
     )
     from va_contracts.profile import ProfileParamsV1
@@ -227,6 +230,30 @@ class DepotDirectory(Protocol):
 
     # D5.5: Pruefkandidaten zu einer Aktie des Depots; ``None`` ohne Marktdaten
     def comparison(self, user_id: int, depot_id: int, isin: str) -> DepotComparisonV1 | None: ...
+
+    # D6.5: News eines Depots und eines Wertpapiers; ``None`` ohne lesbare Kopien
+    def news(
+        self,
+        user_id: int,
+        depot_id: int,
+        *,
+        isin: str | None,
+        kinds: Sequence[str],
+        since: datetime | None,
+        limit: int,
+    ) -> DepotNewsV1 | None: ...
+
+    def security_news(
+        self,
+        user_id: int,
+        isin: str,
+        *,
+        kinds: Sequence[str],
+        since: datetime | None,
+        limit: int,
+    ) -> SecurityNewsV1 | None: ...
+
+    def mark_read(self, user_id: int, depot_id: int, read_until: datetime | None) -> datetime: ...
 
 
 class ProfileConflict(Exception):

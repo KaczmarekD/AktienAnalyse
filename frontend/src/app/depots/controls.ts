@@ -329,6 +329,60 @@ export const COMPARISON = {
   failed: 'Der Vergleich ließ sich nicht laden. Ist der Server erreichbar?',
 } as const;
 
+/** D6.5: Art einer Meldung, wie im Contract (NEWS-02). */
+export type NewsKind = 'adhoc' | 'directors_dealings' | 'voting_rights' | 'company' | 'press';
+
+/** D6.5: Arten der Meldungen mit Beschriftung und Erklärung (NEWS-02). */
+export const NEWS_KIND: Record<NewsKind, { label: string; tip: string }> = {
+  adhoc: {
+    label: 'Ad-hoc',
+    tip: 'Pflichtmitteilung über eine Insiderinformation, die den Kurs bewegen kann.',
+  },
+  directors_dealings: {
+    label: 'Eigengeschäfte',
+    tip: 'Führungskräfte haben Geschäfte in der Aktie gemeldet.',
+  },
+  voting_rights: {
+    label: 'Stimmrechte',
+    tip: 'Meldung über eine Beteiligung oberhalb einer Schwelle.',
+  },
+  company: {
+    label: 'Unternehmen',
+    tip: 'Meldung des Unternehmens über einen Verbreiter wie Business Wire.',
+  },
+  press: { label: 'Presse', tip: 'Bericht oder Kommentar eines Mediums.' },
+};
+
+/** D6.5: Zeiträume im Filter der News; leer: alle gespeicherten. */
+export type NewsPeriod = '' | '7' | '30' | '90';
+export const NEWS_PERIODS: readonly { value: NewsPeriod; label: string }[] = [
+  { value: '', label: 'alle' },
+  { value: '7', label: '7 Tage' },
+  { value: '30', label: '30 Tage' },
+  { value: '90', label: '90 Tage' },
+];
+
+/** D6.5: Texte des Bereichs „News“ (NEWS-07, NEWS-08). */
+export const NEWS = {
+  fresh:
+    'Meldungen, die seit deinem letzten Besuch eingegangen sind. Beim Öffnen gilt alles als gesehen.',
+  kind: 'Nur Meldungen dieser Art.',
+  security: 'Nur Meldungen zu diesem Wertpapier des Depots.',
+  source: 'Nur Meldungen dieser Quelle.',
+  period: 'Nur Meldungen, die in diesem Zeitraum veröffentlicht wurden.',
+  search:
+    'Öffnet die Suche von Google News zu diesem Wertpapier im Browser. Der Server ruft sie nicht ab.',
+  empty:
+    'Keine News zu den Positionen. Neue kommen alle vier Stunden zwischen 6 und 22 Uhr, im Moment nur auf Englisch.',
+  noMain: 'Keine Meldung hat eine Position als Hauptthema.',
+  showMentions:
+    'Zeigt Meldungen, die eine Position nur nebenbei erwähnen, etwa einen Vergleich vieler Titel.',
+  hideMentions: 'Blendet die Erwähnungen wieder aus.',
+  new: 'Seit deinem letzten Besuch eingegangen.',
+  link: 'Öffnet die Meldung bei der Quelle in einem neuen Tab.',
+  nameMatch: 'Nur über den Namen des Unternehmens zugeordnet; kann ein anderes Unternehmen meinen.',
+} as const;
+
 /** D5.4: Texte des Dialogs „Zielallokation“ (DEP-10). */
 export const TARGET_DIALOG = {
   intro:

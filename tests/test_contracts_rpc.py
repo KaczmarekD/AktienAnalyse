@@ -89,6 +89,7 @@ class TestCatalog:
             # D6.4: News je Depot und die Marke "gelesen bis"
             "portfolio.depots.news",
             "portfolio.depots.news.read",
+            "portfolio.securities.news",  # D6.5: News eines Wertpapiers
         }
         assert RPCS["scoring.preview"] is SCORING_PREVIEW
 

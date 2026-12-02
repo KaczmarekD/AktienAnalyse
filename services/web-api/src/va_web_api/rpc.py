@@ -38,6 +38,7 @@ from va_contracts.rpc.v1 import (
     DEPOTS_GET,
     DEPOTS_HINTS,
     DEPOTS_LIST,
+    DEPOTS_NEWS,
     DEPOTS_RESTORE,
     DEPOTS_SETTINGS,
     DEPOTS_UPDATE,
@@ -50,6 +51,7 @@ from va_contracts.rpc.v1 import (
     HOLDINGS_IMPORT,
     HOLDINGS_IMPORT_PREVIEW,
     HOLDINGS_SAVE,
+    NEWS_READ,
     PROFILE_ACTIVATE,
     PROFILE_GET,
     PROFILE_LIST,
@@ -60,6 +62,7 @@ from va_contracts.rpc.v1 import (
     SCORING_PREVIEW,
     SECURITIES_RESOLVE,
     SECURITIES_SEARCH,
+    SECURITY_NEWS,
     TARGET_SAVE,
     ActivateReplyV1,
     ActivateRequestV1,
@@ -67,6 +70,7 @@ from va_contracts.rpc.v1 import (
     DepotCreateRequestV1,
     DepotExportRequestV1,
     DepotListRequestV1,
+    DepotNewsRequestV1,
     DepotRefRequestV1,
     DepotReplyV1,
     DepotUpdateRequestV1,
@@ -80,6 +84,7 @@ from va_contracts.rpc.v1 import (
     HoldingsGetRequestV1,
     HoldingsImportRequestV1,
     HoldingsSaveRequestV1,
+    NewsReadRequestV1,
     PreviewBasisV1,
     PreviewReplyV1,
     PreviewRequestV1,
@@ -90,6 +95,7 @@ from va_contracts.rpc.v1 import (
     RpcReplyV1,
     SaveVersionReplyV1,
     SaveVersionRequestV1,
+    SecurityNewsRequestV1,
     SecurityResolveRequestV1,
     SecuritySearchRequestV1,
     TargetSaveRequestV1,
@@ -116,7 +122,8 @@ from .ports import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
+    from datetime import datetime
 
     from va_contracts import Contract, Envelope
     from va_contracts.portfolio import (
@@ -126,6 +133,7 @@ if TYPE_CHECKING:
         DepotExportV1,
         DepotHintsV1,
         DepotKind,
+        DepotNewsV1,
         DepotSettingsV1,
         DepotV1,
         HintParamsV1,
@@ -134,6 +142,7 @@ if TYPE_CHECKING:
         HoldingLineV1,
         HoldingsV1,
         ImportPreviewV1,
+        SecurityNewsV1,
         TargetAllocationV1,
     )
     from va_contracts.profile import ProfileParamsV1
@@ -434,6 +443,50 @@ class RemoteDepots:
     def comparison(self, user_id: int, depot_id: int, isin: str) -> DepotComparisonV1 | None:
         request = ComparisonRequestV1(user_id=user_id, depot_id=depot_id, isin=isin)
         return self._call(DEPOTS_COMPARISON, request).comparison
+
+    def news(
+        self,
+        user_id: int,
+        depot_id: int,
+        *,
+        isin: str | None,
+        kinds: Sequence[str],
+        since: datetime | None,
+        limit: int,
+    ) -> DepotNewsV1 | None:
+        request = DepotNewsRequestV1(
+            user_id=user_id,
+            depot_id=depot_id,
+            isin=isin,
+            kinds=list(kinds),  # type: ignore[arg-type] - die Arten prueft schon die Route
+            since=since,
+            limit=limit,
+        )
+        return self._call(DEPOTS_NEWS, request).news
+
+    def security_news(
+        self,
+        user_id: int,
+        isin: str,
+        *,
+        kinds: Sequence[str],
+        since: datetime | None,
+        limit: int,
+    ) -> SecurityNewsV1 | None:
+        request = SecurityNewsRequestV1(
+            user_id=user_id,
+            isin=isin,
+            kinds=list(kinds),  # type: ignore[arg-type]
+            since=since,
+            limit=limit,
+        )
+        return self._call(SECURITY_NEWS, request).news
+
+    def mark_read(self, user_id: int, depot_id: int, read_until: datetime | None) -> datetime:
+        request = NewsReadRequestV1(user_id=user_id, depot_id=depot_id, read_until=read_until)
+        until = self._call(NEWS_READ, request).read_until
+        assert until is not None  # sonst antwortet portfolio mit einem Fehler
+        return until
 
 
 def _raise(reply: RpcReplyV1) -> None:

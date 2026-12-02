@@ -1307,6 +1307,42 @@
         "title": "DepotHints",
         "type": "object"
       },
+      "DepotNews": {
+        "additionalProperties": false,
+        "description": "D6.5: die News zu den Positionen eines Depots, neueste zuerst.",
+        "properties": {
+          "depot_id": {
+            "title": "Depot Id",
+            "type": "integer"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NewsItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "read_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read Until"
+          }
+        },
+        "required": [
+          "depot_id",
+          "read_until",
+          "items"
+        ],
+        "title": "DepotNews",
+        "type": "object"
+      },
       "DepotQuality": {
         "additionalProperties": false,
         "description": "Wertgewichtet ueber die Aktien mit Score; ``covered``: Anteil ihres Werts mit Composite.",
@@ -2912,6 +2948,26 @@
         "title": "LoginRequest",
         "type": "object"
       },
+      "MarkNewsRead": {
+        "additionalProperties": false,
+        "description": "D6.5: die Marke \"gelesen bis\" mit Zeitzone; leer oder in der Zukunft: jetzt.",
+        "properties": {
+          "read_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read Until"
+          }
+        },
+        "title": "MarkNewsRead",
+        "type": "object"
+      },
       "MaturityYear": {
         "additionalProperties": false,
         "properties": {
@@ -3056,6 +3112,144 @@
           "one_time_password"
         ],
         "title": "NewAccount",
+        "type": "object"
+      },
+      "NewsItem": {
+        "additionalProperties": false,
+        "description": "D6.5: eine Meldung ohne Volltext (NEWS-01); ``url`` nur mit http(s). ``new``: nach der\nMarke \"gelesen bis\" eingegangen.",
+        "properties": {
+          "kind": {
+            "enum": [
+              "adhoc",
+              "directors_dealings",
+              "voting_rights",
+              "company",
+              "press"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "language": {
+            "title": "Language",
+            "type": "string"
+          },
+          "links": {
+            "items": {
+              "$ref": "#/components/schemas/NewsLink"
+            },
+            "title": "Links",
+            "type": "array"
+          },
+          "new": {
+            "title": "New",
+            "type": "boolean"
+          },
+          "news_id": {
+            "title": "News Id",
+            "type": "integer"
+          },
+          "published_at": {
+            "format": "date-time",
+            "title": "Published At",
+            "type": "string"
+          },
+          "received_at": {
+            "format": "date-time",
+            "title": "Received At",
+            "type": "string"
+          },
+          "snippet": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Snippet"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "title": {
+            "title": "Title",
+            "type": "string"
+          },
+          "url": {
+            "title": "Url",
+            "type": "string"
+          }
+        },
+        "required": [
+          "news_id",
+          "title",
+          "url",
+          "source",
+          "published_at",
+          "kind",
+          "language",
+          "snippet",
+          "received_at",
+          "new",
+          "links"
+        ],
+        "title": "NewsItem",
+        "type": "object"
+      },
+      "NewsLink": {
+        "additionalProperties": false,
+        "description": "D6.5: wozu eine Meldung im Depot gehoert. ``matched_by``: von der Quelle genannt\n(``source_symbol``), aus einer Pflichtmitteilung (``disclosure``) oder per Namensabgleich\n(``name``, im UI gekennzeichnet); ``relevance``: Hauptthema oder Erwaehnung (NEWS-13).",
+        "properties": {
+          "confidence": {
+            "title": "Confidence",
+            "type": "number"
+          },
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "matched_by": {
+            "enum": [
+              "source_symbol",
+              "disclosure",
+              "name"
+            ],
+            "title": "Matched By",
+            "type": "string"
+          },
+          "relevance": {
+            "enum": [
+              "main",
+              "mention"
+            ],
+            "title": "Relevance",
+            "type": "string"
+          }
+        },
+        "required": [
+          "isin",
+          "matched_by",
+          "relevance",
+          "confidence"
+        ],
+        "title": "NewsLink",
+        "type": "object"
+      },
+      "NewsRead": {
+        "additionalProperties": false,
+        "properties": {
+          "read_until": {
+            "format": "date-time",
+            "title": "Read Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "read_until"
+        ],
+        "title": "NewsRead",
         "type": "object"
       },
       "NewsReadMarkerV1": {
@@ -5429,6 +5623,42 @@
         "title": "SecurityHit",
         "type": "object"
       },
+      "SecurityNews": {
+        "additionalProperties": false,
+        "description": "D6.5: die News zu einem Wertpapier aus den eigenen Depots, neueste zuerst.",
+        "properties": {
+          "isin": {
+            "title": "Isin",
+            "type": "string"
+          },
+          "items": {
+            "items": {
+              "$ref": "#/components/schemas/NewsItem"
+            },
+            "title": "Items",
+            "type": "array"
+          },
+          "read_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Read Until"
+          }
+        },
+        "required": [
+          "isin",
+          "read_until",
+          "items"
+        ],
+        "title": "SecurityNews",
+        "type": "object"
+      },
       "SessionInfo": {
         "additionalProperties": false,
         "description": "Eine gueltige Sitzung des eigenen Kontos; ``current`` ist die dieser Anfrage.",
@@ -7241,6 +7471,187 @@
         ]
       }
     },
+    "/api/v1/depots/{depot_id}/news": {
+      "get": {
+        "description": "D6.5 (NEWS-07): die Meldungen zu den Positionen des neuesten Depotstands, neueste zuerst,\nmit Zuordnungen und \"neu seit der Marke\"; 404 fuer ein Wertpapier, das nicht im Depot steht.",
+        "operationId": "depot_news",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "depot_id",
+            "required": true,
+            "schema": {
+              "title": "Depot Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "default": [],
+              "items": {
+                "enum": [
+                  "adhoc",
+                  "directors_dealings",
+                  "voting_rights",
+                  "company",
+                  "press"
+                ],
+                "type": "string"
+              },
+              "maxItems": 5,
+              "title": "Kind",
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "isin",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[A-Z]{2}[A-Z0-9]{9}[0-9]$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Isin"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DepotNews"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nicht angemeldet"
+          },
+          "404": {
+            "description": "Nicht gefunden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "portfolio nicht erreichbar"
+          }
+        },
+        "summary": "Depot News",
+        "tags": [
+          "depots"
+        ]
+      }
+    },
+    "/api/v1/depots/{depot_id}/news/read": {
+      "post": {
+        "description": "D6.5: die Marke \"gelesen bis\" fuer die News des Depots; leer oder in der Zukunft: jetzt.",
+        "operationId": "mark_news_read",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "depot_id",
+            "required": true,
+            "schema": {
+              "title": "Depot Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MarkNewsRead"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/NewsRead"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nicht angemeldet"
+          },
+          "404": {
+            "description": "Nicht gefunden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "portfolio nicht erreichbar"
+          }
+        },
+        "summary": "Mark News Read",
+        "tags": [
+          "depots"
+        ]
+      }
+    },
     "/api/v1/depots/{depot_id}/positions/{isin}/comparison": {
       "get": {
         "description": "D5.5 (HIN-06): bis zu drei Titel zum Vergleich im selben Sektor; 404, wenn die Aktie\nnicht im Depot steht, 503 ohne Marktdaten. Aus, solange die Schwellen es nicht einschalten.",
@@ -8573,6 +8984,109 @@
         "summary": "Get Security",
         "tags": [
           "securities"
+        ]
+      }
+    },
+    "/api/v1/securities/{isin}/news": {
+      "get": {
+        "description": "D6.5: die Meldungen zu einem Wertpapier; 404, wenn es in keinem eigenen aktiven Depot\nsteht (wie ein unbekanntes).",
+        "operationId": "security_news",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "isin",
+            "required": true,
+            "schema": {
+              "pattern": "^[A-Z]{2}[A-Z0-9]{9}[0-9]$",
+              "title": "Isin",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "kind",
+            "required": false,
+            "schema": {
+              "default": [],
+              "items": {
+                "enum": [
+                  "adhoc",
+                  "directors_dealings",
+                  "voting_rights",
+                  "company",
+                  "press"
+                ],
+                "type": "string"
+              },
+              "maxItems": 5,
+              "title": "Kind",
+              "type": "array"
+            }
+          },
+          {
+            "in": "query",
+            "name": "since",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "format": "date-time",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Since"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecurityNews"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nicht angemeldet"
+          },
+          "404": {
+            "description": "Nicht gefunden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "portfolio nicht erreichbar"
+          }
+        },
+        "summary": "Security News",
+        "tags": [
+          "depots"
         ]
       }
     }

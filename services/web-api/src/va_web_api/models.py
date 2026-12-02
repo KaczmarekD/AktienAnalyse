@@ -10,9 +10,10 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
 from va_contracts.events.v1.ranking import ValueTrapReason
+from va_contracts.news import NewsKind, NewsMatchedBy, NewsRelevance
 from va_contracts.portfolio import (
     MAX_FILE_BYTES,
     MAX_LINES,
@@ -748,6 +749,60 @@ class DepotComparison(_Model):
     scoring_run_id: int | None
     as_of: date | None
     candidates: list[ComparisonCandidate]
+
+
+class NewsLink(_Model):
+    """D6.5: wozu eine Meldung im Depot gehoert. ``matched_by``: von der Quelle genannt
+    (``source_symbol``), aus einer Pflichtmitteilung (``disclosure``) oder per Namensabgleich
+    (``name``, im UI gekennzeichnet); ``relevance``: Hauptthema oder Erwaehnung (NEWS-13)."""
+
+    isin: str
+    matched_by: NewsMatchedBy
+    relevance: NewsRelevance
+    confidence: float
+
+
+class NewsItem(_Model):
+    """D6.5: eine Meldung ohne Volltext (NEWS-01); ``url`` nur mit http(s). ``new``: nach der
+    Marke "gelesen bis" eingegangen."""
+
+    news_id: int
+    title: str
+    url: str
+    source: str
+    published_at: datetime
+    kind: NewsKind
+    language: str
+    snippet: str | None
+    received_at: datetime
+    new: bool
+    links: list[NewsLink]
+
+
+class DepotNews(_Model):
+    """D6.5: die News zu den Positionen eines Depots, neueste zuerst."""
+
+    depot_id: int
+    read_until: datetime | None
+    items: list[NewsItem]
+
+
+class SecurityNews(_Model):
+    """D6.5: die News zu einem Wertpapier aus den eigenen Depots, neueste zuerst."""
+
+    isin: str
+    read_until: datetime | None
+    items: list[NewsItem]
+
+
+class MarkNewsRead(_Model):
+    """D6.5: die Marke "gelesen bis" mit Zeitzone; leer oder in der Zukunft: jetzt."""
+
+    read_until: AwareDatetime | None = None
+
+
+class NewsRead(_Model):
+    read_until: datetime
 
 
 class HintRule(_Model):

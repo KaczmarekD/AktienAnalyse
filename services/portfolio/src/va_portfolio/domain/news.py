@@ -72,6 +72,15 @@ class DepotNews:
 
 
 @dataclass(frozen=True)
+class SecurityNews:
+    """D6.5: die News zu einem Wertpapier aus den eigenen Depots."""
+
+    isin: str
+    read_until: datetime | None
+    items: list[DepotNewsItem]
+
+
+@dataclass(frozen=True)
 class ReadMarker:
     """Die Marke "gelesen bis" (``news_read_marker``); gueltig ist die juengste."""
 

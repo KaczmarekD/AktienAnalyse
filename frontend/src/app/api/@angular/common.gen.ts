@@ -29,6 +29,8 @@ import type {
   DepotHintsResponse,
   DepotHistoryData,
   DepotHistoryResponse,
+  DepotNewsData,
+  DepotNewsResponse,
   DisableUserData,
   DisableUserResponse,
   EnableUserData,
@@ -81,6 +83,8 @@ import type {
   LoginResponse,
   LogoutData,
   LogoutResponse,
+  MarkNewsReadData,
+  MarkNewsReadResponse,
   MeData,
   MeResponse,
   PreviewImportData,
@@ -103,6 +107,8 @@ import type {
   SaveTargetAllocationResponse,
   SearchSecuritiesData,
   SearchSecuritiesResponse,
+  SecurityNewsData,
+  SecurityNewsResponse,
   StartRunData,
   StartRunResponse,
   UpdateDepotData,
@@ -486,6 +492,37 @@ export const previewImportRequest = <ThrowOnError extends boolean = false>(
     responseStyle: 'data',
     method: 'POST',
     url: '/api/v1/depots/{depot_id}/import/preview',
+    ...options,
+  });
+
+/**
+ * Depot News
+ *
+ * D6.5 (NEWS-07): die Meldungen zu den Positionen des neuesten Depotstands, neueste zuerst,
+ * mit Zuordnungen und "neu seit der Marke"; 404 fuer ein Wertpapier, das nicht im Depot steht.
+ */
+export const depotNewsRequest = <ThrowOnError extends boolean = false>(
+  options: Options<DepotNewsData, ThrowOnError>,
+): HttpRequest<DepotNewsResponse> =>
+  (options?.client ?? client).requestOptions<DepotNewsResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'GET',
+    url: '/api/v1/depots/{depot_id}/news',
+    ...options,
+  });
+
+/**
+ * Mark News Read
+ *
+ * D6.5: die Marke "gelesen bis" fuer die News des Depots; leer oder in der Zukunft: jetzt.
+ */
+export const markNewsReadRequest = <ThrowOnError extends boolean = false>(
+  options: Options<MarkNewsReadData, ThrowOnError>,
+): HttpRequest<MarkNewsReadResponse> =>
+  (options?.client ?? client).requestOptions<MarkNewsReadResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'POST',
+    url: '/api/v1/depots/{depot_id}/news/read',
     ...options,
   });
 
@@ -899,6 +936,22 @@ export const getSecurityRequest = <ThrowOnError extends boolean = false>(
   });
 
 /**
+ * Security News
+ *
+ * D6.5: die Meldungen zu einem Wertpapier; 404, wenn es in keinem eigenen aktiven Depot
+ * steht (wie ein unbekanntes).
+ */
+export const securityNewsRequest = <ThrowOnError extends boolean = false>(
+  options: Options<SecurityNewsData, ThrowOnError>,
+): HttpRequest<SecurityNewsResponse> =>
+  (options?.client ?? client).requestOptions<SecurityNewsResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'GET',
+    url: '/api/v1/securities/{isin}/news',
+    ...options,
+  });
+
+/**
  * List Users
  *
  * Alle Konten in der Reihenfolge, in der sie angelegt wurden.
@@ -1224,6 +1277,33 @@ export const previewImportResource = <ThrowOnError extends boolean = false>(
   httpResource<PreviewImportResponse>(() => {
     const opts = options ? options() : undefined;
     return opts ? previewImportRequest(opts) : undefined;
+  });
+
+/**
+ * Depot News
+ *
+ * D6.5 (NEWS-07): die Meldungen zu den Positionen des neuesten Depotstands, neueste zuerst,
+ * mit Zuordnungen und "neu seit der Marke"; 404 fuer ein Wertpapier, das nicht im Depot steht.
+ */
+export const depotNewsResource = <ThrowOnError extends boolean = false>(
+  options: () => Options<DepotNewsData, ThrowOnError> | undefined,
+) =>
+  httpResource<DepotNewsResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? depotNewsRequest(opts) : undefined;
+  });
+
+/**
+ * Mark News Read
+ *
+ * D6.5: die Marke "gelesen bis" fuer die News des Depots; leer oder in der Zukunft: jetzt.
+ */
+export const markNewsReadResource = <ThrowOnError extends boolean = false>(
+  options: () => Options<MarkNewsReadData, ThrowOnError> | undefined,
+) =>
+  httpResource<MarkNewsReadResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? markNewsReadRequest(opts) : undefined;
   });
 
 /**
@@ -1577,4 +1657,18 @@ export const getSecurityResource = <ThrowOnError extends boolean = false>(
   httpResource<GetSecurityResponse>(() => {
     const opts = options ? options() : undefined;
     return opts ? getSecurityRequest(opts) : undefined;
+  });
+
+/**
+ * Security News
+ *
+ * D6.5: die Meldungen zu einem Wertpapier; 404, wenn es in keinem eigenen aktiven Depot
+ * steht (wie ein unbekanntes).
+ */
+export const securityNewsResource = <ThrowOnError extends boolean = false>(
+  options: () => Options<SecurityNewsData, ThrowOnError> | undefined,
+) =>
+  httpResource<SecurityNewsResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? securityNewsRequest(opts) : undefined;
   });

@@ -44,6 +44,7 @@ import {
 import { DepotDialog } from './depot-dialog';
 import { AnalysisPanel } from './analysis-panel';
 import { HintsPanel } from './hints-panel';
+import { NewsPanel } from './news-panel';
 import { HoldingsEditor } from './holdings-editor';
 import { ImportPanel } from './import-panel';
 
@@ -68,6 +69,7 @@ import { ImportPanel } from './import-panel';
     DecPipe,
     EurPipe,
     HintsPanel,
+    NewsPanel,
     HoldingsEditor,
     ImportPanel,
     MatButtonModule,
@@ -126,6 +128,8 @@ export class DepotPage {
   protected readonly positions = computed(() => this.valuation()?.positions ?? []);
   protected readonly archived = computed(() => this.depot()?.status === 'archived');
   /** Namen aus der Bewertung, für den Editor */
+  /** D6.5: die ISINs der Positionen, für den Filter der News. */
+  protected readonly isins = computed(() => this.positions().map((position) => position.isin));
   protected readonly names = computed(() =>
     Object.fromEntries(
       this.positions()

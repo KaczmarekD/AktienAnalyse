@@ -40,6 +40,9 @@ import type {
   DepotHistoryData,
   DepotHistoryErrors,
   DepotHistoryResponses,
+  DepotNewsData,
+  DepotNewsErrors,
+  DepotNewsResponses,
   DisableUserData,
   DisableUserErrors,
   DisableUserResponses,
@@ -120,6 +123,9 @@ import type {
   LogoutData,
   LogoutErrors,
   LogoutResponses,
+  MarkNewsReadData,
+  MarkNewsReadErrors,
+  MarkNewsReadResponses,
   MeData,
   MeErrors,
   MeResponses,
@@ -153,6 +159,9 @@ import type {
   SearchSecuritiesData,
   SearchSecuritiesErrors,
   SearchSecuritiesResponses,
+  SecurityNewsData,
+  SecurityNewsErrors,
+  SecurityNewsResponses,
   StartRunData,
   StartRunErrors,
   StartRunResponses,
@@ -188,6 +197,9 @@ import {
   zDepotHintsResponse,
   zDepotHistoryPath,
   zDepotHistoryResponse,
+  zDepotNewsPath,
+  zDepotNewsQuery,
+  zDepotNewsResponse,
   zDisableUserPath,
   zDisableUserResponse,
   zEnableUserPath,
@@ -236,6 +248,9 @@ import {
   zLoginBody,
   zLoginResponse,
   zLogoutResponse,
+  zMarkNewsReadBody,
+  zMarkNewsReadPath,
+  zMarkNewsReadResponse,
   zMeResponse,
   zPreviewImportBody,
   zPreviewImportPath,
@@ -267,6 +282,9 @@ import {
   zSaveTargetAllocationResponse,
   zSearchSecuritiesQuery,
   zSearchSecuritiesResponse,
+  zSecurityNewsPath,
+  zSecurityNewsQuery,
+  zSecurityNewsResponse,
   zStartRunBody,
   zStartRunResponse,
   zUpdateDepotBody,
@@ -882,6 +900,55 @@ export const previewImport = <ThrowOnError extends boolean = false>(
         .parseAsync(data),
     responseValidator: async (data) => await zPreviewImportResponse.parseAsync(data),
     url: '/api/v1/depots/{depot_id}/import/preview',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+/**
+ * Depot News
+ *
+ * D6.5 (NEWS-07): die Meldungen zu den Positionen des neuesten Depotstands, neueste zuerst,
+ * mit Zuordnungen und "neu seit der Marke"; 404 fuer ein Wertpapier, das nicht im Depot steht.
+ */
+export const depotNews = <ThrowOnError extends boolean = false>(
+  options: Options<DepotNewsData, ThrowOnError>,
+): RequestResult<DepotNewsResponses, DepotNewsErrors, ThrowOnError> =>
+  (options.client ?? client).get<DepotNewsResponses, DepotNewsErrors, ThrowOnError>({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zDepotNewsPath,
+          query: zDepotNewsQuery.optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zDepotNewsResponse.parseAsync(data),
+    url: '/api/v1/depots/{depot_id}/news',
+    ...options,
+  });
+
+/**
+ * Mark News Read
+ *
+ * D6.5: die Marke "gelesen bis" fuer die News des Depots; leer oder in der Zukunft: jetzt.
+ */
+export const markNewsRead = <ThrowOnError extends boolean = false>(
+  options: Options<MarkNewsReadData, ThrowOnError>,
+): RequestResult<MarkNewsReadResponses, MarkNewsReadErrors, ThrowOnError> =>
+  (options.client ?? client).post<MarkNewsReadResponses, MarkNewsReadErrors, ThrowOnError>({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zMarkNewsReadBody,
+          path: zMarkNewsReadPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zMarkNewsReadResponse.parseAsync(data),
+    url: '/api/v1/depots/{depot_id}/news/read',
     ...options,
     headers: {
       'Content-Type': 'application/json',
@@ -1540,5 +1607,28 @@ export const getSecurity = <ThrowOnError extends boolean = false>(
         .parseAsync(data),
     responseValidator: async (data) => await zGetSecurityResponse.parseAsync(data),
     url: '/api/v1/securities/{isin}',
+    ...options,
+  });
+
+/**
+ * Security News
+ *
+ * D6.5: die Meldungen zu einem Wertpapier; 404, wenn es in keinem eigenen aktiven Depot
+ * steht (wie ein unbekanntes).
+ */
+export const securityNews = <ThrowOnError extends boolean = false>(
+  options: Options<SecurityNewsData, ThrowOnError>,
+): RequestResult<SecurityNewsResponses, SecurityNewsErrors, ThrowOnError> =>
+  (options.client ?? client).get<SecurityNewsResponses, SecurityNewsErrors, ThrowOnError>({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zSecurityNewsPath,
+          query: zSecurityNewsQuery.optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zSecurityNewsResponse.parseAsync(data),
+    url: '/api/v1/securities/{isin}/news',
     ...options,
   });

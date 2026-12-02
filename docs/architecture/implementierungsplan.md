@@ -4498,6 +4498,27 @@ Spezifikation: [depot/news.md](depot/news.md), Quellen:
   letzten Besuch“, Namensabgleich gekennzeichnet, Link „Weitere News suchen“ (Google-News-Suche,
   vom System nicht abgerufen); Playwright mit axe.
 - **Review:** `/code-review high`, `/security-review` (externe Links, Texte aus fremden Quellen).
+- **Umgesetzt (29.11.2026):** wie im Entwurf, dazu:
+  - RPC `portfolio.securities.news` für `GET /securities/{isin}/news`: nur mit dem Wertpapier im
+    neuesten Depotstand eines eigenen aktiven Depots, „neu“ gegen die jüngste Marke dieser
+    Depots. Je Depot zusätzlich der Filter `isin`.
+  - Filter nach Art, Wertpapier und Zeitraum beim Server, nach Quelle in der geladenen Liste
+    (höchstens 100 Meldungen). Die Marke „gelesen bis“ setzt die Ansicht nach dem ersten Laden.
+  - „Weitere News suchen“ erscheint, sobald ein Wertpapier gewählt ist; ohne neues Icon (das Set
+    liegt im Start-Bundle), Start-Bundle 497,06 kB.
+  - Tests: `tests/test_depots_api.py` (`TestNews`), `test_authz.py` (Sitzungspflicht auch für
+    `/securities/{isin}/news`), `news-panel.spec.ts`, Playwright `e2e/depots.spec.ts` (leerer
+    Zustand, Filter, axe hell und dunkel, ein fremder Nutzer bekommt 404).
+  - Sichtprüfung mit einem Wegwerf-Server (Depots und News im Speicher): Marke, Filter, Links,
+    axe hell und dunkel ohne Befund.
+  - **Review (`/code-review high`):** behoben, dass ein Zeitpunkt ohne Zone (`since`,
+    `read_until`) einen 500 ergab (jetzt 422 im web-api, in portfolio als UTC), dass die Marke
+    „jetzt“ Meldungen als gelesen markierte, die nach dem Laden eingingen (jetzt der jüngste
+    Eingang der geladenen Meldungen), dass der Filter Wertpapiere ohne Namen nicht kannte und
+    dass „Namensabgleich“ ohne Abstand stand.
+  - **E2E in der CI:** axe fand zu kontrastarme Beschriftungen der Filter: Die Ansicht nahm
+    `FORM_FIELD_DEFAULTS` (Felder mit Rand) nicht in ihre `providers`. Lokal nachgestellt mit
+    dem installierten Chrome (`channel: 'chrome'`), danach alle 12 Browser-Tests grün.
 
 **D6.6 GDELT als Ersatzquelle** (NEWS-10, Soll)
 - **Test:** Adapter GDELT DOC 2.0 (höchstens eine Anfrage je 5 s, Sprachen Deutsch und Englisch,

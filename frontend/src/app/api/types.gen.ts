@@ -700,6 +700,26 @@ export type DepotHints = {
 };
 
 /**
+ * DepotNews
+ *
+ * D6.5: die News zu den Positionen eines Depots, neueste zuerst.
+ */
+export type DepotNews = {
+  /**
+   * Depot Id
+   */
+  depot_id: number;
+  /**
+   * Items
+   */
+  items: Array<NewsItem>;
+  /**
+   * Read Until
+   */
+  read_until: string | null;
+};
+
+/**
  * DepotQuality
  *
  * Wertgewichtet ueber die Aktien mit Score; ``covered``: Anteil ihres Werts mit Composite.
@@ -1554,6 +1574,18 @@ export type LoginRequest = {
 };
 
 /**
+ * MarkNewsRead
+ *
+ * D6.5: die Marke "gelesen bis" mit Zeitzone; leer oder in der Zukunft: jetzt.
+ */
+export type MarkNewsRead = {
+  /**
+   * Read Until
+   */
+  read_until?: string | null;
+};
+
+/**
  * MaturityYear
  */
 export type MaturityYear = {
@@ -1629,6 +1661,95 @@ export type NewAccount = {
    * Username
    */
   username: string;
+};
+
+/**
+ * NewsItem
+ *
+ * D6.5: eine Meldung ohne Volltext (NEWS-01); ``url`` nur mit http(s). ``new``: nach der
+ * Marke "gelesen bis" eingegangen.
+ */
+export type NewsItem = {
+  /**
+   * Kind
+   */
+  kind: 'adhoc' | 'directors_dealings' | 'voting_rights' | 'company' | 'press';
+  /**
+   * Language
+   */
+  language: string;
+  /**
+   * Links
+   */
+  links: Array<NewsLink>;
+  /**
+   * New
+   */
+  new: boolean;
+  /**
+   * News Id
+   */
+  news_id: number;
+  /**
+   * Published At
+   */
+  published_at: string;
+  /**
+   * Received At
+   */
+  received_at: string;
+  /**
+   * Snippet
+   */
+  snippet: string | null;
+  /**
+   * Source
+   */
+  source: string;
+  /**
+   * Title
+   */
+  title: string;
+  /**
+   * Url
+   */
+  url: string;
+};
+
+/**
+ * NewsLink
+ *
+ * D6.5: wozu eine Meldung im Depot gehoert. ``matched_by``: von der Quelle genannt
+ * (``source_symbol``), aus einer Pflichtmitteilung (``disclosure``) oder per Namensabgleich
+ * (``name``, im UI gekennzeichnet); ``relevance``: Hauptthema oder Erwaehnung (NEWS-13).
+ */
+export type NewsLink = {
+  /**
+   * Confidence
+   */
+  confidence: number;
+  /**
+   * Isin
+   */
+  isin: string;
+  /**
+   * Matched By
+   */
+  matched_by: 'source_symbol' | 'disclosure' | 'name';
+  /**
+   * Relevance
+   */
+  relevance: 'main' | 'mention';
+};
+
+/**
+ * NewsRead
+ */
+export type NewsRead = {
+  /**
+   * Read Until
+   */
+  read_until: string;
 };
 
 /**
@@ -2824,6 +2945,26 @@ export type SecurityHit = {
    * Source
    */
   source: string;
+};
+
+/**
+ * SecurityNews
+ *
+ * D6.5: die News zu einem Wertpapier aus den eigenen Depots, neueste zuerst.
+ */
+export type SecurityNews = {
+  /**
+   * Isin
+   */
+  isin: string;
+  /**
+   * Items
+   */
+  items: Array<NewsItem>;
+  /**
+   * Read Until
+   */
+  read_until: string | null;
 };
 
 /**
@@ -4109,6 +4250,107 @@ export type PreviewImportResponses = {
 
 export type PreviewImportResponse = PreviewImportResponses[keyof PreviewImportResponses];
 
+export type DepotNewsData = {
+  body?: never;
+  path: {
+    /**
+     * Depot Id
+     */
+    depot_id: number;
+  };
+  query?: {
+    /**
+     * Kind
+     */
+    kind?: Array<'adhoc' | 'directors_dealings' | 'voting_rights' | 'company' | 'press'>;
+    /**
+     * Since
+     */
+    since?: string | null;
+    /**
+     * Limit
+     */
+    limit?: number;
+    /**
+     * Isin
+     */
+    isin?: string | null;
+  };
+  url: '/api/v1/depots/{depot_id}/news';
+};
+
+export type DepotNewsErrors = {
+  /**
+   * Nicht angemeldet
+   */
+  401: unknown;
+  /**
+   * Nicht gefunden
+   */
+  404: unknown;
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+  /**
+   * portfolio nicht erreichbar
+   */
+  503: unknown;
+};
+
+export type DepotNewsError = DepotNewsErrors[keyof DepotNewsErrors];
+
+export type DepotNewsResponses = {
+  /**
+   * Successful Response
+   */
+  200: DepotNews;
+};
+
+export type DepotNewsResponse = DepotNewsResponses[keyof DepotNewsResponses];
+
+export type MarkNewsReadData = {
+  body: MarkNewsRead;
+  path: {
+    /**
+     * Depot Id
+     */
+    depot_id: number;
+  };
+  query?: never;
+  url: '/api/v1/depots/{depot_id}/news/read';
+};
+
+export type MarkNewsReadErrors = {
+  /**
+   * Nicht angemeldet
+   */
+  401: unknown;
+  /**
+   * Nicht gefunden
+   */
+  404: unknown;
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+  /**
+   * portfolio nicht erreichbar
+   */
+  503: unknown;
+};
+
+export type MarkNewsReadError = MarkNewsReadErrors[keyof MarkNewsReadErrors];
+
+export type MarkNewsReadResponses = {
+  /**
+   * Successful Response
+   */
+  200: NewsRead;
+};
+
+export type MarkNewsReadResponse = MarkNewsReadResponses[keyof MarkNewsReadResponses];
+
 export type DepotComparisonData = {
   body?: never;
   path: {
@@ -5160,3 +5402,58 @@ export type GetSecurityResponses = {
 };
 
 export type GetSecurityResponse = GetSecurityResponses[keyof GetSecurityResponses];
+
+export type SecurityNewsData = {
+  body?: never;
+  path: {
+    /**
+     * Isin
+     */
+    isin: string;
+  };
+  query?: {
+    /**
+     * Kind
+     */
+    kind?: Array<'adhoc' | 'directors_dealings' | 'voting_rights' | 'company' | 'press'>;
+    /**
+     * Since
+     */
+    since?: string | null;
+    /**
+     * Limit
+     */
+    limit?: number;
+  };
+  url: '/api/v1/securities/{isin}/news';
+};
+
+export type SecurityNewsErrors = {
+  /**
+   * Nicht angemeldet
+   */
+  401: unknown;
+  /**
+   * Nicht gefunden
+   */
+  404: unknown;
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+  /**
+   * portfolio nicht erreichbar
+   */
+  503: unknown;
+};
+
+export type SecurityNewsError = SecurityNewsErrors[keyof SecurityNewsErrors];
+
+export type SecurityNewsResponses = {
+  /**
+   * Successful Response
+   */
+  200: SecurityNews;
+};
+
+export type SecurityNewsResponse = SecurityNewsResponses[keyof SecurityNewsResponses];
