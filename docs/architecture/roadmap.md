@@ -314,7 +314,7 @@ Spezifikation: [depot/README.md](depot/README.md). Details:
   - [x] D6.3 Abruf alle vier Stunden (`3e587d4`; `NewsScheduler` im web-api, Migration 0035 `web.news_request`, Events `marketdata.news.requested` und `news.collected`, Consumer `market-data` filtert die Anfrage, Yahoo höchstens 10 Minuten; NAS: optional `NEWS_SCHEDULE` in der `.env`, market-data gleicht seinen Consumer beim Start an)
   - [x] D6.4 News in portfolio und Hinweise (`67c1653`; `news_view` und `news_read_marker` (Migration 0036), Event `portfolio.news.matched` an `user:<id>`, HIN-N01/N02 je Meldung ein Hinweis, RPCs `portfolio.depots.news` und `…news.read`, `/me/export` mit den Marken, nur Links mit `http(s)`; Security-Review ohne Befund; NAS: nichts Neues in der `.env`, portfolio gleicht seinen Consumer beim Start an)
   - [x] D6.5 Endpunkte und Ansicht „News“ (`c3305bf`; `…/news`, `…/news/read`, `GET /securities/{isin}/news` mit RPC `portfolio.securities.news`, Bereich „News“ im Depot und in Beobachtungslisten, Playwright mit axe; Security-Review ohne Befund; keine Migration; NAS: nichts Neues in der `.env`)
-  - [ ] D6.6 GDELT als Ersatzquelle (Soll)
+  - [x] D6.6 GDELT als Ersatzquelle (Soll) (`2cfd7b1`; `GdeltNews` als Ersatzquelle nur für Aktien ohne Treffer bei yfinance, Namensabgleich über die Schlagzeile, ein 429 beendet den Abruf; keine Migration; NAS: optional `NEWS_GDELT=false` in der `.env`)
   - [ ] D6.7 EQS-Postfach per IMAP (Soll, braucht ein Postfach)
 - [ ] D7 Berichte mit eigenem Intervall
 - [ ] D8 depot-gateway, Port `DepotSource`, Datei-Adapter 🔒
