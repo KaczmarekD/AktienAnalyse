@@ -2,7 +2,7 @@
 
 ``ReportScheduleV1`` beschreibt, wann ein Abo faellig ist (BER-02). Die Rechnung steht im web-api
 (``va_web_api.reports.schedule``); hier nur Felder und Grenzen, damit API, Events und Speicher
-dasselbe Format haben.
+dasselbe Format haben. Seit D7.3 auch Art und Stufen eines Slots (ein Bericht zu einem Termin).
 """
 
 from __future__ import annotations
@@ -31,6 +31,12 @@ REPORT_MODULES: tuple[ReportModule, ...] = (
 # D7.2: aktiv, pausiert, beendet (beendet heißt inaktiv, nicht gelöscht; BER-09)
 SubscriptionStatus = Literal["active", "paused", "ended"]
 MAX_MONTH_DAY = 28  # jeder Monat hat ihn; das Monatsende deckt ``last_trading_day`` ab
+MAX_TIMEZONE = 64  # Laenge eines Namens der Zeitzonen-Datenbank
+# D7.3: Art eines Slots: nach Termin, Sofortmeldung (D7.7), „Jetzt senden“ (D7.6)
+SlotKind = Literal["scheduled", "alert", "manual"]
+# D7.3: Stufen der Kette, die scheitern koennen (``va.digest.run.failed``)
+DigestStage = Literal["web-api", "portfolio", "notification"]
+MAX_DIGEST_ATTEMPTS = 3  # Versuche je Slot (BER-05): der erste und zwei Wiederholungen
 
 
 class ReportScheduleV1(Contract):
@@ -45,7 +51,7 @@ class ReportScheduleV1(Contract):
 
     kind: ScheduleKind
     at: time = time(7, 0)
-    timezone: str = Field(default="Europe/Berlin", max_length=64)
+    timezone: str = Field(default="Europe/Berlin", max_length=MAX_TIMEZONE)
     weekday: int | None = Field(default=None, ge=0, le=6)
     every_days: int | None = Field(default=None, ge=1, le=MAX_EVERY_DAYS)
     anchor: date | None = None

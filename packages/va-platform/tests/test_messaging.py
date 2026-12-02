@@ -24,6 +24,22 @@ def test_consumer_filters_are_subjects_of_durable_events():
     assert filters <= durable
 
 
+def test_an_exact_filter_is_created_with_its_name():
+    """D7.3: Mit ``name`` legt nats-py den Consumer ueber CONSUMER.CREATE.<stream>.<name>.<filter>
+    an; nats.conf kann dann genau diesen Filter erlauben."""
+    from va_platform.nats import CONSUMERS_BY_NAME, ConsumerSpec
+
+    spec = CONSUMERS_BY_NAME["portfolio-private"]
+    assert spec.exact_filter
+    config = spec.config()
+    assert (config.name, config.durable_name) == ("portfolio-private", "portfolio-private")
+    assert config.filter_subject == "priv.va.digest.run.requested"
+    assert CONSUMERS_BY_NAME["portfolio"].config().name is None
+    for subjects in (("priv.va.>",), ("priv.va.a.b", "priv.va.c.d"), ("priv.va.*.requested",)):
+        with pytest.raises(ValueError, match="exact_filter"):
+            ConsumerSpec("x", subjects, exact_filter=True)
+
+
 class _NoSession:
     def execute(self, *_args: Any, **_kwargs: Any) -> None:
         pytest.fail("ein fluechtiges Event darf nichts schreiben")

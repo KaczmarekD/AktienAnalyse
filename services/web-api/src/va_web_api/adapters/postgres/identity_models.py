@@ -23,14 +23,16 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
-from va_contracts.reports import SubscriptionStatus
+from va_contracts.reports import SlotKind, SubscriptionStatus
 from va_platform.db import Base, in_values
 from va_platform.messaging import InboxMixin, OutboxMixin, outbox_table_args
 
 from ...identity.domain import LOGIN_REASONS, REVOKE_REASONS, ROLES, STATUSES
+from ...reports.slots import SLOT_STATES
 
 SCHEMA = "identity"
 SUBSCRIPTION_STATUSES: tuple[str, ...] = get_args(SubscriptionStatus)
+SLOT_KINDS: tuple[str, ...] = get_args(SlotKind)
 
 
 class UserAccount(Base):
@@ -146,7 +148,8 @@ class IdentityInbox(InboxMixin, Base):
 
 
 class IdentityOutbox(OutboxMixin, Base):
-    """Ab D1.6 die Bestaetigungsmail (``priv.va.identity.email_confirmation.requested``)."""
+    """Ab D1.6 die Bestaetigungsmail (``priv.va.identity.email_confirmation.requested``), ab D7.3
+    die Anfragen der Depotberichte (``priv.va.digest.run.requested``)."""
 
     __table_args__ = outbox_table_args(SCHEMA)
 
@@ -222,3 +225,43 @@ class ReportSubscriptionVersion(Base):
     alerts: Mapped[bool]
     status: Mapped[str]
     created_at: Mapped[datetime]
+
+
+class ReportSlot(Base):
+    """D7.3 (BER-04, BER-05): ein Bericht zu einem Termin eines Abos, eindeutig je Abo, Art und
+    Termin. Der Zeitraum steht fest, auch fuer Wiederholungen."""
+
+    __tablename__ = "report_slot"
+    __table_args__ = (
+        UniqueConstraint("subscription_id", "kind", "due_at"),
+        CheckConstraint(in_values("kind", SLOT_KINDS), name="kind"),
+        {"schema": SCHEMA},
+    )
+
+    id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
+    subscription_id: Mapped[int] = mapped_column(ForeignKey(f"{SCHEMA}.report_subscription.id"))
+    kind: Mapped[str]
+    due_at: Mapped[datetime]
+    period_from: Mapped[datetime]
+    period_to: Mapped[datetime]
+    created_at: Mapped[datetime]
+
+
+class ReportSlotEvent(Base):
+    """D7.3: Zustand eines Versuchs (angefordert, verschickt, gescheitert); gueltig der juengste.
+    Ohne Inhalte, ``reason`` nur die Art des Fehlers."""
+
+    __tablename__ = "report_slot_event"
+    __table_args__ = (
+        UniqueConstraint("slot_id", "attempt", "state"),
+        CheckConstraint(in_values("state", SLOT_STATES), name="state"),
+        {"schema": SCHEMA},
+    )
+
+    id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
+    slot_id: Mapped[int] = mapped_column(ForeignKey(f"{SCHEMA}.report_slot.id"))
+    state: Mapped[str]
+    attempt: Mapped[int]
+    stage: Mapped[str | None]
+    reason: Mapped[str | None]
+    at: Mapped[datetime]

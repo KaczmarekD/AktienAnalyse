@@ -4619,6 +4619,40 @@ Pakete; D7.7 (Sofortmeldung, BER-10) ist Soll, BER-12 und BER-13 (Kann) sind nic
   `va.digest.run.failed` öffnet den Slot wieder, höchstens dreimal; Höchstalter der Kette 24 h.
   `nats.conf`, Consumer, `events.md`.
 - **Review:** `/code-review high`, `/security-review` (private Events).
+- **Umgesetzt (02.12.2026):** wie im Entwurf, dazu:
+  - Migration 0039 (`report_slot` mit festem Zeitraum, `report_slot_event` mit `reason`, eindeutig
+    je Slot, Versuch und Zustand), `PostgresSlotStore`, `MemorySlotStore` für Tests.
+  - `ReportScheduler` (`va_web_api.reports.slots`) im Takt der Runs: Kandidaten nur aktive Abos
+    aktiver Konten mit Adresse (Befund aus D7.2); ein Termin vor der jüngsten Version des Abos
+    zählt nicht; Zeitraum ab dem letzten verschickten Bericht vor dem Termin.
+  - Wiederholung nach `RETRY_DELAY` (5 Minuten), höchstens drei Versuche, nur für Slots bis
+    `REPORT_GRACE` alt und Abos, die noch Kandidat sind; nach 24 h ohne Antwort gescheitert
+    (Stufe `web-api`, Grund `timeout`).
+  - Contracts `DigestRunRequestedV1` (privat, mit `attempt` und `timezone`) und
+    `DigestRunFailedV1` (mit `attempt`, Grund höchstens 200 Zeichen), Slot-Arten und Stufen in
+    `va_contracts.reports`.
+  - Der Event-Consumer des web-api nimmt `handlers` je Event-Typ (`event_handler`), vor der
+    Transaktion in `web`; `va.digest.run.failed` geht an `ReportScheduler.record`.
+  - NATS: Consumer `portfolio-private` mit `exact_filter` (angelegt über
+    `CONSUMER.CREATE.<stream>.<name>.<filter>`). Das Recht in `nats.conf` gilt nur für diesen
+    Filter, kein `DURABLE.CREATE`, sonst läse portfolio die Bestätigungsmails mit.
+    `va.digest.run.failed` senden portfolio und notification.
+  - `/me/export` mit `report_slots` (additiv), Löschkommando mit beiden Tabellen; die Anfragen in
+    der Outbox tragen `user_id` und fallen mit dem Konto.
+  - Tests: `services/web-api/tests/test_report_slots.py` (Scheduler), DB
+    `tests/db/web_api/test_report_slots.py`, Handler über NATS in `test_event_manager_nats.py`,
+    Rechte in `tests/test_nats_permissions.py` (`TestDigestRequests`), Contracts.
+  - **Review (`/code-review high`):** behoben, dass ohne je verschickten Bericht der Zeitraum
+    eines endgültig gescheiterten ersten Slots fehlte (jetzt ab dem Beginn des ersten Slots,
+    `SlotStore.first_start`) und dass ein spät angelegter Slot bis fast 12 h nach dem Termin
+    wiederholt wurde (jetzt höchstens `REPORT_GRACE` nach dem Termin). `events.md` sagt, dass
+    `portfolio-private` bis D7.4 niemand liest.
+  - **Review (`/security-review`):** ohne Befund über der Schwelle. Für D7.4 offen: portfolio
+    darf `VA_PRIVATE` anlegen (`STREAM.CREATE`), wie notification. Die Rechte prüfen nur das
+    Subject, nicht den Inhalt; wer den Stream zuerst anlegt, bestimmt also Weiterleitungen
+    (`republish`) und Umschreibungen. Ein übernommenes portfolio könnte so die
+    Bestätigungsmails mitlesen. Wenn portfolio den Consumer selbst anlegt, nur `STREAM.INFO`
+    geben (anlegen nur das web-api als Sender) und warten, bis der Stream da ist.
 
 **D7.4 portfolio stellt den Bericht zusammen** (Bausteine)
 - **Test:** Consumer `portfolio-private` (`VA_PRIVATE`) mit `priv.va.digest.run.requested`;

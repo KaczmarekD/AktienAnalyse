@@ -12,6 +12,8 @@ from .payloads import (
     CoverageChangedV1,
     CoverageFetchedV1,
     DepotChangedV1,
+    DigestRunFailedV1,
+    DigestRunRequestedV1,
     EmailConfirmationRequestedV1,
     FetchProgressedV1,
     NewsCollectedV1,
@@ -112,6 +114,13 @@ NEWS_COLLECTED = EventSpec("marketdata.news.collected", NewsCollectedV1, max_age
 # D6.4: neue Meldungen zu einem Depot, an den Besitzer
 NEWS_MATCHED = EventSpec("portfolio.news.matched", NewsMatchedV1, max_age=timedelta(hours=24))
 
+# D7.3: Depotberichte. Anfrage privat wie die Bestaetigung (Adresse, Depots); die ganze Kette
+# wartet bis zu 24 h (NAS-Neustart), nicht nur RUN_TIMEOUT_MINUTES
+DIGEST_RUN_REQUESTED = EventSpec(
+    "digest.run.requested", DigestRunRequestedV1, private=True, max_age=timedelta(hours=24)
+)
+DIGEST_RUN_FAILED = EventSpec("digest.run.failed", DigestRunFailedV1, max_age=timedelta(hours=24))
+
 EVENTS: dict[str, EventSpec[Any]] = {
     spec.type: spec
     for spec in (
@@ -135,6 +144,8 @@ EVENTS: dict[str, EventSpec[Any]] = {
         NEWS_REQUESTED,
         NEWS_COLLECTED,
         NEWS_MATCHED,
+        DIGEST_RUN_REQUESTED,
+        DIGEST_RUN_FAILED,
     )
 }
 

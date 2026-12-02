@@ -1,0 +1,45 @@
+{
+  "description": "Jede Stufe -> web-api (D7.3): ein Versuch eines Slots ist gescheitert.\n\nLiegt im Stream ``VA_EVENTS`` (30 Tage, im Backup): keine Adresse, keine Inhalte, nur IDs und\nein kurzer Grund (Art des Fehlers, etwa ``no_market_data`` oder der Name der Ausnahme). Das\nweb-api versucht es hoechstens ``MAX_DIGEST_ATTEMPTS``-mal.",
+  "properties": {
+    "attempt": {
+      "maximum": 3,
+      "minimum": 1,
+      "title": "Attempt",
+      "type": "integer"
+    },
+    "reason": {
+      "maxLength": 200,
+      "minLength": 1,
+      "title": "Reason",
+      "type": "string"
+    },
+    "slot_id": {
+      "minimum": 1,
+      "title": "Slot Id",
+      "type": "integer"
+    },
+    "stage": {
+      "enum": [
+        "web-api",
+        "portfolio",
+        "notification"
+      ],
+      "title": "Stage",
+      "type": "string"
+    },
+    "subscription_id": {
+      "minimum": 1,
+      "title": "Subscription Id",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "subscription_id",
+    "slot_id",
+    "attempt",
+    "stage",
+    "reason"
+  ],
+  "title": "DigestRunFailedV1",
+  "type": "object"
+}

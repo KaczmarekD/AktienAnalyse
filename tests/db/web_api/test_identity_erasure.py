@@ -23,6 +23,8 @@ from va_contracts.reports import ReportScheduleV1
 from va_web_api.adapters.postgres.identity_erasure import UnknownAccount, erase_user
 from va_web_api.adapters.postgres.identity_store import PostgresIdentityStore
 from va_web_api.adapters.postgres.report_store import PostgresSubscriptionStore
+from va_web_api.adapters.postgres.slot_store import PostgresSlotStore
+from va_web_api.reports.slots import SlotTarget, request_envelope
 from va_web_api.reports.subscriptions import SubscriptionSettings
 
 T0 = datetime(2026, 11, 7, 12, 0, tzinfo=UTC)
@@ -47,6 +49,14 @@ PER_USER = {
     "report_subscription": "user_id = :id",
     "report_subscription_version": (
         "subscription_id IN (SELECT id FROM identity.report_subscription WHERE user_id = :id)"
+    ),
+    # D7.3: Slots mit ihren Zustaenden (die Anfragen liegen in der Outbox, mit user_id)
+    "report_slot": (
+        "subscription_id IN (SELECT id FROM identity.report_subscription WHERE user_id = :id)"
+    ),
+    "report_slot_event": (
+        "slot_id IN (SELECT sl.id FROM identity.report_slot sl"
+        " JOIN identity.report_subscription s ON s.id = sl.subscription_id WHERE s.user_id = :id)"
     ),
 }
 
@@ -113,8 +123,26 @@ def two(identity_engine: Engine) -> dict[str, int]:
     # D7.2: je ein Abo mit zwei Versionen
     subscriptions = PostgresSubscriptionStore(identity_engine)
     settings = SubscriptionSettings((), ReportScheduleV1(kind="daily"), ("overview",))
+    slots = PostgresSlotStore(identity_engine)
+    due = T0 + timedelta(minutes=30)
     for user_id in ids.values():
         sub = subscriptions.create(user_id, settings, "active", T0)
+        # D7.3: ein Slot mit Anfrage (Outbox) und Fehlschlag, bevor das Abo pausiert. Die Konten
+        # sind deaktiviert, also keine Kandidaten mehr: der Kandidat von Hand
+        target = SlotTarget(sub.id, user_id, settings, T0, f"user{user_id}@example.com")
+        period = (due - timedelta(days=1), due)
+        slot = slots.open_slot(
+            sub.id,
+            "scheduled",
+            due,
+            period,
+            due,
+            lambda slot_id, target=target, period=period: request_envelope(
+                target, "scheduled", period, 1, slot_id
+            ),
+        )
+        assert slot is not None
+        slots.add_event(slot.id, "failed", 1, due, stage="portfolio", reason="boom")
         subscriptions.add_version(sub.id, 2, settings, "paused", T0 + timedelta(hours=1))
     return ids
 

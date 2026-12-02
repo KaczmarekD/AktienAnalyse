@@ -26,6 +26,8 @@ from va_contracts.events.v1 import (
     COVERAGE_CHANGED,
     COVERAGE_FETCHED,
     DEPOT_CHANGED,
+    DIGEST_RUN_FAILED,
+    DIGEST_RUN_REQUESTED,
     EMAIL_CONFIRMATION_REQUESTED,
     EVENTS,
     FETCH_PROGRESSED,
@@ -47,6 +49,8 @@ from va_contracts.events.v1 import (
     CoverageChangedV1,
     CoverageFetchedV1,
     DepotChangedV1,
+    DigestRunFailedV1,
+    DigestRunRequestedV1,
     EmailConfirmationRequestedV1,
     FetchProgressedV1,
     FundamentalsV1,
@@ -375,7 +379,30 @@ def _examples() -> dict[str, Contract]:
             link="https://va.example/confirm-email?token=abc",
             expires_at=datetime(2026, 11, 8, 12, 0, tzinfo=UTC),
         ),
+        DIGEST_RUN_REQUESTED.type: _digest_request(),
+        DIGEST_RUN_FAILED.type: DigestRunFailedV1(
+            subscription_id=4, slot_id=17, attempt=1, stage="portfolio", reason="no_market_data"
+        ),
     }
+
+
+def _digest_request(**update: Any) -> DigestRunRequestedV1:
+    """D7.3: ein faelliger Depotbericht (privat)."""
+    data: dict[str, Any] = {
+        "subscription_id": 4,
+        "slot_id": 17,
+        "kind": "scheduled",
+        "attempt": 1,
+        "user_id": 2,
+        "depot_ids": [3],
+        "period_from": datetime(2026, 11, 30, 6, 0, tzinfo=UTC),
+        "period_to": datetime(2026, 12, 7, 6, 0, tzinfo=UTC),
+        "modules": ["overview", "hints"],
+        "recipient": "anna@example.com",
+        "timezone": "Europe/Berlin",
+        **update,
+    }
+    return DigestRunRequestedV1(**data)
 
 
 def _apple_placement() -> PlacementV1:
@@ -462,6 +489,9 @@ class TestEventCatalog:
             "marketdata.news.requested",
             "marketdata.news.collected",
             "portfolio.news.matched",  # D6.4: nur IDs und Zahlen
+            # D7.3: Depotberichte, die Anfrage privat
+            "digest.run.requested",
+            "digest.run.failed",
         }
         for event_type, spec in EVENTS.items():
             assert spec.type == event_type
@@ -480,7 +510,8 @@ class TestEventCatalog:
         """D1.6: Mail-Adressen und Links gehen ueber priv.va. (Stream VA_PRIVATE, im Speicher,
         24 h), nicht ueber va.> mit 30 Tagen im Backup-Ordner."""
         private = {t for t, spec in EVENTS.items() if spec.private}
-        assert private == {"identity.email_confirmation.requested"}
+        # D7.3: dazu die Anfrage eines Depotberichts (Empfaenger und Depots)
+        assert private == {"identity.email_confirmation.requested", "digest.run.requested"}
         for event_type in private:
             spec = EVENTS[event_type]
             assert spec.subject == f"priv.va.{event_type}"
@@ -523,6 +554,39 @@ class TestEventCatalog:
     def test_invalid_values_are_rejected(self, model, data):
         with pytest.raises(ValidationError):
             model.model_validate(data)
+
+    @pytest.mark.parametrize(
+        "update",
+        [
+            {"attempt": 0},
+            {"attempt": 4},
+            {"kind": "weekly"},
+            {"modules": []},
+            {"modules": ["gossip"]},
+            {"period_from": datetime(2026, 12, 8, tzinfo=UTC)},
+            {"timezone": "Europe/" + "x" * 64},
+            {"depot_ids": [0]},
+        ],
+    )
+    def test_invalid_digest_requests_are_rejected(self, update):
+        """D7.3: Versuche 1 bis 3, bekannte Art und Bausteine, Zeitraum vorwaerts."""
+        with pytest.raises(ValidationError):
+            _digest_request(**update)
+
+    def test_a_failed_digest_carries_no_address_and_a_short_reason(self):
+        assert "recipient" not in DigestRunFailedV1.model_json_schema()["properties"]
+        with pytest.raises(ValidationError):
+            DigestRunFailedV1(
+                subscription_id=4, slot_id=17, attempt=1, stage="portfolio", reason="x" * 201
+            )
+        with pytest.raises(ValidationError):
+            DigestRunFailedV1(
+                subscription_id=4,
+                slot_id=17,
+                attempt=1,
+                stage="market-data",  # type: ignore[arg-type]
+                reason="x",
+            )
 
     def test_run_options_defaults(self):
         request = ScreeningRunRequestedV1(run_id=1, trigger="manual")

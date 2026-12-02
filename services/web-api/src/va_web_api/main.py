@@ -43,6 +43,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import OperationalError
 
+from va_contracts.events.v1 import DIGEST_RUN_FAILED
 from va_platform import tracing
 from va_platform.db import create_db_engine
 from va_platform.nats import NatsBus
@@ -50,6 +51,7 @@ from va_platform.redaction import install_redaction
 
 from .adapters.postgres.identity_store import PostgresIdentityStore
 from .adapters.postgres.report_store import PostgresSubscriptionStore
+from .adapters.postgres.slot_store import PostgresSlotStore
 from .api import (
     account,
     admin,
@@ -71,6 +73,7 @@ from .read_models import ProjectionReadModel, TableReadModel
 from .realtime import endpoint
 from .realtime.hub import HubBroadcaster, WebSocketHub
 from .realtime.replay import NatsReplayer
+from .reports.slots import ReportScheduler
 from .reports.subscriptions import ReportSubscriptions
 from .rpc import RemoteDepots, RemoteReads, RemoteScoring, RemoteSecurities
 from .runs import NewsScheduler, PriceScheduler, RunManager
@@ -137,11 +140,11 @@ def _rpc_bus(url: str) -> NatsBus:
 async def _keep_runs(
     manager: RunManager,
     schedule: Schedule | None,
-    *schedulers: PriceScheduler | NewsScheduler,
+    *schedulers: PriceScheduler | NewsScheduler | ReportScheduler,
 ) -> None:
     """Takt der Run-Verwaltung (P4.7): Scheduler, Watchdog, Outbox; seit D2.3 auch der Termin
-    der Tageskurse, seit D6.3 der News. Ein Fehler (etwa die Datenbank weg) kostet nur diesen
-    Takt."""
+    der Tageskurse, seit D6.3 der News, seit D7.3 die Depotberichte. Ein Fehler (etwa die
+    Datenbank weg) kostet nur diesen Takt."""
     while True:
         try:
             await asyncio.to_thread(manager.tick, schedule)
@@ -157,7 +160,8 @@ async def _keep_runs(
 
 async def _keep_identity_outbox(app: FastAPI, identity: IdentityService) -> None:
     """Takt der Outbox in ``identity`` (D1.6): Bestaetigungsmails, die nicht gleich mit der
-    Anfrage rausgingen (Event-Bus noch nicht da, NATS kurz weg)."""
+    Anfrage rausgingen (Event-Bus noch nicht da, NATS kurz weg); seit D7.3 alle Anfragen der
+    Depotberichte."""
     while True:
         publish = _publisher(app)
         if publish is not None:
@@ -243,6 +247,8 @@ def create_app(
         app.state.events = None
         app.state.projections_engine = None
         app.state.runs = None
+        # D7.3: Slots der Depotberichte im Schema identity, im Takt der Runs
+        app.state.report_scheduler = None
         tasks: list[asyncio.Task[None]] = []
         nats_url, projections = settings.nats_url, settings.projections_database_url
         app.state.replayer = NatsReplayer(nats_url) if nats_url else None
@@ -254,7 +260,18 @@ def create_app(
             )
         if nats_url and projections is not None:
             engine = app.state.projections_engine = create_db_engine(projections.get_secret_value())
-            consumer = partial(open_event_consumer, nats_url, engine, app.state.broadcaster)
+            reports = app.state.report_scheduler = (
+                None
+                if app.state.identity_engine is None
+                else ReportScheduler(PostgresSlotStore(app.state.identity_engine))
+            )
+            consumer = partial(
+                open_event_consumer,
+                nats_url,
+                engine,
+                app.state.broadcaster,
+                handlers={} if reports is None else {DIGEST_RUN_FAILED.type: reports.record},
+            )
             tasks.append(
                 asyncio.create_task(_keep_started(app, "events", consumer, "Event-Consumer"))
             )
@@ -277,8 +294,9 @@ def create_app(
                 settings.news_fetch_schedule,
                 publisher=lambda: _publisher(app),
             )
+            schedulers = (prices, news) if reports is None else (prices, news, reports)
             tasks.append(
-                asyncio.create_task(_keep_runs(app.state.runs, settings.run_schedule, prices, news))
+                asyncio.create_task(_keep_runs(app.state.runs, settings.run_schedule, *schedulers))
             )
             if app.state.identity is not None:
                 tasks.append(asyncio.create_task(_keep_identity_outbox(app, app.state.identity)))

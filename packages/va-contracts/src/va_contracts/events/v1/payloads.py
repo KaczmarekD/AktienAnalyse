@@ -10,6 +10,13 @@ from pydantic import Field, model_validator
 from ...base import Contract, PositiveId
 from ...news import NewsKind, NewsMatchedBy, NewsRelevance
 from ...profile import ProfileParamsV1
+from ...reports import (
+    MAX_DIGEST_ATTEMPTS,
+    MAX_TIMEZONE,
+    DigestStage,
+    ReportModule,
+    SlotKind,
+)
 from ...securities import IsinStr, SecurityV1
 from .fundamentals import FundamentalsV1
 from .ranking import PlacementV1, RankingRowV1
@@ -367,6 +374,56 @@ class NewsMatchedV1(Contract):
     owner_user_id: PositiveId
     count: int = Field(ge=1)
     adhoc: int = Field(default=0, ge=0)
+
+
+class DigestRunRequestedV1(Contract):
+    """web-api -> portfolio (privat, D7.3, BER-04, 05, 06): ein Depotbericht ist faellig.
+
+    Laeuft ueber ``priv.va.`` (Stream ``VA_PRIVATE``, nur im Speicher, 24 h): Empfaenger und
+    Depots sind personenbezogen. ``slot_id`` und ``attempt`` kehren in ``digest.run.failed`` und
+    ``notification.digest.sent`` zurueck; ein Slot ergibt hoechstens einen Bericht.
+
+    - ``depot_ids``: die Depots des Abos, leer heisst alle eigenen zusammen; portfolio nimmt nur
+      eigene des Nutzers (D7.4).
+    - ``period_from``/``period_to``: ab dem letzten verschickten Bericht bis zum Termin, hoechstens
+      92 Tage (``va_web_api.reports.schedule.report_period``).
+    - ``recipient``: die Mail-Adresse des Kontos beim Anfordern (BER-06); ``timezone`` die des Abos,
+      fuer Daten und Uhrzeiten im Bericht.
+    """
+
+    subscription_id: PositiveId
+    slot_id: PositiveId
+    kind: SlotKind
+    attempt: int = Field(ge=1, le=MAX_DIGEST_ATTEMPTS)
+    user_id: PositiveId
+    depot_ids: list[PositiveId] = Field(max_length=50)
+    period_from: datetime
+    period_to: datetime
+    modules: list[ReportModule] = Field(min_length=1)
+    recipient: str = Field(min_length=3, max_length=254)
+    timezone: str = Field(max_length=MAX_TIMEZONE)
+
+    @model_validator(mode="after")
+    def _period(self) -> Self:
+        if self.period_from > self.period_to:
+            msg = "period_from liegt nach period_to"
+            raise ValueError(msg)
+        return self
+
+
+class DigestRunFailedV1(Contract):
+    """Jede Stufe -> web-api (D7.3): ein Versuch eines Slots ist gescheitert.
+
+    Liegt im Stream ``VA_EVENTS`` (30 Tage, im Backup): keine Adresse, keine Inhalte, nur IDs und
+    ein kurzer Grund (Art des Fehlers, etwa ``no_market_data`` oder der Name der Ausnahme). Das
+    web-api versucht es hoechstens ``MAX_DIGEST_ATTEMPTS``-mal.
+    """
+
+    subscription_id: PositiveId
+    slot_id: PositiveId
+    attempt: int = Field(ge=1, le=MAX_DIGEST_ATTEMPTS)
+    stage: DigestStage
+    reason: str = Field(min_length=1, max_length=200)
 
 
 class SecuritiesUpdatedV1(Contract):

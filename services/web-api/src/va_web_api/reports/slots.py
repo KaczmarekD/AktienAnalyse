@@ -1,0 +1,301 @@
+"""Scheduler und Slots der Depotberichte (D7.3, BER-04, BER-05; docs/architecture/depot/berichte.md).
+
+Ein Slot ist ein Bericht zu einem Termin eines Abos. Im Takt der Runs (60 s) legt der
+``ReportScheduler`` je faelligem Termin einen Slot an und fordert ihn an:
+``priv.va.digest.run.requested`` ueber die Outbox im Schema ``identity``, in derselben Transaktion
+wie Slot und erster Zustand. Den Rest erledigen portfolio (D7.4) und notification (D7.5).
+
+- Faellig ist der juengste Termin bis jetzt, hoechstens ``REPORT_GRACE`` alt
+  (``schedule.latest_due``). Ein Termin vor der juengsten Version des Abos zaehlt nicht: Ein neues,
+  geaendertes oder fortgesetztes Abo schickt nicht sofort einen Bericht fuer einen Termin, an dem es
+  so noch nicht bestand.
+- Eindeutig je Abo, Art und Termin (BER-05): Ein doppelter Takt ergibt einen Slot.
+- Zeitraum ab dem Ende des letzten verschickten Berichts vor dem Termin (BER-04), ohne einen ab dem
+  Beginn des ersten Slots, ohne Slot ab dem vorigen Termin; hoechstens 92 Tage
+  (``schedule.report_period``). Ein gescheiterter Bericht zaehlt nicht: Der naechste deckt seinen
+  Zeitraum mit ab.
+- Nur aktive Abos aktiver Konten mit Mail-Adresse (``SlotStore.targets``); Empfaenger ist die
+  Adresse beim Anfordern (BER-06).
+- ``va.digest.run.failed`` (``record``) vermerkt den Fehlschlag eines Versuchs. Nach
+  ``RETRY_DELAY`` fordert der Takt denselben Slot erneut an, hoechstens ``MAX_ATTEMPTS`` Versuche
+  und nur, solange der Slot hoechstens ``REPORT_GRACE`` alt und das Abo noch aktiv ist.
+- Kommt auf eine Anfrage nach ``ANSWER_TIMEOUT`` (dem Hoechstalter der Kette) keine Antwort, gilt
+  der Versuch als gescheitert (Stufe ``web-api``, Grund ``timeout``), ohne Wiederholung.
+
+Jeder Zustand ist eine neue Zeile (``report_slot_event``), gueltig die juengste. Die Zeilen tragen
+keine Inhalte: Empfaenger, Depots und Bausteine reisen nur im privaten Event.
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime, timedelta
+from functools import partial
+from typing import TYPE_CHECKING, Any, Literal, Protocol
+
+from va_contracts import new_envelope
+from va_contracts.events.v1 import DIGEST_RUN_REQUESTED, DigestRunFailedV1, DigestRunRequestedV1
+from va_contracts.reports import MAX_DIGEST_ATTEMPTS
+
+from .schedule import REPORT_GRACE, latest_due, report_period
+
+if TYPE_CHECKING:
+    from va_contracts import Envelope
+    from va_contracts.reports import SlotKind
+
+    from .subscriptions import SubscriptionSettings
+
+log = logging.getLogger(__name__)
+
+SOURCE = "va/web-api"
+SlotState = Literal["requested", "sent", "failed"]
+SLOT_STATES: tuple[SlotState, ...] = ("requested", "sent", "failed")
+MAX_ATTEMPTS = MAX_DIGEST_ATTEMPTS
+RETRY_DELAY = timedelta(minutes=5)  # Pause vor einer Wiederholung
+ANSWER_TIMEOUT = timedelta(hours=24)  # wie das Hoechstalter der Events der Kette
+TIMEOUT_REASON = "timeout"
+
+type Period = tuple[datetime, datetime]
+type Request = Callable[[int], Envelope[Any]]  # Slot-ID -> Event der Anfrage
+
+
+@dataclass(frozen=True)
+class SlotTarget:
+    """Ein aktives Abo eines aktiven Kontos mit Mail-Adresse: Kandidat fuer einen Slot."""
+
+    subscription_id: int
+    user_id: int
+    settings: SubscriptionSettings
+    changed_at: datetime  # die juengste Version des Abos
+    recipient: str
+
+
+@dataclass(frozen=True)
+class Slot:
+    id: int
+    subscription_id: int
+    kind: SlotKind
+    due_at: datetime
+    period_from: datetime
+    period_to: datetime
+    created_at: datetime
+
+
+@dataclass(frozen=True)
+class SlotStatus:
+    """Ein Slot mit seinem juengsten Zustand."""
+
+    slot: Slot
+    state: SlotState
+    attempt: int
+    at: datetime
+    stage: str | None = None
+    reason: str | None = None
+
+
+class SlotStore(Protocol):
+    """Slots und ihre Zustaende im Schema ``identity``, nur zum Anfuegen."""
+
+    def targets(self, subscription_id: int | None = None) -> list[SlotTarget]:
+        """Aktive Abos aktiver Konten mit Mail-Adresse (mit ``subscription_id`` nur dieses)."""
+        ...
+
+    def last_sent(self, subscription_id: int, *, before: datetime) -> datetime | None:
+        """Ende des Zeitraums des juengsten verschickten Berichts bis ``before``."""
+        ...
+
+    def first_start(self, subscription_id: int, *, before: datetime) -> datetime | None:
+        """Beginn des Zeitraums des ersten Slots mit Termin vor ``before``."""
+        ...
+
+    def open_slot(
+        self,
+        subscription_id: int,
+        kind: SlotKind,
+        due_at: datetime,
+        period: Period,
+        at: datetime,
+        request: Request,
+    ) -> Slot | None:
+        """Slot, Zustand ``requested`` (Versuch 1) und das Event aus ``request`` in einer
+        Transaktion; ``None``, wenn es den Slot schon gibt."""
+        ...
+
+    def add_event(
+        self,
+        slot_id: int,
+        state: SlotState,
+        attempt: int,
+        at: datetime,
+        *,
+        stage: str | None = None,
+        reason: str | None = None,
+        subscription_id: int | None = None,
+        request: Envelope[Any] | None = None,
+    ) -> bool:
+        """Ein Zustand, mit ``request`` samt Event in derselben Transaktion. ``False`` ohne den
+        Slot (auch zu einem anderen Abo als ``subscription_id``), fuer ``sent`` und ``failed`` ohne
+        die Anfrage dieses Versuchs, und wenn es den Zustand dieses Versuchs schon gibt."""
+        ...
+
+    def statuses(self, *, created_since: datetime) -> list[SlotStatus]:
+        """Slots ab ``created_since`` mit ihrem juengsten Zustand."""
+        ...
+
+    def waiting(self, *, before: datetime) -> list[SlotStatus]:
+        """Slots, deren juengster Zustand ``requested`` ist und vor ``before`` liegt."""
+        ...
+
+
+def _utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+def request_envelope(
+    target: SlotTarget, kind: SlotKind, period: Period, attempt: int, slot_id: int
+) -> Envelope[Any]:
+    """Das private Event der Anfrage (``priv.va.digest.run.requested``)."""
+    settings = target.settings
+    data = DigestRunRequestedV1(
+        subscription_id=target.subscription_id,
+        slot_id=slot_id,
+        kind=kind,
+        attempt=attempt,
+        user_id=target.user_id,
+        depot_ids=list(settings.depot_ids),
+        period_from=period[0],
+        period_to=period[1],
+        modules=list(settings.modules),
+        recipient=target.recipient,
+        timezone=settings.schedule.timezone,
+    )
+    return new_envelope(DIGEST_RUN_REQUESTED, data, source=SOURCE)
+
+
+class ReportScheduler:
+    """Takt der Depotberichte im web-api; ``record`` haengt am Event-Consumer (``digest.run.failed``)."""
+
+    def __init__(
+        self,
+        store: SlotStore,
+        *,
+        clock: Callable[[], datetime] = _utcnow,
+        grace: timedelta = REPORT_GRACE,
+    ) -> None:
+        self._store = store
+        self._clock = clock
+        self._grace = grace
+
+    def tick(self) -> list[int]:
+        """Fordert faellige Slots und Wiederholungen an; gibt ihre IDs zurueck. Die Events gehen
+        mit dem Takt der Outbox in ``identity`` raus."""
+        now = self._clock()
+        requested = [*self._schedule(now), *self._retry(now)]
+        self._expire(now)
+        return requested
+
+    def record(self, envelope: Envelope[Any]) -> bool:
+        """``va.digest.run.failed``: der Versuch ist gescheitert. Idempotent; ``False`` fuer einen
+        unbekannten Slot, einen Versuch ohne Anfrage oder eine Wiederholung des Events."""
+        data = envelope.data
+        if not isinstance(data, DigestRunFailedV1):
+            return False
+        recorded = self._store.add_event(
+            data.slot_id,
+            "failed",
+            data.attempt,
+            self._clock(),
+            stage=data.stage,
+            reason=data.reason,
+            subscription_id=data.subscription_id,
+        )
+        if recorded:
+            log.warning(
+                "Depotbericht gescheitert (Slot %s, Versuch %s, Stufe %s: %s)",
+                data.slot_id,
+                data.attempt,
+                data.stage,
+                data.reason,
+            )
+        return recorded
+
+    # -- intern -------------------------------------------------------------------------------
+
+    def _schedule(self, now: datetime) -> list[int]:
+        requested: list[int] = []
+        for target in self._store.targets():
+            try:
+                slot = self._due_slot(target, now)
+            except Exception:
+                # Ein Abo, das nicht geht, haelt die anderen nicht auf
+                log.warning("Abo %s nicht angefordert", target.subscription_id, exc_info=True)
+                continue
+            if slot is not None:
+                log.info(
+                    "Depotbericht angefordert (Abo %s, Slot %s, Termin %s)",
+                    target.subscription_id,
+                    slot.id,
+                    slot.due_at.isoformat(),
+                )
+                requested.append(slot.id)
+        return requested
+
+    def _due_slot(self, target: SlotTarget, now: datetime) -> Slot | None:
+        schedule = target.settings.schedule
+        due = latest_due(schedule, now, self._grace)
+        if due is None or due < target.changed_at:
+            return None
+        sub_id = target.subscription_id
+        # Noch nie verschickt: ab dem Beginn des ersten Slots, sonst fehlte dessen Zeitraum
+        last = self._store.last_sent(sub_id, before=due) or self._store.first_start(
+            sub_id, before=due
+        )
+        period = report_period(schedule, due, last_sent=last)
+        request = partial(request_envelope, target, "scheduled", period, 1)
+        return self._store.open_slot(target.subscription_id, "scheduled", due, period, now, request)
+
+    def _retry(self, now: datetime) -> list[int]:
+        requested: list[int] = []
+        for status in self._store.statuses(created_since=now - self._grace):
+            if (
+                status.state != "failed"
+                or status.attempt >= MAX_ATTEMPTS
+                or status.reason == TIMEOUT_REASON
+                or status.slot.due_at < now - self._grace  # spaet angelegt: ab Termin gerechnet
+                or now - status.at < RETRY_DELAY
+            ):
+                continue
+            slot = status.slot
+            targets = self._store.targets(slot.subscription_id)
+            if not targets:
+                continue  # pausiert, beendet, Konto deaktiviert oder ohne Adresse
+            attempt = status.attempt + 1
+            try:
+                request = request_envelope(
+                    targets[0], slot.kind, (slot.period_from, slot.period_to), attempt, slot.id
+                )
+            except Exception:
+                log.warning("Slot %s nicht wiederholt", slot.id, exc_info=True)
+                continue
+            if self._store.add_event(slot.id, "requested", attempt, now, request=request):
+                log.info("Depotbericht wiederholt (Slot %s, Versuch %s)", slot.id, attempt)
+                requested.append(slot.id)
+        return requested
+
+    def _expire(self, now: datetime) -> None:
+        for status in self._store.waiting(before=now - ANSWER_TIMEOUT):
+            if self._store.add_event(
+                status.slot.id,
+                "failed",
+                status.attempt,
+                now,
+                stage="web-api",
+                reason=TIMEOUT_REASON,
+            ):
+                log.warning(
+                    "Depotbericht ohne Antwort (Slot %s, Versuch %s)",
+                    status.slot.id,
+                    status.attempt,
+                )

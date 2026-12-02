@@ -45,6 +45,16 @@ PER_USER: tuple[tuple[str, str], ...] = (
     ("user_profile_version", "user_id = :id"),
     ("user_status", "user_id = :id"),
     ("password_credential", "user_id = :id"),
+    # D7.3: Slots der Depotberichte, vor den Abos, auf die sie verweisen
+    (
+        "report_slot_event",
+        "slot_id IN (SELECT sl.id FROM identity.report_slot sl"
+        " JOIN identity.report_subscription s ON s.id = sl.subscription_id WHERE s.user_id = :id)",
+    ),
+    (
+        "report_slot",
+        "subscription_id IN (SELECT id FROM identity.report_subscription WHERE user_id = :id)",
+    ),
     # D7.2: Abos der Depotberichte
     (
         "report_subscription_version",
@@ -53,7 +63,8 @@ PER_USER: tuple[tuple[str, str], ...] = (
     ("report_subscription", "user_id = :id"),
     # Auch Fehlversuche unter dem Namen, bevor das Konto bekannt war
     ("login_event", "user_id = :id OR username = :name"),
-    # Events fuer die Bestaetigungsmail tragen die Nutzer-ID
+    # Events fuer die Bestaetigungsmail und seit D7.3 die Anfragen der Depotberichte tragen die
+    # Nutzer-ID
     ("outbox", "payload -> 'data' ->> 'user_id' = CAST(:id AS text)"),
     ("user_account", "id = :id"),
 )

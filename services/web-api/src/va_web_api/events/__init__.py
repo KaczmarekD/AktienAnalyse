@@ -51,7 +51,7 @@ from ..adapters.postgres.models import WebInbox
 from ..projections import register
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from sqlalchemy import Engine
     from sqlalchemy.orm import Session
@@ -165,10 +165,41 @@ def plain(data: Any) -> dict[str, Any]:
     return dict(data)
 
 
-def open_event_consumer(nats_url: str, engine: Engine, broadcaster: Broadcaster) -> NatsBus:
+type Handler = Callable[[Envelope[Any]], object]
+
+
+def event_handler(
+    manager: EventManager, handlers: Mapping[str, Handler] | None = None
+) -> Callable[[Envelope[Any]], None]:
+    """Ein Event an den Eventmanager; vorher an den Handler seines Typs aus ``handlers``.
+
+    Seit D7.3 fuer das Schema ``identity`` (``va.digest.run.failed`` an den ``ReportScheduler``),
+    ausserhalb der Transaktion in ``web``. Er muss idempotent sein: Wirft der Eventmanager danach,
+    stellt JetStream erneut zu, und der Handler sieht das Event noch einmal. Wirft der Handler,
+    bleibt auch die Inbox in ``web`` leer.
+    """
+    extra = dict(handlers or {})
+
+    def handle(env: Envelope[Any]) -> None:
+        handler = extra.get(env.type)
+        if handler is not None:
+            handler(env)
+        manager.dispatch(env, current_sequence())
+
+    return handle
+
+
+def open_event_consumer(
+    nats_url: str,
+    engine: Engine,
+    broadcaster: Broadcaster,
+    *,
+    handlers: Mapping[str, Handler] | None = None,
+) -> NatsBus:
     """Startet den Consumer ``web-api``: alle dauerhaften Events gehen an den Eventmanager.
 
-    ``engine`` schreibt mit der Rolle ``va_web``. Der Aufrufer schliesst den Bus am Ende.
+    ``engine`` schreibt mit der Rolle ``va_web``; ``handlers`` je Event-Typ siehe
+    ``event_handler``. Der Aufrufer schliesst den Bus am Ende.
     """
     manager = EventManager(engine, broadcaster)
     register(manager)
@@ -179,8 +210,7 @@ def open_event_consumer(nats_url: str, engine: Engine, broadcaster: Broadcaster)
         except Exception:
             log.exception("Dead Letter %s nicht vermerkt", dead.envelope.id)
 
-    def handle(env: Envelope[Any]) -> None:
-        manager.dispatch(env, current_sequence())
+    handle = event_handler(manager, handlers)
 
     def progress(env: Envelope[Any]) -> None:
         # Fluechtig (P4.5): an den Projektionen vorbei direkt an die Clients, ohne seq

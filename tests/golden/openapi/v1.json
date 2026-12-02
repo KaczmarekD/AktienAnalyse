@@ -680,6 +680,14 @@
             "title": "Profiles",
             "type": "array"
           },
+          "report_slots": {
+            "items": {
+              "additionalProperties": true,
+              "type": "object"
+            },
+            "title": "Report Slots",
+            "type": "array"
+          },
           "report_subscriptions": {
             "items": {
               "additionalProperties": true,

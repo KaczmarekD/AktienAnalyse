@@ -55,10 +55,26 @@ class ConsumerSpec:
 
     Die Namen sind ueber beide Streams eindeutig (``notification-private``): Der Bus fuehrt seine
     Consumer nur nach Namen.
+
+    ``exact_filter`` (D7.3): angelegt ueber ``$JS.API.CONSUMER.CREATE.<stream>.<name>.<filter>``
+    (nats-py, wenn ``name`` gesetzt ist) statt ``…DURABLE.CREATE.<stream>.<name>``. Dann erlaubt
+    ``docker/nats/nats.conf`` dem Dienst genau diesen Filter: Er kann seinen Consumer nicht auf
+    fremde Subjects umstellen. Nur mit einem Subject ohne Platzhalter, die gehoeren nicht in ein
+    Subject, an das man sendet.
     """
 
     durable: str
     subjects: tuple[str, ...]
+    exact_filter: bool = False
+
+    def __post_init__(self) -> None:
+        if self.exact_filter and (
+            len(self.subjects) != 1 or {"*", ">"} & set(self.subjects[0].split("."))
+        ):
+            msg = (
+                f"Consumer {self.durable}: exact_filter braucht genau ein Subject ohne Platzhalter"
+            )
+            raise ValueError(msg)
 
     @property
     def stream(self) -> str:
@@ -79,6 +95,8 @@ class ConsumerSpec:
             config.filter_subject = self.subjects[0]
         else:
             config.filter_subjects = list(self.subjects)
+        if self.exact_filter:
+            config.name = self.durable
         return config
 
 
@@ -122,6 +140,9 @@ CONSUMERS = (
     ),
     # D1.6: Bestaetigungsmail (VA_PRIVATE)
     ConsumerSpec("notification-private", ("priv.va.identity.email_confirmation.requested",)),
+    # D7.3: Anfragen der Depotberichte (VA_PRIVATE). Nur mit genau diesem Filter anlegbar: portfolio
+    # liest so nie die Bestaetigungsmails mit
+    ConsumerSpec("portfolio-private", ("priv.va.digest.run.requested",), exact_filter=True),
 )
 CONSUMERS_BY_NAME = {spec.durable: spec for spec in CONSUMERS}
 

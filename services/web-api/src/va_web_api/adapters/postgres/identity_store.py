@@ -196,6 +196,15 @@ _EXPORT = {
         JOIN identity.report_subscription_version v ON v.subscription_id = s.id
         WHERE s.user_id = :id ORDER BY s.id, v.version
     """,
+    # D7.3: Slots der Depotberichte mit allen Zustaenden (ohne Inhalte, die gibt es hier nicht)
+    "report_slots": """
+        SELECT sl.subscription_id, sl.id AS slot_id, sl.kind, sl.due_at, sl.period_from,
+               sl.period_to, e.state, e.attempt, e.stage, e.reason, e.at
+        FROM identity.report_slot sl
+        JOIN identity.report_subscription s ON s.id = sl.subscription_id
+        JOIN identity.report_slot_event e ON e.slot_id = sl.id
+        WHERE s.user_id = :id ORDER BY sl.id, e.id
+    """,
 }
 
 

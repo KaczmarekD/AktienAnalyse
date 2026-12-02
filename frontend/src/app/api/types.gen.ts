@@ -378,6 +378,12 @@ export type DataExport = {
     [key: string]: unknown;
   }>;
   /**
+   * Report Slots
+   */
+  report_slots?: Array<{
+    [key: string]: unknown;
+  }>;
+  /**
    * Report Subscriptions
    */
   report_subscriptions?: Array<{

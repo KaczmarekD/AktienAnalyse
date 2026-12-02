@@ -124,7 +124,8 @@ OWN = {
     "market-data": {"consumers": ("market-data",)},
     "scoring": {"consumers": ("scoring",)},
     "notification": {"consumers": ("notification", "notification-private")},
-    "portfolio": {"consumers": ("portfolio",)},  # D3.4: Stammdaten und Kurse
+    # D3.4: Stammdaten und Kurse; D7.3: Anfragen der Depotberichte aus VA_PRIVATE
+    "portfolio": {"consumers": ("portfolio", "portfolio-private")},
     "web-api": {"consumers": ("web-api",), "streams": ("VA_EVENTS", "VA_PRIVATE")},
 }
 
@@ -160,6 +161,8 @@ def test_each_service_starts_its_bus_with_its_own_consumer(service):
         ("web-api", "va.marketdata.news.requested"),  # D6.3: Scheduler der News
         ("market-data", "va.marketdata.news.collected"),
         ("portfolio", "va.portfolio.news.matched"),  # D6.4
+        ("portfolio", "va.digest.run.failed"),  # D7.3: jede Stufe der Depotberichte
+        ("notification", "va.digest.run.failed"),
     ],
 )
 def test_a_service_publishes_its_own_events(service, subject):
@@ -188,6 +191,8 @@ def test_a_service_publishes_its_own_events(service, subject):
         ("web-api", "va.portfolio.coverage.changed"),
         ("scoring", "va.marketdata.news.requested"),  # D6.3
         ("web-api", "va.marketdata.news.collected"),
+        ("market-data", "va.digest.run.failed"),  # D7.3: nur portfolio und notification
+        ("web-api", "va.digest.run.failed"),
     ],
 )
 def test_no_service_publishes_foreign_events(service, subject):
@@ -338,7 +343,7 @@ class TestPrivateStream:
 
         _run(scenario)
 
-    @pytest.mark.parametrize("service", ["market-data", "scoring", "web-api"])
+    @pytest.mark.parametrize("service", ["market-data", "scoring", "web-api", "portfolio"])
     def test_nobody_else_reads_the_private_stream(self, service):
         async def scenario() -> None:
             async with Connection("web-api") as web:
@@ -353,9 +358,98 @@ class TestPrivateStream:
         _run(scenario)
 
 
-async def _fetch_private(js: Any) -> None:
-    sub = await js.pull_subscribe_bind(durable="notification-private", stream="VA_PRIVATE")
+async def _fetch_private(js: Any, consumer: str = "notification-private") -> None:
+    sub = await js.pull_subscribe_bind(durable=consumer, stream="VA_PRIVATE")
     await sub.fetch(1, timeout=TIMEOUT)
+
+
+class TestDigestRequests:
+    """D7.3: Das web-api fordert Depotberichte ueber VA_PRIVATE an, portfolio liest sie ueber
+    portfolio-private. Den Consumer darf portfolio nur mit genau diesem Filter anlegen: Er sieht
+    weder die Bestaetigungsmails noch kann er sich auf sie umstellen."""
+
+    SUBJECT = "priv.va.digest.run.requested"
+    CONFIRMATION = "priv.va.identity.email_confirmation.requested"
+
+    def test_the_web_api_requests_and_portfolio_reads(self):
+        async def scenario() -> None:
+            async with Connection("web-api") as web:
+                ack = await web.nc.jetstream().publish(self.SUBJECT, b"{}", timeout=TIMEOUT * 3)
+                assert ack.stream == "VA_PRIVATE"
+                await web.nc.jetstream().publish(self.CONFIRMATION, b"{}", timeout=TIMEOUT * 3)
+            async with Connection("portfolio") as portfolio:
+                sub = await portfolio.nc.jetstream().pull_subscribe_bind(
+                    durable="portfolio-private", stream="VA_PRIVATE"
+                )
+                [message] = await sub.fetch(5, timeout=TIMEOUT * 3)
+                assert message.subject == self.SUBJECT
+                await message.ack()
+                assert not await portfolio.violations()
+
+        _run(scenario)
+
+    def test_portfolio_cannot_widen_its_filter(self):
+        from nats.js.api import AckPolicy, ConsumerConfig
+
+        async def scenario() -> None:
+            async with Connection("portfolio") as portfolio:
+                jsm = portfolio.nc.jsm()
+                for config in (
+                    # der alte Weg ueber DURABLE.CREATE, mit beliebigem Filter
+                    ConsumerConfig(
+                        durable_name="portfolio-private",
+                        filter_subject="priv.va.>",
+                        ack_policy=AckPolicy.EXPLICIT,
+                    ),
+                    # derselbe Name mit dem Filter der Bestaetigungsmails
+                    ConsumerConfig(
+                        name="portfolio-private",
+                        durable_name="portfolio-private",
+                        filter_subject=self.CONFIRMATION,
+                        ack_policy=AckPolicy.EXPLICIT,
+                    ),
+                ):
+                    with pytest.raises(Exception):  # noqa: B017, PT011 - keine Antwort der API
+                        await asyncio.wait_for(jsm.add_consumer("VA_PRIVATE", config), TIMEOUT)
+                assert await portfolio.violations()
+            async with Connection("batch") as admin:
+                info = await admin.nc.jsm().consumer_info("VA_PRIVATE", "portfolio-private")
+                assert info.config.filter_subject == self.SUBJECT
+
+        _run(scenario)
+
+    def test_portfolio_does_not_read_the_confirmations(self):
+        async def scenario() -> None:
+            async with Connection("web-api") as web:
+                await web.nc.jetstream().publish(self.CONFIRMATION, b"{}", timeout=TIMEOUT * 3)
+            async with Connection("portfolio") as portfolio:
+                with pytest.raises(Exception):  # noqa: B017, PT011
+                    await _fetch_private(portfolio.nc.jetstream(), "notification-private")
+                assert await portfolio.violations()
+
+        _run(scenario)
+
+    @pytest.mark.parametrize("service", ["market-data", "scoring", "notification"])
+    def test_nobody_else_reads_the_requests(self, service):
+        async def scenario() -> None:
+            async with Connection("web-api") as web:
+                await web.nc.jetstream().publish(self.SUBJECT, b"{}", timeout=TIMEOUT * 3)
+            async with Connection(service) as c:
+                with pytest.raises(Exception):  # noqa: B017, PT011
+                    await _fetch_private(c.nc.jetstream(), "portfolio-private")
+                assert await c.violations()
+
+        _run(scenario)
+
+    @pytest.mark.parametrize("service", ["market-data", "scoring", "notification", "portfolio"])
+    def test_only_the_web_api_requests(self, service):
+        async def scenario() -> None:
+            async with Connection(service) as c:
+                with pytest.raises(Exception):  # noqa: B017, PT011 - kein PubAck
+                    await c.nc.jetstream().publish(self.SUBJECT, b"{}", timeout=TIMEOUT)
+                assert await c.violations()
+
+        _run(scenario)
 
 
 class TestRpc:

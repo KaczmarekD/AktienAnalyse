@@ -381,6 +381,8 @@ class DataExport(_Model):
     depots: list[DepotExport] = Field(default_factory=list)
     # D7.2: Abos der Depotberichte mit allen Versionen
     report_subscriptions: list[dict[str, Any]] = Field(default_factory=list)
+    # D7.3: Slots der Depotberichte mit allen Zustaenden
+    report_slots: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class SessionInfo(_Model):

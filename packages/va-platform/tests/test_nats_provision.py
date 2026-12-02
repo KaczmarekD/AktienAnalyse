@@ -51,7 +51,10 @@ CONSUMERS = {
     ],
 }
 # D1.6: Consumer in VA_PRIVATE (Namen ueber beide Streams eindeutig)
-PRIVATE_CONSUMERS = {"notification-private": ["priv.va.identity.email_confirmation.requested"]}
+PRIVATE_CONSUMERS = {
+    "notification-private": ["priv.va.identity.email_confirmation.requested"],
+    "portfolio-private": ["priv.va.digest.run.requested"],  # D7.3: Depotberichte
+}
 
 
 def _run(scenario: Callable[[Any, Any], Awaitable[None]]) -> None:
@@ -103,8 +106,9 @@ def test_private_stream_only_in_memory_and_for_a_day():
         assert config.subjects == ["priv.va.>"]
         assert config.storage == StorageType.MEMORY
         assert config.max_age == DAY
-        info = await jsm.consumer_info("VA_PRIVATE", "notification-private")
-        assert info.config.filter_subject == "priv.va.identity.email_confirmation.requested"
+        for name, [subject] in PRIVATE_CONSUMERS.items():
+            info = await jsm.consumer_info("VA_PRIVATE", name)
+            assert info.config.filter_subject == subject
 
     _run(scenario)
 

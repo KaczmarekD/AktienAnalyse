@@ -51,7 +51,7 @@ def test_schema_is_not_shared_by_the_batch_grants():
     assert IDENTITY_ROLE == "va_identity"
 
 
-def test_tables_of_d1_1_d1_6_and_d7_2(engine):
+def test_tables_of_d1_1_d1_6_and_d7(engine):
     assert _identity_tables(engine) == [
         # D1.6: Bestaetigung der Mail-Adresse und Protokoll des Loeschkommandos
         "identity.email_confirmation",
@@ -61,7 +61,9 @@ def test_tables_of_d1_1_d1_6_and_d7_2(engine):
         "identity.login_event",
         "identity.outbox",
         "identity.password_credential",
-        # D7.2: Abos der Depotberichte
+        # D7.2: Abos der Depotberichte, D7.3 ihre Slots
+        "identity.report_slot",
+        "identity.report_slot_event",
         "identity.report_subscription",
         "identity.report_subscription_version",
         "identity.session",

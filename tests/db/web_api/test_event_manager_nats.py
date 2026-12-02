@@ -13,7 +13,13 @@ from typing import Any
 from sqlalchemy import Engine, text
 
 from va_contracts import new_envelope
-from va_contracts.events.v1 import RUN_REQUESTED, RunOptionsV1, ScreeningRunRequestedV1
+from va_contracts.events.v1 import (
+    DIGEST_RUN_FAILED,
+    RUN_REQUESTED,
+    DigestRunFailedV1,
+    RunOptionsV1,
+    ScreeningRunRequestedV1,
+)
 from va_platform.nats import NatsBus
 from va_web_api.events import EventMessage, open_event_consumer
 
@@ -52,3 +58,27 @@ def test_event_from_nats_lands_in_the_projection(engine, web_engine, nats_url):
     assert (message.topic, message.type) == ("runs", RUN_REQUESTED.type)
     assert message.seq is not None
     assert message.seq >= 1
+
+
+def test_a_handler_gets_its_event_before_the_projections(web_engine, nats_url):
+    """D7.3: ``va.digest.run.failed`` geht an den ``ReportScheduler`` (Schema identity)."""
+    seen: list[Any] = []
+    consumer = open_event_consumer(
+        nats_url, web_engine, Recorder(), handlers={DIGEST_RUN_FAILED.type: seen.append}
+    )
+    sender = NatsBus(nats_url)
+    sender.start()
+    try:
+        data = DigestRunFailedV1(
+            subscription_id=4, slot_id=17, attempt=1, stage="portfolio", reason="boom"
+        )
+        sender.publish(new_envelope(DIGEST_RUN_FAILED, data, source="va/portfolio"))
+        consumer.settle(timeout=20)
+        deadline = time.monotonic() + 5
+        while not seen and time.monotonic() < deadline:
+            time.sleep(0.05)
+    finally:
+        sender.close()
+        consumer.close()
+    [envelope] = seen
+    assert envelope.data == data

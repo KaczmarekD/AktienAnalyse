@@ -1482,6 +1482,7 @@ export const zDataExport = z.object({
   exported_at: z.iso.datetime({ offset: true }),
   logins: z.array(z.record(z.string(), z.unknown())),
   profiles: z.array(z.record(z.string(), z.unknown())),
+  report_slots: z.array(z.record(z.string(), z.unknown())).optional(),
   report_subscriptions: z.array(z.record(z.string(), z.unknown())).optional(),
   sessions: z.array(z.record(z.string(), z.unknown())),
   statuses: z.array(z.record(z.string(), z.unknown())),

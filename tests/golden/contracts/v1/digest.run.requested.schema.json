@@ -1,0 +1,96 @@
+{
+  "description": "web-api -> portfolio (privat, D7.3, BER-04, 05, 06): ein Depotbericht ist faellig.\n\nLaeuft ueber ``priv.va.`` (Stream ``VA_PRIVATE``, nur im Speicher, 24 h): Empfaenger und\nDepots sind personenbezogen. ``slot_id`` und ``attempt`` kehren in ``digest.run.failed`` und\n``notification.digest.sent`` zurueck; ein Slot ergibt hoechstens einen Bericht.\n\n- ``depot_ids``: die Depots des Abos, leer heisst alle eigenen zusammen; portfolio nimmt nur\n  eigene des Nutzers (D7.4).\n- ``period_from``/``period_to``: ab dem letzten verschickten Bericht bis zum Termin, hoechstens\n  92 Tage (``va_web_api.reports.schedule.report_period``).\n- ``recipient``: die Mail-Adresse des Kontos beim Anfordern (BER-06); ``timezone`` die des Abos,\n  fuer Daten und Uhrzeiten im Bericht.",
+  "properties": {
+    "attempt": {
+      "maximum": 3,
+      "minimum": 1,
+      "title": "Attempt",
+      "type": "integer"
+    },
+    "depot_ids": {
+      "items": {
+        "minimum": 1,
+        "type": "integer"
+      },
+      "maxItems": 50,
+      "title": "Depot Ids",
+      "type": "array"
+    },
+    "kind": {
+      "enum": [
+        "scheduled",
+        "alert",
+        "manual"
+      ],
+      "title": "Kind",
+      "type": "string"
+    },
+    "modules": {
+      "items": {
+        "enum": [
+          "overview",
+          "hints",
+          "scores",
+          "news",
+          "maturities",
+          "market"
+        ],
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Modules",
+      "type": "array"
+    },
+    "period_from": {
+      "format": "date-time",
+      "title": "Period From",
+      "type": "string"
+    },
+    "period_to": {
+      "format": "date-time",
+      "title": "Period To",
+      "type": "string"
+    },
+    "recipient": {
+      "maxLength": 254,
+      "minLength": 3,
+      "title": "Recipient",
+      "type": "string"
+    },
+    "slot_id": {
+      "minimum": 1,
+      "title": "Slot Id",
+      "type": "integer"
+    },
+    "subscription_id": {
+      "minimum": 1,
+      "title": "Subscription Id",
+      "type": "integer"
+    },
+    "timezone": {
+      "maxLength": 64,
+      "title": "Timezone",
+      "type": "string"
+    },
+    "user_id": {
+      "minimum": 1,
+      "title": "User Id",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "subscription_id",
+    "slot_id",
+    "kind",
+    "attempt",
+    "user_id",
+    "depot_ids",
+    "period_from",
+    "period_to",
+    "modules",
+    "recipient",
+    "timezone"
+  ],
+  "title": "DigestRunRequestedV1",
+  "type": "object"
+}

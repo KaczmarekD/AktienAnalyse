@@ -4,7 +4,8 @@
 > [Depot-Spezifikation](README.md), Stufe D7. Umgesetzt: die Termine (D7.1,
 > `va_contracts.reports.ReportScheduleV1`, `va_web_api.reports.schedule`); die Abos (D7.2,
 > `identity.report_subscription` und `…_version`, Migration 0038,
-> `va_web_api.reports.subscriptions`, `/report-subscriptions`).
+> `va_web_api.reports.subscriptions`, `/report-subscriptions`); Scheduler und Slots (D7.3,
+> `identity.report_slot` und `…_event`, Migration 0039, `va_web_api.reports.slots`).
 
 ## Ausgangslage
 
@@ -91,6 +92,25 @@ im UI einen Hinweis, der Admin eine Fehlermail wie bei einem gescheiterten Run. 
 dieser Kette dürfen Events nicht schon nach `RUN_TIMEOUT_MINUTES` verwerfen, sondern erst nach
 24 h (Höchstalter je Event-Art, [README](README.md#änderungen-an-der-plattform)).
 
+**Umgesetzt (02.12.2026, D7.3):** Der `ReportScheduler` läuft im Takt der Runs (60 s). Je
+aktivem Abo eines aktiven Kontos mit Mail-Adresse prüft er den jüngsten Termin (höchstens 6 h
+alt). Ein Termin vor der jüngsten Version des Abos zählt nicht: Ein neues, geändertes oder
+fortgesetztes Abo schickt keinen Bericht für einen Termin, an dem es so noch nicht bestand. Slot,
+erster Zustand und `priv.va.digest.run.requested` entstehen in einer Transaktion. Das Event geht
+über die Outbox in `identity`, der Takt dieser Outbox (30 s) schickt es los. Der Zeitraum steht im
+Slot fest und gilt auch für Wiederholungen.
+
+`va.digest.run.failed` vermerkt den Fehlschlag eines Versuchs, nur zu einem bekannten Slot des
+genannten Abos und nur auf eine Anfrage desselben Versuchs. Nach 5 Minuten fordert der Takt den
+Slot erneut an, höchstens drei Versuche. Das gilt nur, solange der Slot höchstens 6 h alt ist und
+das Abo noch Kandidat ist; sonst deckt der nächste Termin den Zeitraum ab. Bleibt eine Anfrage
+24 h ohne Antwort, gilt der Versuch als gescheitert (Stufe `web-api`, Grund `timeout`), ohne
+Wiederholung.
+
+Den Hinweis im UI und die Fehlermail an den Admin bringt D7.6. portfolio darf den Consumer
+`portfolio-private` nur mit genau seinem Filter anlegen, siehe
+[events.md](../events.md#nats-nutzer-und-rechte-seit-d15).
+
 **Datenstand:** Fundamentaldaten kommen wöchentlich, Kurse an jedem Handelstag
 ([wertpapiere.md](wertpapiere.md#abdeckung-und-abrufe)). Ein täglicher Bericht zeigt also täglich
 neue Kurse und News, aber nur wöchentlich neue Scores. Der Bericht nennt das.
@@ -103,8 +123,8 @@ Alles nur zum Anfügen, keine neue Ausnahme für `UPDATE`.
 |---|---|---|
 | `report_subscription` | `identity` (web-api) | id, user_id, created_at |
 | `report_subscription_version` | `identity` | subscription_id, depot_ids, schedule (JSONB: Art, Tag, N, Uhrzeit, Zeitzone), modules, alerts (bool), status (`active`/`paused`/`ended`), created_at; gültig ist die jüngste Zeile |
-| `report_slot` | `identity` | id, subscription_id, kind (`scheduled`/`alert`/`manual`), due_at; eindeutig (subscription_id, kind, due_at) |
-| `report_slot_event` | `identity` | slot_id, state (`requested`/`sent`/`failed`), stage, attempt, at; gültig ist die jüngste Zeile |
+| `report_slot` | `identity` | id, subscription_id, kind (`scheduled`/`alert`/`manual`), due_at, seit D7.3 period_from, period_to, created_at; eindeutig (subscription_id, kind, due_at) |
+| `report_slot_event` | `identity` | slot_id, state (`requested`/`sent`/`failed`), stage, attempt, seit D7.3 reason, at; eindeutig (slot_id, attempt, state); gültig ist die jüngste Zeile |
 | `digest` | `digest` (notification, neu) | id, user_id, subscription_id, slot_id, period_from, period_to, subject, html, csv, created_at |
 | `digest_delivery` | `digest` | digest_id, channel, recipient, ok, error, at |
 
@@ -128,10 +148,10 @@ und Löschkommando decken beide Tabellen ab.
 
 | Subject | Sender → Empfänger | Inhalt |
 |---|---|---|
-| `priv.va.digest.run.requested` | web-api → portfolio | subscription_id, slot_id, kind, user_id, depot_ids, period_from, period_to, modules, recipient |
+| `priv.va.digest.run.requested` | web-api → portfolio | subscription_id, slot_id, kind, user_id, depot_ids, period_from, period_to, modules, recipient, seit D7.3 auch attempt und timezone |
 | `priv.va.portfolio.digest.prepared` | portfolio → notification | wie oben plus Berichtsdaten je Baustein |
 | `va.notification.digest.sent` | notification → web-api | digest_id, subscription_id, slot_id (neues Event `DigestSentV1`) |
-| `va.digest.run.failed` | jede Stufe → web-api | subscription_id, slot_id, stage, reason |
+| `va.digest.run.failed` | jede Stufe → web-api | subscription_id, slot_id, seit D7.3 auch attempt, stage, reason |
 | `va.portfolio.alert.raised` | portfolio → web-api | depot_id, Anzahl neuer kritischer Hinweise und Ad-hoc-Mitteilungen |
 
 `va.notification.report.sent` bleibt dem Marktbericht vorbehalten. Sein `run_id` ist Pflicht,

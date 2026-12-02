@@ -53,8 +53,9 @@ Container. Betrieb und Updates: [betrieb-synology.md](docs/architecture/betrieb-
   in `nats.conf`; `tests/test_nats_permissions.py` und der E2E-Stack prüfen die Rechte.
 - Private Events seit D1.6: `EventSpec(private=True)` ergibt das Subject `priv.va.<typ>` im Stream
   `VA_PRIVATE` (nur im Speicher, 24 h, nicht im Backup). Ihn sehen nur Sender und Empfänger, heute
-  web-api (sendet die Bestätigungsmail) und notification (Consumer `notification-private`). Das
-  web-api abonniert keine privaten Events. `EventSpec.max_age` gibt einem Event ein eigenes
+  web-api (sendet die Bestätigungsmail und seit D7.3 die Anfragen der Depotberichte), notification
+  (Consumer `notification-private`) und portfolio (Consumer `portfolio-private`, angelegt nur mit
+  genau seinem Filter, `ConsumerSpec.exact_filter`). Das web-api abonniert keine privaten Events. `EventSpec.max_age` gibt einem Event ein eigenes
   Höchstalter im `ReliableBus` (Bestätigung 24 h statt `RUN_TIMEOUT_MINUTES`).
 - Aus den Events füllt das web-api die Projektionen im Schema `web` (Consumer `web-api`,
   `va_web_api.events.EventManager`) und schließt `batch.run` ab. Der WebSocket `/ws`
@@ -139,7 +140,13 @@ Jeder Service hängt über einen `ReliableBus` am Bus. Er verarbeitet ein Event 
   (`/report-subscriptions`, Router `api/report_subscriptions.py`, `ReportSubscriptions` mit
   `PostgresSubscriptionStore` in `identity.report_subscription` und `…_version`): echte Sitzung,
   `If-Match` beim Ändern, pausieren, fortsetzen, beenden; nur eigene Depots, aktiv nur mit
-  Mail-Adresse; im Export (`report_subscriptions`) und im Löschkommando.
+  Mail-Adresse; im Export (`report_subscriptions`) und im Löschkommando. Seit D7.3 die Slots
+  (`va_web_api.reports.slots`, `ReportScheduler` im Takt der Runs, `PostgresSlotStore` in
+  `identity.report_slot` und `…_event`): je fälligem Termin eines aktiven Abos eines aktiven
+  Kontos mit Adresse ein Slot (eindeutig je Abo, Art, Termin) und
+  `priv.va.digest.run.requested` über die Outbox in `identity`. `va.digest.run.failed` geht über
+  `handlers` am Event-Consumer an `ReportScheduler.record`: höchstens drei Versuche, nach 24 h
+  ohne Antwort gescheitert. Im Export (`report_slots`) und im Löschkommando.
 - Rollen `va_read` (schreibgeschützte Verbindung), `va_web` und seit D1.1 `va_identity`. Die
   Zugangsdaten der Services bekommt es nie.
 - Anmeldung (D1.1, ADR-0012, `va_web_api.identity`): `POST /api/v1/auth/login` setzt ein
