@@ -8,10 +8,11 @@ Version, wenn "Standard" aktiv ist oder gar nichts; ein anderes aktives Profil b
 
 Die Werte stehen hier als Literal, damit die Migration nicht vom spaeteren Code abhaengt. Ein
 DB-Test haelt sie gleich mit ``va_scoring.domain.profile.standard_v2``. Nur Zeilen zum Anfuegen,
-kein Schema.
+kein Schema. Track D hat 0038 und 0039 zuerst gemergt; 0037 haengt deshalb an 0039, die Nummer
+bleibt (mit der Depot-Session abgestimmt).
 
 Revision ID: 0037
-Revises: 0036
+Revises: 0039
 """
 
 import json
@@ -21,7 +22,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0037"
-down_revision: str | None = "0036"
+down_revision: str | None = "0039"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
