@@ -17,6 +17,12 @@ from va_market_data.adapters.postgres.models import (
     StatementValue,
     UniverseMember,
 )
+from va_notification.adapters.postgres.digest_models import (
+    Digest,
+    DigestDelivery,
+    DigestInbox,
+    DigestOutbox,
+)
 from va_notification.adapters.postgres.models import (
     Delivery,
     Report,
@@ -82,6 +88,10 @@ __all__ = [
     "Depot",
     "DepotStatus",
     "DepotVersion",
+    "Digest",
+    "DigestDelivery",
+    "DigestInbox",
+    "DigestOutbox",
     "FactorScore",
     "FetchRun",
     "FundamentalSnapshot",

@@ -271,6 +271,13 @@ class TestBuilder:
         assert part.overview.value_eur == Decimal("1500.00")  # 10 x 100 + 500
         assert part.overview.start_value_eur == Decimal("1300.00")  # 10 x 80 + 500
         assert [s.key for s in part.overview.allocation]
+        [position] = part.overview.positions  # D7.5: fuer die CSV
+        assert (position.isin, position.name, position.quantity, position.value_eur) == (
+            SAP,
+            "SAP SE",
+            Decimal(10),
+            Decimal("1000.00"),
+        )
         assert part.hints is not None
         assert {h.rule for h in part.hints.new} >= {"HIN-K01"}  # SAP ueber 20 %
         assert part.scores is not None

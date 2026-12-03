@@ -36,7 +36,12 @@ from functools import partial
 from typing import TYPE_CHECKING, Any, Literal, Protocol
 
 from va_contracts import new_envelope
-from va_contracts.events.v1 import DIGEST_RUN_REQUESTED, DigestRunFailedV1, DigestRunRequestedV1
+from va_contracts.events.v1 import (
+    DIGEST_RUN_REQUESTED,
+    DigestRunFailedV1,
+    DigestRunRequestedV1,
+    DigestSentV1,
+)
 from va_contracts.reports import MAX_DIGEST_ATTEMPTS
 
 from .schedule import REPORT_GRACE, latest_due, report_period
@@ -199,9 +204,25 @@ class ReportScheduler:
         return requested
 
     def record(self, envelope: Envelope[Any]) -> bool:
-        """``va.digest.run.failed``: der Versuch ist gescheitert. Idempotent; ``False`` fuer einen
-        unbekannten Slot, einen Versuch ohne Anfrage oder eine Wiederholung des Events."""
+        """``va.digest.run.failed``: der Versuch ist gescheitert; seit D7.5
+        ``va.notification.digest.sent``: verschickt (der naechste Zeitraum beginnt am Ende dieses).
+        Idempotent; ``False`` fuer einen unbekannten Slot, einen Versuch ohne Anfrage oder eine
+        Wiederholung des Events."""
         data = envelope.data
+        if isinstance(data, DigestSentV1):
+            sent = self._store.add_event(
+                data.slot_id,
+                "sent",
+                data.attempt,
+                self._clock(),
+                stage="notification",
+                subscription_id=data.subscription_id,
+            )
+            if sent:
+                log.info(
+                    "Depotbericht verschickt (Slot %s, Versuch %s)", data.slot_id, data.attempt
+                )
+            return sent
         if not isinstance(data, DigestRunFailedV1):
             return False
         recorded = self._store.add_event(

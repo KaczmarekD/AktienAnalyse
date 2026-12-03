@@ -1,7 +1,8 @@
 """Request/Reply von notification (P4.9, beim Besitzer seit P5.1a): Report und CSV lesen.
 
-Liest nur das Schema ``reporting``. Nicht gefunden ist eine leere Antwort; das web-api macht
-daraus 404.
+Liest das Schema ``reporting``, seit D7.5 auch ``digest`` (Archiv der Depotberichte, je Nutzer:
+ein fremder Bericht ist wie ein unbekannter). Nicht gefunden ist eine leere Antwort; das web-api
+macht daraus 404.
 """
 
 from __future__ import annotations
@@ -9,8 +10,16 @@ from __future__ import annotations
 from typing import TYPE_CHECKING, Any
 
 from va_contracts.rpc.v1 import (
+    DIGESTS_GET,
+    DIGESTS_LIST,
     REPORT_CSV,
     REPORT_GET,
+    DigestDocumentV1,
+    DigestReplyV1,
+    DigestRequestV1,
+    DigestsReplyV1,
+    DigestsRequestV1,
+    DigestSummaryV1,
     ReportCsvReplyV1,
     ReportReplyV1,
     ReportRequestV1,
@@ -19,6 +28,7 @@ from va_contracts.rpc.v1 import (
 from va_platform.db import session_scope
 
 from ..adapters.postgres import ReportingRepository
+from ..adapters.postgres.digest_store import PostgresDigestStore
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -26,6 +36,8 @@ if TYPE_CHECKING:
     from sqlalchemy import Engine
 
     from va_contracts.rpc.v1 import RpcReplyV1, RpcSpec
+
+    from ..application.ports import DigestRecord
 
 
 def handlers(engine: Engine) -> dict[RpcSpec[Any, Any], Callable[[Any], RpcReplyV1]]:
@@ -53,4 +65,37 @@ def handlers(engine: Engine) -> dict[RpcSpec[Any, Any], Callable[[Any], RpcReply
                 return ReportCsvReplyV1()
             return ReportCsvReplyV1(filename=found.csv_filename, content=bytes(found.csv_bytes))
 
-    return {REPORT_GET: report, REPORT_CSV: report_csv}
+    digests = PostgresDigestStore(engine)
+
+    def summary(record: DigestRecord) -> dict[str, Any]:
+        return {
+            "id": record.id,
+            "subscription_id": record.subscription_id,
+            "slot_id": record.slot_id,
+            "period_from": record.period_from,
+            "period_to": record.period_to,
+            "subject": record.subject,
+            "created_at": record.created_at,
+            "delivered": record.delivered,
+        }
+
+    def digest_list(request: DigestsRequestV1) -> DigestsReplyV1:
+        found = digests.digests(request.user_id, limit=request.limit)
+        return DigestsReplyV1(digests=[DigestSummaryV1(**summary(r)) for r in found])
+
+    def digest_get(request: DigestRequestV1) -> DigestReplyV1:
+        found = digests.digest(request.digest_id)
+        if found is None or found.user_id != request.user_id or found.html is None:
+            return DigestReplyV1()
+        return DigestReplyV1(
+            digest=DigestDocumentV1(
+                **summary(found), html=found.html, csv_filename=found.csv_filename
+            )
+        )
+
+    return {
+        REPORT_GET: report,
+        REPORT_CSV: report_csv,
+        DIGESTS_LIST: digest_list,
+        DIGESTS_GET: digest_get,
+    }

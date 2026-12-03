@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<title>{{ subject }}</title>
+<style>
+  body { font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+         color: #222; max-width: 980px; margin: 0 auto; padding: 16px; }
+  h1 { color: #1a4d8c; border-bottom: 2px solid #1a4d8c; padding-bottom: 6px; }
+  h2 { color: #1a4d8c; margin-top: 28px; }
+  h3 { color: #333; margin-top: 18px; font-size: 15px; }
+  table { border-collapse: collapse; width: 100%; margin-top: 8px; font-size: 13px; }
+  th, td { border: 1px solid #ccd6e0; padding: 6px 8px; text-align: right; }
+  th { background: #eef3f9; text-align: center; }
+  td.text { text-align: left; }
+  .meta { color: #666; font-size: 12px; margin-bottom: 16px; }
+  .missing { color: #7a5d00; font-size: 12px; }
+  .critical { color: #a11; font-weight: bold; }
+  .warning { color: #b07000; }
+  .flag { background: #fff3cd; color: #7a5d00; padding: 2px 6px; border-radius: 3px; font-size: 11px; }
+  .footer { color: #888; font-size: 11px; margin-top: 32px; border-top: 1px solid #eee; padding-top: 10px; }
+</style>
+</head>
+<body>
+<h1>Depotbericht</h1>
+<div class="meta">
+  Zeitraum: {{ period_from }} bis {{ period_to }} &middot; erstellt am {{ created }}
+</div>
+{% for depot in depots %}
+<h2>{{ depot.name }}{% if depot.kind == "watchlist" %} (Beobachtungsliste){% endif %}</h2>
+{% if depot.missing %}<p class="missing">Ohne Daten: {{ depot.missing | join(", ") }}</p>{% endif %}
+
+{% if depot.overview %}
+<h3>Überblick</h3>
+<table>
+  <tr><th>Wert</th><th>Einstand</th><th>Differenz</th><th>Wert zu Beginn</th><th>Kurse vom</th></tr>
+  <tr>
+    <td>{{ depot.overview.value }}</td>
+    <td>{{ depot.overview.cost_basis }}</td>
+    <td>{{ depot.overview.difference }}</td>
+    <td>{{ depot.overview.start_value }}</td>
+    <td>{{ depot.overview.price_date }}</td>
+  </tr>
+</table>
+<p class="meta">„Wert zu Beginn“: heutige Mengen zu den Kursen zu Beginn des Zeitraums, ohne Käufe,
+Verkäufe und Ausschüttungen; keine Rendite.{% if not depot.overview.complete %} Nicht alle Positionen
+haben einen Kurs.{% endif %}</p>
+{% if depot.overview.allocation %}
+<table>
+  <tr><th>Anlageklasse</th><th>Wert</th><th>Anteil</th></tr>
+  {% for slice in depot.overview.allocation %}
+  <tr><td class="text">{{ slice.key }}</td><td>{{ slice.value }}</td><td>{{ slice.weight }}</td></tr>
+  {% endfor %}
+</table>
+{% endif %}
+{% endif %}
+
+{% if depot.hints is not none %}
+<h3>Hinweise</h3>
+{% if not (depot.hints.new or depot.hints.existing or depot.hints.resolved) %}
+<p>Keine Hinweise im Zeitraum.</p>
+{% endif %}
+{% for group, items in (("Neu", depot.hints.new), ("Weiterhin", depot.hints.existing), ("Erledigt", depot.hints.resolved)) %}
+{% if items %}
+<p><strong>{{ group }}</strong></p>
+<ul>
+  {% for hint in items %}
+  <li><span class="{{ hint.severity }}">{{ hint.severity_label }}</span>: {{ hint.title }} ({{ hint.subject }})</li>
+  {% endfor %}
+</ul>
+{% endif %}
+{% endfor %}
+{% endif %}
+
+{% if depot.scores is not none %}
+<h3>Scores</h3>
+{% if depot.scores %}
+<table>
+  <tr><th>Titel</th><th>Perzentil vorher</th><th>Perzentil jetzt</th><th>Value-Trap</th><th>Stand</th></tr>
+  {% for s in depot.scores %}
+  <tr>
+    <td class="text">{{ s.name }}</td><td>{{ s.before }}</td><td>{{ s.now }}</td>
+    <td>{% if s.trap %}<span class="flag">{{ "neu" if s.trap_new else "ja" }}</span>{% else %}–{% endif %}</td>
+    <td>{{ s.as_of }}</td>
+  </tr>
+  {% endfor %}
+</table>
+{% else %}
+<p>Keine Änderung um 10 Punkte oder mehr.</p>
+{% endif %}
+{% endif %}
+
+{% if depot.news is not none %}
+<h3>News</h3>
+{% if depot.news %}
+<ul>
+  {% for n in depot.news %}
+  <li>{% if n.mandatory %}<strong>{{ n.kind }}</strong> &middot; {% endif %}{{ n.published }} &middot;
+    {% if n.url %}<a href="{{ n.url }}">{{ n.title }}</a>{% else %}{{ n.title }}{% endif %}
+    {% if n.source %} ({{ n.source }}){% endif %}{% if not n.main %} &middot; Erwähnung{% endif %}</li>
+  {% endfor %}
+</ul>
+{% else %}
+<p>Keine Meldungen im Zeitraum.</p>
+{% endif %}
+{% endif %}
+
+{% if depot.maturities is not none %}
+<h3>Fälligkeiten</h3>
+{% if depot.maturities %}
+<table>
+  <tr><th>Datum</th><th>Anleihe</th><th>Art</th><th>Wert</th></tr>
+  {% for m in depot.maturities %}
+  <tr><td>{{ m.on }}</td><td class="text">{{ m.name }}</td><td class="text">{{ m.event }}</td><td>{{ m.value }}</td></tr>
+  {% endfor %}
+</table>
+{% else %}
+<p>Keine Fälligkeiten oder Kupons in den nächsten 90 Tagen.</p>
+{% endif %}
+{% endif %}
+{% endfor %}
+
+{% if market %}
+<h2>Markt</h2>
+<p class="meta">Bewertungslauf vom {{ market.as_of }}, Referenzuniversum DAX und MDAX.</p>
+{% for label, titles in (("Top", market.top), ("Flop", market.flop)) %}
+{% if titles %}
+<h3>{{ label }}</h3>
+<table>
+  <tr><th>Rang</th><th>Titel</th><th>Composite</th><th>Perzentil</th></tr>
+  {% for t in titles %}
+  <tr><td>{{ t.rank }}</td><td class="text">{{ t.name }}{% if t.trap %} <span class="flag">Value-Trap</span>{% endif %}</td>
+    <td>{{ t.composite }}</td><td>{{ t.percentile }}</td></tr>
+  {% endfor %}
+</table>
+{% endif %}
+{% endfor %}
+{% endif %}
+
+<div class="footer">
+  Automatisch erstellt durch value-analyzer v{{ version }} &middot; Datenstand: {{ data_as_of }}.
+  {%- if has_csv %} Die Positionen liegen als CSV-Anhang bei.{% endif %}
+  <br>Keine Anlageempfehlung. Die Hinweise sind Anlässe zur eigenen Prüfung, keine Aufforderung
+  zu kaufen oder zu verkaufen.
+</div>
+</body>
+</html>

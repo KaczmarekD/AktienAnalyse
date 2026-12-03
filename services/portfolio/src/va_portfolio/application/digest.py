@@ -25,6 +25,7 @@ from va_contracts.digest import (
     DigestHintsV1,
     DigestMarketV1,
     DigestOverviewV1,
+    DigestPositionV1,
 )
 from va_contracts.events.v1 import DigestPreparedV1
 from va_contracts.portfolio import HintV1, SliceV1
@@ -48,6 +49,7 @@ if TYPE_CHECKING:
 
     from ..domain.depots import Depot
     from ..domain.hints import TrackedHint
+    from ..domain.valuation import PositionValue
     from .depots import DepotStore
     from .market import MarketReader
 
@@ -60,6 +62,24 @@ class NoDepots(LookupError):
 
 def _utcnow() -> datetime:
     return datetime.now(UTC)
+
+
+def _position(position: PositionValue) -> DigestPositionV1:
+    """D7.5 (BER-11): eine bewertete Position fuer die CSV im Bericht."""
+    line, security, quote = position.line, position.security, position.quote
+    return DigestPositionV1(
+        isin=line.isin,
+        name=security.name if security else None,
+        asset_class=security.asset_class if security else None,  # type: ignore[arg-type]
+        quantity=line.quantity,
+        unit=line.unit,
+        price=quote.close if quote else None,
+        price_currency=quote.currency if quote else None,
+        price_date=quote.trade_date if quote else None,
+        value_eur=position.value_eur,
+        cost_basis_eur=line.cost_basis_eur,
+        difference_eur=position.difference_eur,
+    )
 
 
 def hint_contract(tracked: TrackedHint) -> HintV1:
@@ -149,6 +169,7 @@ class DigestBuilder:
                     SliceV1(key=s.key, value_eur=s.value_eur, weight=s.weight)
                     for s in analysis.allocation.asset_class
                 ],
+                positions=[_position(p) for p in value.positions],  # D7.5: fuer die CSV
             )
         if "hints" in modules:
             end = self._store.run_at(depot.id, request.period_to)

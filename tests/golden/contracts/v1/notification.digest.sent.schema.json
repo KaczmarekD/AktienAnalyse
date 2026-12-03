@@ -1,0 +1,40 @@
+{
+  "description": "notification -> web-api (D7.5): ein Depotbericht ist verschickt.\n\nNur IDs (Stream ``VA_EVENTS``, 30 Tage): kein Betreff, keine Adresse, keine Inhalte. Das\nweb-api vermerkt den Slot als verschickt; der naechste Bericht beginnt am Ende seines\nZeitraums (BER-04).",
+  "properties": {
+    "attempt": {
+      "maximum": 3,
+      "minimum": 1,
+      "title": "Attempt",
+      "type": "integer"
+    },
+    "digest_id": {
+      "minimum": 1,
+      "title": "Digest Id",
+      "type": "integer"
+    },
+    "owner_user_id": {
+      "minimum": 1,
+      "title": "Owner User Id",
+      "type": "integer"
+    },
+    "slot_id": {
+      "minimum": 1,
+      "title": "Slot Id",
+      "type": "integer"
+    },
+    "subscription_id": {
+      "minimum": 1,
+      "title": "Subscription Id",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "digest_id",
+    "subscription_id",
+    "slot_id",
+    "attempt",
+    "owner_user_id"
+  ],
+  "title": "DigestSentV1",
+  "type": "object"
+}

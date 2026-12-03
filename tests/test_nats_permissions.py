@@ -437,6 +437,25 @@ class TestDigestRequests:
 
         _run(scenario)
 
+    def test_notification_reads_the_prepared_digests(self):
+        """D7.5: notification liest die Bausteine ueber notification-private."""
+
+        async def scenario() -> None:
+            async with Connection("portfolio") as portfolio:
+                await portfolio.nc.jetstream().publish(
+                    "priv.va.portfolio.digest.prepared", b"{}", timeout=TIMEOUT * 3
+                )
+            async with Connection("notification") as notify:
+                sub = await notify.nc.jetstream().pull_subscribe_bind(
+                    durable="notification-private", stream="VA_PRIVATE"
+                )
+                [message] = await sub.fetch(1, timeout=TIMEOUT * 3)
+                assert message.subject == "priv.va.portfolio.digest.prepared"
+                await message.ack()
+                assert not await notify.violations()
+
+        _run(scenario)
+
     def test_portfolio_does_not_read_the_confirmations(self):
         async def scenario() -> None:
             async with Connection("web-api") as web:

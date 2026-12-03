@@ -15,8 +15,10 @@ from va_contracts import new_envelope
 from va_contracts.events.v1 import (
     DIGEST_RUN_FAILED,
     DIGEST_RUN_REQUESTED,
+    DIGEST_SENT,
     DigestRunFailedV1,
     DigestRunRequestedV1,
+    DigestSentV1,
 )
 from va_contracts.reports import ReportScheduleV1
 from va_web_api.reports.memory import MemorySlotStore
@@ -236,6 +238,33 @@ class TestRetry:
         assert scheduler.record(new_envelope(DIGEST_RUN_FAILED, data, source="va/portfolio"))
         clock.now += RETRY_DELAY
         assert scheduler.tick() == []
+
+
+class TestSent:
+    def test_a_sent_digest_closes_the_slot_and_starts_the_next_period(
+        self, scheduler, store, clock
+    ):
+        """D7.5: ``va.notification.digest.sent`` vermerkt den Slot; der naechste Bericht beginnt
+        am Ende seines Zeitraums, und nach 24 h gilt er nicht als ohne Antwort."""
+        [monday] = scheduler.tick()
+        data = DigestSentV1(
+            digest_id=9, subscription_id=4, slot_id=monday, attempt=1, owner_user_id=2
+        )
+        envelope = new_envelope(DIGEST_SENT, data, source="va/notification")
+        assert scheduler.record(envelope)
+        assert not scheduler.record(envelope)  # wiederholt: nichts Neues
+        assert store.events[monday][-1].state == "sent"
+        clock.now += DAY
+        [tuesday] = scheduler.tick()
+        assert store.slots[tuesday].period_from == MONDAY
+        assert store.events[monday][-1].state == "sent"  # kein timeout
+
+    def test_a_foreign_sent_is_ignored(self, scheduler, store):
+        [slot_id] = scheduler.tick()
+        data = DigestSentV1(
+            digest_id=9, subscription_id=5, slot_id=slot_id, attempt=1, owner_user_id=2
+        )
+        assert not scheduler.record(new_envelope(DIGEST_SENT, data, source="va/notification"))
 
 
 class TestRecord:

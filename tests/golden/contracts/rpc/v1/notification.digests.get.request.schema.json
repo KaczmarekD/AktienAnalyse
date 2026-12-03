@@ -1,0 +1,20 @@
+{
+  "properties": {
+    "digest_id": {
+      "minimum": 1,
+      "title": "Digest Id",
+      "type": "integer"
+    },
+    "user_id": {
+      "minimum": 1,
+      "title": "User Id",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "user_id",
+    "digest_id"
+  ],
+  "title": "DigestRequestV1",
+  "type": "object"
+}

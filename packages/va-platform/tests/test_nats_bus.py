@@ -262,12 +262,17 @@ class TestPrivateEvents:
         finally:
             bus.close()
 
-        async def private(js: Any, jsm: Any) -> tuple[str | None, str | None]:
-            info = await jsm.consumer_info("VA_PRIVATE", "notification-private")
-            return info.config.filter_subject, str(info.config.deliver_policy)
+        async def private(js: Any, jsm: Any) -> tuple[list[str], str | None]:
+            config = (await jsm.consumer_info("VA_PRIVATE", "notification-private")).config
+            filters = config.filter_subjects or [config.filter_subject]
+            return sorted(filters), str(config.deliver_policy)
 
-        subject, policy = _with_nats(nats_url, private)
-        assert subject == "priv.va.identity.email_confirmation.requested"
+        subjects, policy = _with_nats(nats_url, private)
+        # seit D7.5 dazu die Depotberichte von portfolio
+        assert subjects == [
+            "priv.va.identity.email_confirmation.requested",
+            "priv.va.portfolio.digest.prepared",
+        ]
         assert "new" not in policy.lower()  # wie provisioniert: auch aeltere Nachrichten
 
 

@@ -77,6 +77,40 @@ def test_account_and_depots_go_together(monkeypatch, db_url, engine, people):
     assert rows["user_account"] == 1
 
 
+def test_the_digests_go_too(monkeypatch, db_url, engine, people):
+    """D7.5: die Depotberichte im Schema digest gehoeren dazu."""
+    from va_contracts.digest import DigestDepotV1
+    from va_contracts.events.v1 import DigestPreparedV1
+    from va_notification.adapters.postgres.digest_store import PostgresDigestStore
+    from va_notification.domain.digest import DigestMail
+
+    store = PostgresDigestStore(engine)
+    for slot_id, user_id in enumerate(people.values(), start=1):
+        prepared = DigestPreparedV1(
+            subscription_id=1,
+            slot_id=slot_id,
+            kind="scheduled",
+            attempt=1,
+            user_id=user_id,
+            depot_ids=[],
+            period_from=T0,
+            period_to=T0,
+            modules=["news"],
+            recipient="x@example.com",
+            timezone="Europe/Berlin",
+            prepared_at=T0,
+            depots=[DigestDepotV1(depot_id=1, name="DKB", kind="depot", version=1)],
+        )
+        digest_id = store.save(prepared, DigestMail("B", "<p/>", "B", None, None), at=T0)
+        store.record_delivery(digest_id, recipient="x@example.com", ok=True, error=None, at=T0)
+    code, out = _main(monkeypatch, db_url, "anna", "--by", "dennis", "--yes")
+    assert code == 0
+    assert "digest.digest: 1" in out
+    with engine.connect() as conn:
+        left = conn.execute(text("SELECT user_id FROM digest.digest")).scalars().all()
+    assert left == [people["ben"]]
+
+
 def test_refuses_without_yes(monkeypatch, db_url, engine, people):
     code, _ = _main(monkeypatch, db_url, "anna", "--by", "dennis")
     assert code == 2

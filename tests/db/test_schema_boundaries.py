@@ -24,6 +24,7 @@ OWNERS = {
     "va_web_api.adapters.postgres.models": "web",  # P4.4: Projektionen
     "va_web_api.adapters.postgres.identity_models": "identity",  # D1.1: Konten, Sitzungen
     "va_portfolio.adapters.postgres.models": "portfolio",  # D3.1: Depots
+    "va_notification.adapters.postgres.digest_models": "digest",  # D7.5: Depotberichte
 }
 
 

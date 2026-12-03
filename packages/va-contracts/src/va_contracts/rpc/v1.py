@@ -216,6 +216,42 @@ class ReportReplyV1(RpcReplyV1):
     report: ReportV1 | None = None  # leer: unbekannter Report
 
 
+class DigestsRequestV1(Contract):
+    """D7.5: die verschickten Berichte eines Nutzers, neueste zuerst."""
+
+    user_id: PositiveId
+    limit: int = Field(default=50, ge=1, le=100)
+
+
+class DigestSummaryV1(Contract):
+    id: PositiveId
+    subscription_id: PositiveId
+    slot_id: PositiveId
+    period_from: datetime
+    period_to: datetime
+    subject: str
+    created_at: datetime
+    delivered: bool  # mindestens ein erfolgreicher Versand
+
+
+class DigestsReplyV1(RpcReplyV1):
+    digests: list[DigestSummaryV1] = Field(default_factory=list)
+
+
+class DigestRequestV1(Contract):
+    user_id: PositiveId
+    digest_id: PositiveId
+
+
+class DigestDocumentV1(DigestSummaryV1):
+    html: str
+    csv_filename: str | None = None
+
+
+class DigestReplyV1(RpcReplyV1):
+    digest: DigestDocumentV1 | None = None  # leer: unbekannt oder fremd
+
+
 class ReportCsvReplyV1(RpcReplyV1):
     # Bytes im JSON als Base64; in Python bleiben es die rohen Bytes der Datei
     model_config = ConfigDict(ser_json_bytes="base64", val_json_bytes="base64")
@@ -493,6 +529,9 @@ PROFILE_LIST = RpcSpec("scoring.profiles.list", ProfilesRequestV1, ProfilesReply
 PROFILE_GET = RpcSpec("scoring.profiles.get", ProfileGetRequestV1, ProfileReplyV1)
 REPORT_GET = RpcSpec("notification.report", ReportRequestV1, ReportReplyV1)
 REPORT_CSV = RpcSpec("notification.report.csv", ReportRequestV1, ReportCsvReplyV1)
+# D7.5: Archiv der Depotberichte, je Nutzer
+DIGESTS_LIST = RpcSpec("notification.digests.list", DigestsRequestV1, DigestsReplyV1)
+DIGESTS_GET = RpcSpec("notification.digests.get", DigestRequestV1, DigestReplyV1)
 SECURITIES_SEARCH = RpcSpec(
     "marketdata.securities.search", SecuritySearchRequestV1, SecuritySearchReplyV1
 )
@@ -551,6 +590,8 @@ RPCS: dict[str, RpcSpec[Any, Any]] = {
         PROFILE_GET,
         REPORT_GET,
         REPORT_CSV,
+        DIGESTS_LIST,
+        DIGESTS_GET,
         SECURITIES_SEARCH,
         SECURITIES_RESOLVE,
         DEPOTS_LIST,
@@ -593,6 +634,8 @@ __all__ = [
     "DEPOTS_RESTORE",
     "DEPOTS_SETTINGS",
     "DEPOTS_UPDATE",
+    "DIGESTS_GET",
+    "DIGESTS_LIST",
     "HINTS_CATALOG",
     "HINT_ACK",
     "HINT_PARAMS_SAVE",
@@ -628,6 +671,12 @@ __all__ = [
     "DepotRefRequestV1",
     "DepotReplyV1",
     "DepotUpdateRequestV1",
+    "DigestDocumentV1",
+    "DigestReplyV1",
+    "DigestRequestV1",
+    "DigestSummaryV1",
+    "DigestsReplyV1",
+    "DigestsRequestV1",
     "FactorV1",
     "FactorsReplyV1",
     "FactorsRequestV1",

@@ -1,0 +1,120 @@
+{
+  "$defs": {
+    "DigestSummaryV1": {
+      "properties": {
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "delivered": {
+          "title": "Delivered",
+          "type": "boolean"
+        },
+        "id": {
+          "minimum": 1,
+          "title": "Id",
+          "type": "integer"
+        },
+        "period_from": {
+          "format": "date-time",
+          "title": "Period From",
+          "type": "string"
+        },
+        "period_to": {
+          "format": "date-time",
+          "title": "Period To",
+          "type": "string"
+        },
+        "slot_id": {
+          "minimum": 1,
+          "title": "Slot Id",
+          "type": "integer"
+        },
+        "subject": {
+          "title": "Subject",
+          "type": "string"
+        },
+        "subscription_id": {
+          "minimum": 1,
+          "title": "Subscription Id",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "id",
+        "subscription_id",
+        "slot_id",
+        "period_from",
+        "period_to",
+        "subject",
+        "created_at",
+        "delivered"
+      ],
+      "title": "DigestSummaryV1",
+      "type": "object"
+    },
+    "RpcErrorV1": {
+      "properties": {
+        "code": {
+          "enum": [
+            "no_data",
+            "unknown_profile",
+            "unknown_version",
+            "conflict",
+            "invalid",
+            "internal",
+            "not_found",
+            "archived"
+          ],
+          "title": "Code",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "newest": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Newest"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "title": "RpcErrorV1",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "digests": {
+      "items": {
+        "$ref": "#/$defs/DigestSummaryV1"
+      },
+      "title": "Digests",
+      "type": "array"
+    },
+    "error": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RpcErrorV1"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "title": "DigestsReplyV1",
+  "type": "object"
+}

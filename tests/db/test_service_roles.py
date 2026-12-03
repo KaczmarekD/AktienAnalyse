@@ -15,7 +15,20 @@ from sqlalchemy.exc import DBAPIError
 from tests.db.conftest import _role_engine
 from va_platform.db.ddl import SERVICE_ROLES
 
-SCHEMAS = ("batch", "market_data", "scoring", "reporting", "web", "identity", "portfolio")
+SCHEMAS = (
+    "batch",
+    "market_data",
+    "scoring",
+    "reporting",
+    "web",
+    "identity",
+    "portfolio",
+    "digest",
+)
+# D7.5: notification hat dazu das Schema digest (Depotberichte, wie ein persoenliches Schema)
+OWN = {role: {schema} for role, schema in SERVICE_ROLES.items()} | {
+    "va_notification": {"reporting", "digest"}
+}
 
 
 def _tables(engine: Engine) -> list[tuple[str, str]]:
@@ -50,13 +63,13 @@ def test_the_three_roles():
 
 @pytest.mark.parametrize("role", sorted(SERVICE_ROLES))
 def test_reads_and_appends_only_in_its_own_schema(engine, role):
-    own = SERVICE_ROLES[role]
+    own = OWN[role]
     tables = _tables(engine)
     assert tables
     for schema, name in tables:
         table = f"{schema}.{name}"
         for privilege in ("SELECT", "INSERT"):
-            assert _allowed(engine, role, table, privilege) == (schema == own), (
+            assert _allowed(engine, role, table, privilege) == (schema in own), (
                 role,
                 table,
                 privilege,
@@ -67,7 +80,7 @@ def test_reads_and_appends_only_in_its_own_schema(engine, role):
 
 @pytest.mark.parametrize("role", sorted(SERVICE_ROLES))
 def test_updates_only_what_the_app_may_update(engine, role):
-    own = SERVICE_ROLES[role]
+    own = OWN[role]
     with engine.connect() as conn:
         updatable = {
             f"{schema}.{name}"
@@ -87,10 +100,10 @@ def test_updates_only_what_the_app_may_update(engine, role):
             "market_data.outbox",
         },
         "va_scoring": {"scoring.outbox"},
-        "va_notification": {"reporting.outbox"},
+        "va_notification": {"reporting.outbox", "digest.outbox"},
     }[role]
     assert updatable == expected
-    assert all(table.startswith(f"{own}.") for table in updatable)
+    assert all(table.split(".")[0] in own for table in updatable)
 
 
 def test_scoring_cannot_read_market_data(db_url):

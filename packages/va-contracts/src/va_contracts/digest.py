@@ -25,15 +25,31 @@ from pydantic import Field
 
 from .base import Contract, PositiveId
 from .news import NewsKind
-from .portfolio import DepotKind, HintV1, SliceV1
+from .portfolio import DepotKind, HintV1, HoldingUnit, SliceV1
 from .reports import ReportModule
-from .securities import IsinStr
+from .securities import AssetClass, IsinStr
 
 SCORE_STEP = 0.10  # Prozentpunkte des Perzentils (BER-03, Baustein Scores)
 MATURITY_DAYS = 90  # Faelligkeiten und Kupons ab dem Ende des Zeitraums
 MAX_NEWS = 20  # Meldungen je Depot
 MARKET_TITLES = 5  # Top und Flop
 MaturityEvent = Literal["maturity", "coupon"]
+
+
+class DigestPositionV1(Contract):
+    """D7.5 (BER-11): eine Position fuer die CSV im Anhang, wie in der Bewertung des Depots."""
+
+    isin: IsinStr
+    name: str | None = None
+    asset_class: AssetClass | None = None
+    quantity: Decimal | None = None
+    unit: HoldingUnit = "pieces"
+    price: Decimal | None = None
+    price_currency: str | None = None
+    price_date: date | None = None
+    value_eur: Decimal | None = None
+    cost_basis_eur: Decimal | None = None
+    difference_eur: Decimal | None = None
 
 
 class DigestOverviewV1(Contract):
@@ -45,6 +61,7 @@ class DigestOverviewV1(Contract):
     complete: bool = True
     price_date: date | None = None
     allocation: list[SliceV1] = Field(default_factory=list)  # nach Anlageklasse
+    positions: list[DigestPositionV1] = Field(default_factory=list)  # D7.5: fuer die CSV
 
 
 class DigestHintsV1(Contract):
@@ -127,6 +144,7 @@ __all__ = [
     "DigestMaturityV1",
     "DigestNewsV1",
     "DigestOverviewV1",
+    "DigestPositionV1",
     "DigestScoreV1",
     "DigestTitleV1",
     "MaturityEvent",

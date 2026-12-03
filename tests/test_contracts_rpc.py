@@ -59,6 +59,9 @@ class TestCatalog:
             "scoring.profiles.get",
             "notification.report",
             "notification.report.csv",
+            # D7.5: Archiv der Depotberichte, je Nutzer
+            "notification.digests.list",
+            "notification.digests.get",
             # D2.1: Wertpapiere suchen und aufloesen (market-data)
             "marketdata.securities.search",
             "marketdata.securities.resolve",

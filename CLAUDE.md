@@ -153,6 +153,10 @@ Jeder Service hängt über einen `ReliableBus` am Bus. Er verarbeitet ein Event 
   `va_portfolio.application.digest.DigestBuilder`, Bausteine in `va_portfolio.domain.digest`,
   Contracts in `va_contracts.digest`): nur eigene aktive Depots, je gewähltem Baustein ein
   Teil, Ergebnis `priv.va.portfolio.digest.prepared`, sonst `va.digest.run.failed`.
+  Seit D7.5 rendert und verschickt notification sie (`notification-private`,
+  `va_notification.entrypoints.digest.DigestHandler`, Template `digest.html.j2`, Schema
+  `digest` mit `digest_grant_statements` für `va_notification`); `va.notification.digest.sent`
+  vermerkt das web-api am Slot. Archiv per RPC `notification.digests.list`/`.get`.
 - Rollen `va_read` (schreibgeschützte Verbindung), `va_web` und seit D1.1 `va_identity`. Die
   Zugangsdaten der Services bekommt es nie.
 - Anmeldung (D1.1, ADR-0012, `va_web_api.identity`): `POST /api/v1/auth/login` setzt ein
@@ -411,14 +415,16 @@ Warum: Snapshots sind nicht rekonstruierbar – yfinance liefert nur den
 aktuellen, teils nachträglich korrigierten Stand und maximal 4 Geschäftsjahre.
 - Schemas = spätere Services: `batch`, `market_data`, `scoring`, `reporting`, dazu seit P4.4
   `web` (Projektionen des web-api, seit P4.9 auch die Lesemodelle für REST), seit D1.1
-  `identity` (Konten und Sitzungen, persönliche Daten) und seit D3.1 `portfolio` (Depots). Alle stehen in `APP_SCHEMAS`
-  (Löschschutz, Migrationen). Die Grants für `va_app` und `va_read` gelten nur für `SCHEMAS` in
-  `va_platform.db.ddl`; `identity` und `portfolio` stehen dort bewusst nicht.
+  `identity` (Konten und Sitzungen, persönliche Daten), seit D3.1 `portfolio` (Depots) und seit
+  D7.5 `digest` (Depotberichte). Alle stehen in `APP_SCHEMAS` (Löschschutz, Migrationen). Die
+  Grants für `va_app` und `va_read` gelten nur für `SCHEMAS` in `va_platform.db.ddl`;
+  `identity`, `portfolio` und `digest` stehen dort bewusst nicht.
   Fremdschlüssel nur innerhalb eines Schemas, dazwischen Verweis per ID
   (`tests/db/test_schema_boundaries.py` prüft Modelle und migrierte DB).
 - Jedes Schema gehört einem Modul, Modelle und Repository liegen dort unter
   `adapters/postgres/`: `market_data` → `va_market_data`, `scoring` → `va_scoring`,
-  `reporting` → `va_notification`, `web` und `identity` → `va_web_api`, `portfolio` → `va_portfolio`,
+  `reporting` und `digest` → `va_notification`, `web` und `identity` → `va_web_api`,
+  `portfolio` → `va_portfolio`,
   `batch` → `src/db` (Ablaufsteuerung). Basis,
   Engine/Session und DDL-Helfer stehen in `va_platform.db`. Die Alembic-Historie
   ist eine; `src/db/models/__init__.py` sammelt alle Modelle für sie.
@@ -430,7 +436,8 @@ aktuellen, teils nachträglich korrigierten Stand und maximal 4 Geschäftsjahre.
   `va_app` hat nur dieses Spaltenrecht). Projektionen sind veränderlich, aber nie löschbar
   (`MUTABLE_TABLES`, heute `web.run_status`). Einzige Ausnahme vom Löschverbot (ADR-0012, D1.6):
   `python -m src.erase_user <name> --by <admin> --yes` (seit D3.1) löscht auf Wunsch einer
-  Person ihre Zeilen in `portfolio` und dann in `identity` (`erase_user` je Besitzer, Rolle des
+  Person ihre Zeilen in `portfolio`, seit D7.5 in `digest` und dann in `identity` (`erase_user` je
+  Besitzer, Rolle des
   Besitzers aus `DATABASE_OWNER_URL`, Container `value-analyzer`). Es schaltet `va_no_delete` nur
   in seiner Transaktion ab und protokolliert ohne Inhalte in `identity.erasure_log`.
   `python -m va_web_api.admin erase-user` (D1.6) löscht nur das Konto. Ein neuer Besitzer

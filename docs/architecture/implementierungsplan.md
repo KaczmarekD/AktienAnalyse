@@ -4718,6 +4718,56 @@ Pakete; D7.7 (Sofortmeldung, BER-10) ist Soll, BER-12 und BER-13 (Kann) sind nic
   (`notification.digests.*`); `erase_user` für `digest`. Der Golden-Master des Marktberichts
   bleibt unverändert.
 - **Review:** `/code-review high`, `/security-review` (Mail, persönliche Daten, Löschen).
+- **Entwurf (03.12.2026, vor der Umsetzung):**
+  - Schema `digest` (Migration 0040, Modul `va_notification.adapters.postgres.digest_models`):
+    `digest` (Nutzer, Abo, Slot, Versuch, Zeitraum, Betreff, HTML, CSV; eindeutig je Slot und
+    Versuch), `digest_delivery` (Kanal, Empfänger, ok, Fehler), `outbox`, `inbox`. Rechte nur
+    für `va_notification` (`personal_grant_statements`), in `APP_SCHEMAS`, nicht in `SCHEMAS`.
+  - Der Handler am Consumer `notification-private` läuft über einen eigenen `ReliableBus` mit
+    Inbox und Outbox in `digest`. Ist der Slot schon verschickt, geht nur `digest.sent` noch
+    einmal raus, keine zweite Mail. Sonst rendern, speichern und verschicken. Scheitert der
+    Versand, kommt `va.digest.run.failed` (Stufe `notification`, Grund = Art des Fehlers),
+    ohne erneute Zustellung.
+  - Contracts:
+    - `DigestSentV1` (`va.notification.digest.sent`, 24 h): digest_id, subscription_id,
+      slot_id, attempt, owner_user_id; nur IDs.
+    - `DigestOverviewV1.positions` (additiv, `DigestPositionV1`): portfolio liefert die
+      Positionen für die CSV (BER-11).
+    - RPCs `notification.digests.list` und `notification.digests.get`: je Nutzer, ein fremder
+      Bericht ist leer.
+  - Rendern in `va_notification.domain.digest` mit Jinja (`digest.html.j2`, `autoescape`):
+    - Daten in der Zeitzone des Abos, Beträge deutsch formatiert, Links nur `http(s)`.
+    - Footer mit Datenstand (Kurse, Bewertungslauf) und Disclaimer.
+    - Golden-Master unter `tests/golden/digest/`: festes Beispiel, fester Zeitpunkt, HTML
+      byte-gleich, CSV mit BOM, `;` und Dezimalkomma.
+    - Die Profil-Version kennt der Bericht nicht: Die Kopie der Scores in portfolio trägt sie
+      nicht.
+  - web-api: `digest.sent` vermerkt den Slot als verschickt (`ReportScheduler.record`).
+  - Löschen: `va_notification.adapters.postgres.digest_erasure.erase_user` (Berichte, Versand,
+    Outbox nach Nutzer), Platz in `src.erase_user`.
+- **Umgesetzt (03.12.2026):** wie im Entwurf, dazu:
+  - `va_platform.db.ddl.digest_grant_statements`; `va_notification` hat damit zwei Schemas
+    (`tests/db/test_service_roles.py`).
+  - Jinja mit `trim_blocks` und `lstrip_blocks`. Golden-Master `digest.html`, `digest.txt` und
+    `positions.csv` unter `tests/golden/digest/`.
+  - Der Consumer `notification-private` hat zwei Filter; nur `va_notification.entrypoints.service`
+    verdrahtet die Berichte, der Batch und `src.worker` nicht.
+  - Tests:
+    - `tests/test_golden_digest.py` (Rendern, Escaping, Ortszeit)
+    - `services/notification/tests/test_digest_handler.py` (Versand, keine zweite Mail,
+      Fehler)
+    - DB: `tests/db/notification/test_digest.py` (Speicher, Rechte, Archiv per RPC,
+      Löschen) und `tests/db/test_erase_user.py`
+    - über NATS: `tests/db/test_digest_nats.py`
+    - Rechte: `tests/test_nats_permissions.py`
+    - web-api: `services/web-api/tests/test_report_slots.py` (`digest.sent`)
+  - **Review (`/code-review high`):** behoben, dass der Worker Berichte ohne Handler still
+    bestätigte (`wire_digests` auch in `src.worker`), dass ein Datenbankfehler nach dem Versand
+    eine zweite Mail auslösen konnte, und dass Namen in der CSV als Formel gelesen werden
+    konnten (Apostroph davor).
+  - **Review (`/security-review`):** ohne Befund (autoescape, Links nur `http(s)`, Archiv je
+    Nutzer, Rechte nur für `va_notification`, Löschen mit Versand und Outbox). Für D7.6: Die
+    Endpunkte des Archivs nehmen `user_id` nur aus der Sitzung.
 
 **D7.6 Endpunkte und Ansicht „Berichte“** (BER-07, BER-08, BER-09)
 - **Test:** `…/preview` (rendern, nicht senden), `…/send-now` (höchstens einmal je Minute),

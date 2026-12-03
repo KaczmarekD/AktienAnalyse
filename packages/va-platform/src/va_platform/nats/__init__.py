@@ -149,8 +149,14 @@ CONSUMERS = (
             "va.screening.run.failed",
         ),
     ),
-    # D1.6: Bestaetigungsmail (VA_PRIVATE)
-    ConsumerSpec("notification-private", ("priv.va.identity.email_confirmation.requested",)),
+    # D1.6: Bestaetigungsmail (VA_PRIVATE), seit D7.5 die Depotberichte von portfolio
+    ConsumerSpec(
+        "notification-private",
+        (
+            "priv.va.identity.email_confirmation.requested",
+            "priv.va.portfolio.digest.prepared",
+        ),
+    ),
     # D7.3: Anfragen der Depotberichte (VA_PRIVATE). Nur mit genau diesem Filter anlegbar: portfolio
     # liest so nie die Bestaetigungsmails mit
     ConsumerSpec("portfolio-private", ("priv.va.digest.run.requested",), exact_filter=True),

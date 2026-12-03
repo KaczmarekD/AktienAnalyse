@@ -5,7 +5,8 @@ Baut Mailversand, Healthcheck und Report-Speicher aus den eigenen Settings, haen
 Report und CSV per Request/Reply (``rpc``). Batch und Worker nutzen dieselben Funktionen.
 
 Seit D1.6 liest der Dienst zwei Consumer: ``notification`` (``VA_EVENTS``) und
-``notification-private`` (``VA_PRIVATE``, Bestaetigungsmails).
+``notification-private`` (``VA_PRIVATE``, Bestaetigungsmails, seit D7.5 die Depotberichte ueber
+einen eigenen ``ReliableBus`` mit Inbox und Outbox im Schema ``digest``).
 """
 
 from __future__ import annotations
@@ -20,10 +21,12 @@ from va_platform.messaging import ReliableBus
 from va_platform.service import service_main
 
 from ..adapters.healthchecks import HealthchecksHeartbeat, ping_target
+from ..adapters.postgres.digest_models import DigestInbox, DigestOutbox
+from ..adapters.postgres.digest_store import PostgresDigestStore
 from ..adapters.postgres.models import ReportingInbox, ReportingOutbox
 from ..adapters.postgres.store import PostgresReportStore
 from ..adapters.smtp import SmtpConfig, SmtpSender
-from . import rpc
+from . import digest, rpc
 from .handlers import CONSUMER, PRIVATE_CONSUMER, NotificationConfig, NotificationHandler
 from .settings import NotificationSettings
 
@@ -104,6 +107,18 @@ def reliable(bus: EventBus, engine: Engine, settings: NotificationSettings) -> E
     return ReliableBus(bus, engine, inbox=ReportingInbox, outbox=ReportingOutbox, max_age=max_age)
 
 
+def wire_digests(bus: EventBus, engine: Engine, *, sender: ReportSender, version: str) -> None:
+    """D7.5: Depotberichte am Consumer ``notification-private``, mit Inbox und Outbox im Schema
+    ``digest``. Auch der Worker ruft das: Er bindet ``notification-private`` fuer die
+    Bestaetigungsmails, und ein Event ohne Handler bestaetigte der Bus still."""
+    digest.DigestHandler(
+        ReliableBus(bus, engine, inbox=DigestInbox, outbox=DigestOutbox),
+        store=PostgresDigestStore(engine),
+        sender=sender,
+        version=version,
+    ).subscribe()
+
+
 def serve(bus: NatsBus, engine: Engine) -> None:
     for spec, handler in rpc.handlers(engine).items():
         bus.serve(spec, handler, queue=QUEUE)
@@ -117,12 +132,11 @@ def setup(
     adapters: NotificationAdapters | None = None,
     version: str | None = None,
 ) -> None:
-    wire(
-        reliable(bus, engine, settings),
-        adapters or build_adapters(settings, engine),
-        settings,
-        version=version or package_version("va-notification"),
-    )
+    adapters = adapters or build_adapters(settings, engine)
+    version = version or package_version("va-notification")
+    wire(reliable(bus, engine, settings), adapters, settings, version=version)
+    # D7.5: Depotberichte; Inbox und Outbox im Schema digest, Hoechstalter 24 h am Event
+    wire_digests(bus, engine, sender=adapters.sender, version=version)
     serve(bus, engine)
 
 

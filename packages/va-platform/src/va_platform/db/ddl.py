@@ -291,6 +291,12 @@ def portfolio_grant_statements() -> str:
     return personal_grant_statements("portfolio", PORTFOLIO_ROLE)
 
 
+def digest_grant_statements() -> str:
+    """D7.5: Rechte im Schema ``digest`` (Depotberichte): nur ``va_notification``, wie ein
+    persoenliches Schema. Neben ``reporting`` ist das ihr zweites Schema."""
+    return personal_grant_statements("digest", "va_notification")
+
+
 # P5.3: eine Rolle je Service, nur im eigenen Schema (docs/architecture/datenhaltung.md)
 SERVICE_ROLES = {
     "va_market_data": "market_data",

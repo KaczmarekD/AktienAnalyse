@@ -6,7 +6,8 @@
 > `identity.report_subscription` und `…_version`, Migration 0038,
 > `va_web_api.reports.subscriptions`, `/report-subscriptions`); Scheduler und Slots (D7.3,
 > `identity.report_slot` und `…_event`, Migration 0039, `va_web_api.reports.slots`); die
-> Bausteine (D7.4, `va_portfolio.application.digest`, `va_contracts.digest`).
+> Bausteine (D7.4, `va_portfolio.application.digest`, `va_contracts.digest`); Rendern und
+> Versand (D7.5, Schema `digest`, Migration 0040, `va_notification.domain.digest`).
 
 ## Ausgangslage
 
@@ -135,6 +136,26 @@ Fehlen Daten für einen Baustein, nennt ihn `missing`. Scheitert das Zusammenste
 `va.digest.run.failed` mit der Art des Fehlers. Ein Bericht über 900 kB geht nicht raus
 (`too_large`), weil NATS höchstens 1 MB nimmt. Das Löschkommando von portfolio erfasst auch diese
 Events in der Outbox.
+
+**Umgesetzt (03.12.2026, D7.5):** notification liest die Bausteine über
+`notification-private`, rendert den Bericht (`digest.html.j2`, Golden-Master unter
+`tests/golden/digest/`), speichert ihn im Schema `digest` und schickt ihn an die Adresse aus dem
+Event, mit der CSV der Positionen als Anhang (BER-11; portfolio liefert sie seit D7.5 in
+`DigestOverviewV1.positions`).
+
+- Daten und Uhrzeiten stehen in der Zeitzone des Abos, Beträge deutsch formatiert.
+- Links gibt es nur zu `http(s)`; Schlagzeilen und Namen sind escaped.
+- Der Footer nennt den Datenstand (Kurse, Scores) und den Disclaimer.
+- Die Profil-Version nennt der Bericht nicht, weil die Kopie der Scores in portfolio sie nicht
+  trägt.
+- Ein schon verschickter Slot bekommt keine zweite Mail, nur `va.notification.digest.sent` noch
+  einmal.
+- Scheitert der Versand, steht die Art des Fehlers in `digest_delivery`, und
+  `va.digest.run.failed` öffnet den Slot im web-api wieder.
+- Das web-api vermerkt `digest.sent` am Slot; der nächste Zeitraum beginnt an dessen Ende.
+- Das Archiv kommt per RPC (`notification.digests.list`, `.get`, je Nutzer), die Endpunkte mit
+  D7.6.
+- Das Löschkommando erfasst das Schema `digest`.
 
 **Datenstand:** Fundamentaldaten kommen wöchentlich, Kurse an jedem Handelstag
 ([wertpapiere.md](wertpapiere.md#abdeckung-und-abrufe)). Ein täglicher Bericht zeigt also täglich

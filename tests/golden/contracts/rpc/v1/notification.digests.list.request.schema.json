@@ -1,0 +1,22 @@
+{
+  "description": "D7.5: die verschickten Berichte eines Nutzers, neueste zuerst.",
+  "properties": {
+    "limit": {
+      "default": 50,
+      "maximum": 100,
+      "minimum": 1,
+      "title": "Limit",
+      "type": "integer"
+    },
+    "user_id": {
+      "minimum": 1,
+      "title": "User Id",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "user_id"
+  ],
+  "title": "DigestsRequestV1",
+  "type": "object"
+}

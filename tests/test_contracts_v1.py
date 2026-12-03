@@ -30,6 +30,7 @@ from va_contracts.events.v1 import (
     DIGEST_PREPARED,
     DIGEST_RUN_FAILED,
     DIGEST_RUN_REQUESTED,
+    DIGEST_SENT,
     EMAIL_CONFIRMATION_REQUESTED,
     EVENTS,
     FETCH_PROGRESSED,
@@ -54,6 +55,7 @@ from va_contracts.events.v1 import (
     DigestPreparedV1,
     DigestRunFailedV1,
     DigestRunRequestedV1,
+    DigestSentV1,
     EmailConfirmationRequestedV1,
     FetchProgressedV1,
     FundamentalsV1,
@@ -387,6 +389,9 @@ def _examples() -> dict[str, Contract]:
             subscription_id=4, slot_id=17, attempt=1, stage="portfolio", reason="no_market_data"
         ),
         DIGEST_PREPARED.type: _digest_prepared(),
+        DIGEST_SENT.type: DigestSentV1(
+            digest_id=9, subscription_id=4, slot_id=17, attempt=1, owner_user_id=2
+        ),
     }
 
 
@@ -560,6 +565,7 @@ class TestEventCatalog:
             "digest.run.requested",
             "digest.run.failed",
             "portfolio.digest.prepared",  # D7.4: die Bausteine, privat
+            "notification.digest.sent",  # D7.5: nur IDs
         }
         for event_type, spec in EVENTS.items():
             assert spec.type == event_type

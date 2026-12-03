@@ -56,6 +56,8 @@ def serve(settings: Settings, stop: threading.Event, *, adapters: Adapters | Non
         # P4.8/P4.9, beim Besitzer seit P5.1a: Request/Reply fuer das web-api
         scoring_service.serve(bus, engine)
         notification_service.serve(bus, engine)
+        # D7.5: Depotberichte, sonst bestaetigte der Bus sie ohne Handler (notification-private)
+        notification_service.wire_digests(bus, engine, sender=adapters.sender, version=__version__)
 
     # Alle drei Consumer: mit NATS-Nutzern (D1.5) als Nutzer batch, der sie anlegen darf
     run_service(name="worker", settings=settings, setup=setup, stop=stop, all_consumers=True)

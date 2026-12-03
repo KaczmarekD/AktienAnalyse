@@ -426,6 +426,21 @@ class DigestPreparedV1(DigestRunRequestedV1):
     market: DigestMarketV1 | None = None
 
 
+class DigestSentV1(Contract):
+    """notification -> web-api (D7.5): ein Depotbericht ist verschickt.
+
+    Nur IDs (Stream ``VA_EVENTS``, 30 Tage): kein Betreff, keine Adresse, keine Inhalte. Das
+    web-api vermerkt den Slot als verschickt; der naechste Bericht beginnt am Ende seines
+    Zeitraums (BER-04).
+    """
+
+    digest_id: PositiveId
+    subscription_id: PositiveId
+    slot_id: PositiveId
+    attempt: int = Field(ge=1, le=MAX_DIGEST_ATTEMPTS)
+    owner_user_id: PositiveId
+
+
 class DigestRunFailedV1(Contract):
     """Jede Stufe -> web-api (D7.3): ein Versuch eines Slots ist gescheitert.
 
