@@ -1,0 +1,16 @@
+[project]
+name = "va-depot-gateway"
+version = "0.3.0"
+description = "Service depot-gateway: liest Depotbestaende aus Dateien und spaeter Banken (D8, ADR-0014)"
+requires-python = ">=3.14"
+dependencies = [
+    "va-contracts",
+    "pydantic>=2.13,<3",
+]
+
+[build-system]
+requires = ["uv_build>=0.12.21,<0.13"]
+build-backend = "uv_build"
+
+[tool.uv.sources]
+va-contracts = { workspace = true }

@@ -1,0 +1,131 @@
+"""Normierter Bestand einer Depotquelle (D8.1, docs/architecture/depot/bankanbindung.md).
+
+Alle Adapter von depot-gateway liefern ``HoldingsStatementV1``, ob Datei oder Bank: portfolio
+kennt keine Bank und kein Dateiformat. Die Konto- bzw. Depotnummer steht nur maskiert darin
+(``…4711``, hoechstens die letzten vier Zeichen), nie im Klartext. Mengen und Betraege sind
+``Decimal`` wie beim Depotstand (``va_contracts.portfolio``), Waehrungen ISO 4217 wie die Bank
+sie nennt; umgerechnet wird erst in portfolio.
+
+Ein Bestand enthaelt Mengen und Werte: Er reist nur per Request/Reply (``rpc.va.bank.*``, ab
+D8.3) und spaeter im privaten Stream, nie in ``VA_EVENTS``.
+"""
+
+from __future__ import annotations
+
+from datetime import date
+from typing import Annotated, Literal
+
+from pydantic import Field
+
+from .base import Contract
+from .portfolio import MAX_LINES, MAX_NAME, MAX_TEXT, Amount, HoldingUnit, Quantity
+from .securities import IsinStr
+
+SourceKind = Literal["file", "bank"]
+SourceAuth = Literal["none", "pin_tan"]  # Datei ohne Anmeldung, Bank mit PIN und TAN
+SourceCapability = Literal["holdings", "cost_basis", "cash", "transactions"]
+
+# Adapter-ID wie ``file-portfolio-performance`` oder ``dkb-fints``
+SOURCE_ID_PATTERN = r"^[a-z0-9][a-z0-9-]{0,62}$"
+SourceId = Annotated[str, Field(pattern=SOURCE_ID_PATTERN)]
+# Nur die Ellipse und hoechstens die letzten vier Zeichen (BANK-03)
+MASKED_ACCOUNT_PATTERN = r"^…[A-Za-z0-9]{0,4}$"
+MaskedAccount = Annotated[str, Field(pattern=MASKED_ACCOUNT_PATTERN)]
+CurrencyCode = Annotated[str, Field(pattern=r"^[A-Z]{3}$")]
+WknStr = Annotated[str, Field(pattern=r"^[A-Z0-9]{6}$")]
+NonNegative = Annotated[Amount, Field(ge=0)]
+MAX_CASH = 50  # Verrechnungskonten je Bestand
+MAX_WARNINGS = 50
+
+
+class SourceInfoV1(Contract):
+    """Ein Adapter: ID, Name fuer das UI, Art, Anmeldeart und was er liefern kann."""
+
+    id: SourceId
+    name: Annotated[str, Field(min_length=1, max_length=MAX_NAME)]
+    kind: SourceKind
+    auth: SourceAuth
+    capabilities: list[SourceCapability] = Field(default_factory=list)
+
+
+class StatementLotV1(Contract):
+    """Ein Kaufposten einer Position, falls die Quelle sie kennt."""
+
+    quantity: Quantity
+    bought_on: date | None = None
+    price: NonNegative | None = None
+    price_currency: CurrencyCode | None = None
+
+
+class StatementHoldingV1(Contract):
+    """Eine Position, wie die Quelle sie nennt. ``line``: Zeile in der Datei, falls es eine gibt.
+
+    Ohne ISIN keine Position: Der Adapter lehnt solche Zeilen ab (``StatementRejectV1``).
+    ``cost_basis``: Einstandswert der ganzen Position.
+    """
+
+    line: int | None = Field(default=None, ge=1)
+    isin: IsinStr
+    wkn: WknStr | None = None
+    name: Annotated[str, Field(max_length=MAX_TEXT)] | None = None
+    quantity: Quantity
+    unit: HoldingUnit = "pieces"
+    price: NonNegative | None = None
+    price_currency: CurrencyCode | None = None
+    price_date: date | None = None
+    market_value: NonNegative | None = None
+    market_value_currency: CurrencyCode | None = None
+    cost_basis: NonNegative | None = None
+    cost_basis_currency: CurrencyCode | None = None
+    lots: list[StatementLotV1] = Field(default_factory=list, max_length=MAX_LINES)
+
+
+class StatementCashV1(Contract):
+    """Guthaben auf einem Verrechnungskonto; die Nummer nur maskiert."""
+
+    account_ref: MaskedAccount | None = None
+    currency: CurrencyCode
+    amount: Amount
+
+
+class StatementRejectV1(Contract):
+    """Eine Zeile, die der Adapter nicht lesen konnte, mit Grund (ohne ihren Inhalt)."""
+
+    line: int = Field(ge=1)
+    reason: Annotated[str, Field(min_length=1, max_length=MAX_TEXT)]
+
+
+class HoldingsStatementV1(Contract):
+    """Der Bestand eines Depots aus einer Quelle, normiert (BANK-02).
+
+    ``as_of``: Stand laut Quelle. ``warnings``: Hinweise wie „Einstand für 2 Posten nicht
+    lesbar“. Hoechstens ``MAX_LINES`` Positionen und abgelehnte Zeilen wie beim eigenen Format.
+    """
+
+    source: SourceId
+    account_ref: MaskedAccount | None = None
+    as_of: date | None = None
+    holdings: list[StatementHoldingV1] = Field(default_factory=list, max_length=MAX_LINES)
+    cash: list[StatementCashV1] = Field(default_factory=list, max_length=MAX_CASH)
+    warnings: list[Annotated[str, Field(max_length=MAX_TEXT)]] = Field(
+        default_factory=list, max_length=MAX_WARNINGS
+    )
+    rejected: list[StatementRejectV1] = Field(default_factory=list, max_length=MAX_LINES)
+
+
+__all__ = [
+    "MASKED_ACCOUNT_PATTERN",
+    "SOURCE_ID_PATTERN",
+    "CurrencyCode",
+    "HoldingsStatementV1",
+    "MaskedAccount",
+    "SourceAuth",
+    "SourceCapability",
+    "SourceId",
+    "SourceInfoV1",
+    "SourceKind",
+    "StatementCashV1",
+    "StatementHoldingV1",
+    "StatementLotV1",
+    "StatementRejectV1",
+]

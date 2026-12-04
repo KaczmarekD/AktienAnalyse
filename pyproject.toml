@@ -42,6 +42,9 @@ dev = [
     "types-requests>=2.32",
     "import-linter>=2.15,<3",  # Grenzen zwischen den Workspace-Paketen (P1.1)
     "httpx>=0.28,<1",  # TestClient von FastAPI (P3.1)
+    # depot-gateway (D8, ADR-0014) nur fuer Tests und Pruefungen: nicht im App-Image
+    # (--no-dev), nicht im Batch und nicht im Worker; ab D8.3 ein eigenes Image
+    "va-depot-gateway",
 ]
 
 # ----------------------------------------------------------------------------
@@ -67,6 +70,7 @@ va-scoring = { workspace = true }
 va-notification = { workspace = true }
 va-portfolio = { workspace = true }
 va-web-api = { workspace = true }
+va-depot-gateway = { workspace = true }
 
 # ----------------------------------------------------------------------------
 # import-linter: Grenzen zwischen den Workspace-Paketen (ADR-0004, P1.1).
@@ -81,6 +85,7 @@ root_packages = [
     "va_notification",
     "va_portfolio",
     "va_web_api",
+    "va_depot_gateway",
     "src",  # Batch: Einstieg, Konfiguration, Composition Root, Schema batch
 ]
 # Auch Drittpakete im Graphen, damit Vertraege sie verbieten koennen
@@ -89,13 +94,26 @@ include_external_packages = true
 [[tool.importlinter.contracts]]
 name = "Services importieren einander nicht"
 type = "independence"
-modules = ["va_market_data", "va_scoring", "va_notification", "va_portfolio", "va_web_api"]
+modules = [
+    "va_market_data",
+    "va_scoring",
+    "va_notification",
+    "va_portfolio",
+    "va_web_api",
+    "va_depot_gateway",
+]
 
 [[tool.importlinter.contracts]]
 name = "Schichten innerhalb jedes Service"
 type = "layers"
 layers = ["entrypoints", "adapters", "application", "domain"]
-containers = ["va_market_data", "va_scoring", "va_notification", "va_portfolio"]
+containers = [
+    "va_market_data",
+    "va_scoring",
+    "va_notification",
+    "va_portfolio",
+    "va_depot_gateway",
+]
 
 [[tool.importlinter.contracts]]
 name = "Geteilte Pakete kennen keine Services"
@@ -107,6 +125,7 @@ forbidden_modules = [
     "va_notification",
     "va_portfolio",
     "va_web_api",
+    "va_depot_gateway",
 ]
 
 [[tool.importlinter.contracts]]
@@ -129,6 +148,7 @@ source_modules = [
     "va_scoring.domain",
     "va_notification.domain",
     "va_portfolio.domain",
+    "va_depot_gateway.domain",
 ]
 forbidden_modules = ["yfinance", "requests", "sqlalchemy", "psycopg", "alembic"]
 
@@ -143,8 +163,16 @@ source_modules = [
     "va_notification",
     "va_portfolio",
     "va_web_api",
+    "va_depot_gateway",
 ]
 forbidden_modules = ["src"]
+
+[[tool.importlinter.contracts]]
+# Nur depot-gateway spricht mit Banken (ADR-0014): Batch und Worker laden es nie
+name = "Der Batch kennt depot-gateway nicht"
+type = "forbidden"
+source_modules = ["src"]
+forbidden_modules = ["va_depot_gateway"]
 
 # ----------------------------------------------------------------------------
 # Ruff: Linting + Formatting (ersetzt black/isort/flake8/pyupgrade)
@@ -193,6 +221,7 @@ known-first-party = [
     "va_notification",
     "va_portfolio",
     "va_web_api",
+    "va_depot_gateway",
 ]
 
 [tool.ruff.lint.flake8-type-checking]
@@ -229,7 +258,7 @@ indent-style = "space"
 [tool.pytest.ini_options]
 minversion = "7.0"
 # Service-Tests liegen beim Service (code-struktur.md), Rest unter tests/
-testpaths = ["tests", "packages/va-platform/tests", "services/market-data/tests", "services/scoring/tests", "services/notification/tests", "services/portfolio/tests", "services/web-api/tests"]
+testpaths = ["tests", "packages/va-platform/tests", "services/market-data/tests", "services/scoring/tests", "services/notification/tests", "services/portfolio/tests", "services/web-api/tests", "services/depot-gateway/tests"]
 addopts = [
     "-ra",
     "--strict-markers",
@@ -266,7 +295,7 @@ reportOptionalMemberAccess = "warning"
 # Coverage (optional, fuer 'make coverage')
 # ----------------------------------------------------------------------------
 [tool.coverage.run]
-source = ["src", "va_contracts", "va_platform", "va_market_data", "va_scoring", "va_notification", "va_portfolio", "va_web_api"]
+source = ["src", "va_contracts", "va_platform", "va_market_data", "va_scoring", "va_notification", "va_portfolio", "va_web_api", "va_depot_gateway"]
 omit = ["src/__init__.py", "tests/*"]
 
 [tool.coverage.report]

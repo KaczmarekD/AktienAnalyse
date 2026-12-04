@@ -5,6 +5,11 @@
 > Grundsatzentscheidung: [ADR-0014](../../adr/0014-bankanbindung-nur-lesend-ueber-ports.md)
 > (vorgeschlagen). Recherche:
 > [DKB-Zugangswege](../../research/2026-11-depot-datenquellen-und-bankzugang.md#dkb-zugangswege).
+>
+> **Schnitt vom 04.12.2026:** D8 baut Port, Datei-Adapter und den Dienst ohne Datenbank.
+> Bankverbindungen, Konten, Abrufe mit Fortschritt, `priv.va.bank.holdings.fetched`,
+> `portfolio.depot_link` und das Schema `bank` kommen mit dem FinTS-Adapter in D9
+> ([Implementierungsplan](../implementierungsplan.md#stufe-d8--depot-gateway-port-depotsource-datei-adapter-)).
 
 ## Ziel
 
@@ -50,15 +55,21 @@ market-data.
 class DepotSource(Protocol):
     """Liest Depotbestände aus einer Quelle. Hat bewusst keine schreibenden Methoden."""
 
-    info: SourceInfo  # id ("dkb-fints", "file-csv", ...), Name, Fähigkeiten, Anmeldeart
+    info: SourceInfoV1  # id ("dkb-fints", "file-portfolio-performance", ...), Name, Fähigkeiten, Anmeldeart
 
-    def start(self, request: SyncRequest) -> SyncStep: ...
-    def resume(self, sync: SyncHandle, answer: ChallengeAnswer | None) -> SyncStep: ...
-    def cancel(self, sync: SyncHandle) -> None: ...
+    def start(self, handle: SyncHandle, request: SyncRequest) -> SyncStep: ...
+    def resume(self, handle: SyncHandle, answer: ChallengeAnswer | None) -> SyncStep: ...
+    def cancel(self, handle: SyncHandle) -> None: ...
 
 
 SyncStep = Challenge | HoldingsResult | SyncFailed
 ```
+
+Umgesetzt in D8.1 (`va_depot_gateway.application.ports`, `SourceInfoV1` in `va_contracts.bank`).
+Den `SyncHandle` (ID des Abrufs, Verbindung) vergibt `SyncRunner`
+(`va_depot_gateway.application.syncs`) schon beim Start, damit der Adapter seinen Dialog daran
+erkennt. PIN und TAN stecken in `Secret` (`va_depot_gateway.domain.secrets`): Es zeigt sich nur
+als `***` und lässt sich weder kopieren noch speichern.
 
 - `SyncRequest`: Verbindung (Anmeldename, gespeicherter Zustand), PIN nur bei Bedarf, bei
   Datei-Adaptern der Inhalt.

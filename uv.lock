@@ -10,6 +10,7 @@ resolution-markers = [
 [manifest]
 members = [
     "va-contracts",
+    "va-depot-gateway",
     "va-market-data",
     "va-notification",
     "va-platform",
@@ -1290,6 +1291,21 @@ dependencies = [
 requires-dist = [{ name = "pydantic", specifier = ">=2.13,<3" }]
 
 [[package]]
+name = "va-depot-gateway"
+version = "0.3.0"
+source = { editable = "services/depot-gateway" }
+dependencies = [
+    { name = "pydantic" },
+    { name = "va-contracts" },
+]
+
+[package.metadata]
+requires-dist = [
+    { name = "pydantic", specifier = ">=2.13,<3" },
+    { name = "va-contracts", editable = "packages/va-contracts" },
+]
+
+[[package]]
 name = "va-market-data"
 version = "0.3.0"
 source = { editable = "services/market-data" }
@@ -1481,6 +1497,7 @@ dev = [
     { name = "pytest-cov" },
     { name = "ruff" },
     { name = "types-requests" },
+    { name = "va-depot-gateway" },
 ]
 
 [package.metadata]
@@ -1518,6 +1535,7 @@ dev = [
     { name = "pytest-cov", specifier = ">=5.0" },
     { name = "ruff", specifier = ">=0.6" },
     { name = "types-requests", specifier = ">=2.32" },
+    { name = "va-depot-gateway", editable = "services/depot-gateway" },
 ]
 
 [[package]]

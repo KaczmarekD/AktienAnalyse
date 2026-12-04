@@ -49,7 +49,7 @@ test: ## Tests laufen lassen
 	$(RUN) pytest
 
 test-cov: ## Tests mit Coverage-Report
-	$(RUN) pytest --cov=src --cov=va_contracts --cov=va_platform --cov=va_market_data --cov=va_scoring --cov=va_notification --cov=va_portfolio --cov=va_web_api --cov-report=term-missing --cov-report=html
+	$(RUN) pytest --cov=src --cov=va_contracts --cov=va_platform --cov=va_market_data --cov=va_scoring --cov=va_notification --cov=va_portfolio --cov=va_web_api --cov=va_depot_gateway --cov-report=term-missing --cov-report=html
 
 lint: ## Code-Style pruefen (ruff check + Format-Check wie in der CI)
 	$(RUN) ruff check $(PY_PATHS)

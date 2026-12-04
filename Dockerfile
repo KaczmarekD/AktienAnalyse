@@ -44,6 +44,7 @@ RUN --mount=from=ghcr.io/astral-sh/uv:0.12.21,source=/uv,target=/bin/uv \
     --mount=type=bind,source=services/notification/pyproject.toml,target=services/notification/pyproject.toml \
     --mount=type=bind,source=services/portfolio/pyproject.toml,target=services/portfolio/pyproject.toml \
     --mount=type=bind,source=services/web-api/pyproject.toml,target=services/web-api/pyproject.toml \
+    --mount=type=bind,source=services/depot-gateway/pyproject.toml,target=services/depot-gateway/pyproject.toml \
     UV_PROJECT_ENVIRONMENT=/usr/local UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy \
     uv sync --locked --inexact --no-dev --no-install-project --no-install-workspace
 RUN --mount=from=ghcr.io/astral-sh/uv:0.12.21,source=/uv,target=/bin/uv \
@@ -99,6 +100,7 @@ RUN --mount=from=ghcr.io/astral-sh/uv:0.12.21,source=/uv,target=/bin/uv \
     --mount=type=bind,source=services/notification/pyproject.toml,target=services/notification/pyproject.toml \
     --mount=type=bind,source=services/portfolio/pyproject.toml,target=services/portfolio/pyproject.toml \
     --mount=type=bind,source=services/web-api/pyproject.toml,target=services/web-api/pyproject.toml \
+    --mount=type=bind,source=services/depot-gateway/pyproject.toml,target=services/depot-gateway/pyproject.toml \
     UV_PROJECT_ENVIRONMENT=/usr/local UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy \
     uv sync --locked --inexact --no-dev --package va-market-data --no-install-workspace
 RUN --mount=from=ghcr.io/astral-sh/uv:0.12.21,source=/uv,target=/bin/uv \
@@ -126,6 +128,7 @@ RUN --mount=from=ghcr.io/astral-sh/uv:0.12.21,source=/uv,target=/bin/uv \
     --mount=type=bind,source=services/notification/pyproject.toml,target=services/notification/pyproject.toml \
     --mount=type=bind,source=services/portfolio/pyproject.toml,target=services/portfolio/pyproject.toml \
     --mount=type=bind,source=services/web-api/pyproject.toml,target=services/web-api/pyproject.toml \
+    --mount=type=bind,source=services/depot-gateway/pyproject.toml,target=services/depot-gateway/pyproject.toml \
     UV_PROJECT_ENVIRONMENT=/usr/local UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy \
     uv sync --locked --inexact --no-dev --package va-scoring --no-install-workspace
 RUN --mount=from=ghcr.io/astral-sh/uv:0.12.21,source=/uv,target=/bin/uv \
@@ -151,6 +154,7 @@ RUN --mount=from=ghcr.io/astral-sh/uv:0.12.21,source=/uv,target=/bin/uv \
     --mount=type=bind,source=services/notification/pyproject.toml,target=services/notification/pyproject.toml \
     --mount=type=bind,source=services/portfolio/pyproject.toml,target=services/portfolio/pyproject.toml \
     --mount=type=bind,source=services/web-api/pyproject.toml,target=services/web-api/pyproject.toml \
+    --mount=type=bind,source=services/depot-gateway/pyproject.toml,target=services/depot-gateway/pyproject.toml \
     UV_PROJECT_ENVIRONMENT=/usr/local UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy \
     uv sync --locked --inexact --no-dev --package va-notification --no-install-workspace
 RUN --mount=from=ghcr.io/astral-sh/uv:0.12.21,source=/uv,target=/bin/uv \
@@ -177,6 +181,7 @@ RUN --mount=from=ghcr.io/astral-sh/uv:0.12.21,source=/uv,target=/bin/uv \
     --mount=type=bind,source=services/notification/pyproject.toml,target=services/notification/pyproject.toml \
     --mount=type=bind,source=services/portfolio/pyproject.toml,target=services/portfolio/pyproject.toml \
     --mount=type=bind,source=services/web-api/pyproject.toml,target=services/web-api/pyproject.toml \
+    --mount=type=bind,source=services/depot-gateway/pyproject.toml,target=services/depot-gateway/pyproject.toml \
     UV_PROJECT_ENVIRONMENT=/usr/local UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy \
     uv sync --locked --inexact --no-dev --package va-portfolio --no-install-workspace
 RUN --mount=from=ghcr.io/astral-sh/uv:0.12.21,source=/uv,target=/bin/uv \
@@ -202,6 +207,7 @@ RUN --mount=from=ghcr.io/astral-sh/uv:0.12.21,source=/uv,target=/bin/uv \
     --mount=type=bind,source=services/notification/pyproject.toml,target=services/notification/pyproject.toml \
     --mount=type=bind,source=services/portfolio/pyproject.toml,target=services/portfolio/pyproject.toml \
     --mount=type=bind,source=services/web-api/pyproject.toml,target=services/web-api/pyproject.toml \
+    --mount=type=bind,source=services/depot-gateway/pyproject.toml,target=services/depot-gateway/pyproject.toml \
     UV_PROJECT_ENVIRONMENT=/usr/local UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy \
     uv sync --locked --inexact --no-dev --package va-web-api --no-install-workspace
 RUN --mount=from=ghcr.io/astral-sh/uv:0.12.21,source=/uv,target=/bin/uv \

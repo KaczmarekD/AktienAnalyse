@@ -325,7 +325,12 @@ Spezifikation: [depot/README.md](depot/README.md). Details:
   - [x] D7.6a Endpunkte (`0b1209c`; `…/preview` über RPCs `portfolio.digests.prepare` und `notification.digests.render`, `…/send-now` als Slot `manual` auf die Minute, `GET /digests` und `/digests/{id}`, `digest.sent` an `user:<id>`; keine Migration, nichts für die NAS)
   - [x] D7.6b Ansicht „Berichte“ und E2E bis Mailpit (`1ff4343`; `/reports` mit Abos, Dialog, Vorschau und Archiv im abgeschotteten iframe, „Jetzt senden“ leert die Outbox in `identity` sofort, Playwright mit axe bis zur Mail in Mailpit; keine Migration, nichts für die NAS)
   - [x] D7.7 Sofortmeldung (Soll) (`56c763b`; `va.portfolio.alert.raised` bei neuem kritischem Hinweis oder neuer Ad-hoc-Mitteilung, je Abo höchstens eine am Tag mit Hinweisen und News, Schalter im Abo-Dialog; keine Migration, nichts für die NAS)
-- [ ] D8 depot-gateway, Port `DepotSource`, Datei-Adapter 🔒
+- [ ] D8 depot-gateway, Port `DepotSource`, Datei-Adapter 🔒 (geschnitten am 04.12.2026, Implementierungsplan)
+  - [ ] D8.1 Port `DepotSource` und normierter Bestand
+  - [ ] D8.2 Datei-Adapter Portfolio Performance
+  - [ ] D8.3 Dienst depot-gateway (eigener Container, signierte Anfragen)
+  - [ ] D8.4 Import über den Port (web-api, portfolio)
+  - [ ] D8.5 Ansicht und Abnahme
 - [ ] D9 DKB über FinTS 🔒
 - [ ] NAS (du): HTTPS einrichten (mit D1), neue Passwörter der Rollen in die `.env` (je Stufe)
 

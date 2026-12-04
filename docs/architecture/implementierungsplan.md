@@ -4915,3 +4915,117 @@ Pakete; D7.7 (Sofortmeldung, BER-10) ist Soll, BER-12 und BER-13 (Kann) sind nic
     `reports/*.spec.ts`.
 
 **Fertig, wenn:** ein Bericht im gewählten Intervall in Mailpit ankommt (mit D7.6).
+
+#### Stufe D8 – depot-gateway, Port `DepotSource`, Datei-Adapter 🔒
+
+Spezifikation: [depot/bankanbindung.md](depot/bankanbindung.md), Entscheidung
+[ADR-0014](../adr/0014-bankanbindung-nur-lesend-ueber-ports.md). Geschnitten am 04.12.2026 in fünf
+Pakete. Jedes Paket bekommt `/code-review high` und `/security-review` (🔒).
+
+- **Ausgangslage im Code:** Das eigene Format liest portfolio (`va_portfolio.domain.holdings_file`,
+  D3.5): `…/import/preview` und `…/import` mit `If-Match`, Datei als JSON mit Base64, höchstens
+  640 KiB und 1000 Zeilen, Depotstand mit Herkunft `import` und dem SHA-256 der Datei. Private
+  Events laufen über `VA_PRIVATE`, jeder Dienst hat einen eigenen NATS-Nutzer (D1.5).
+  `run_service` (`va_platform.service`) setzt heute eine Datenbank und einen Consumer voraus.
+- **Schnitt:** D8 baut nur, was sein Ziel braucht: Eine Datei in fremdem Format kommt über den
+  Port ins Depot. Bankverbindungen, Konten, Abrufe mit Fortschritt (`rpc.va.bank.sync.*`,
+  `live.va.bank.sync.progressed`), `priv.va.bank.holdings.fetched`, `portfolio.depot_link` und das
+  Schema `bank` kommen mit ihrem ersten echten Nutzer, dem FinTS-Adapter, in D9. So hat D8 weder
+  eine PIN noch eine Migration. Der Port mit seiner Zustandsmaschine entsteht trotzdem jetzt, mit
+  einem Fake-Adapter getestet (bankanbindung.md, „Tests und Abnahme“).
+- **Offen aus D1.5:** NATS prüft die Antwortadresse einer Anfrage nicht. Ein Dienst könnte
+  JetStream eine Nachricht an `rpc.va.bank.…` zustellen lassen und so die Regel „nur das web-api
+  sendet `rpc.va.bank.>`“ umgehen. D8.3 signiert deshalb jede Anfrage an depot-gateway.
+- **Persönliche Daten:** Eine Datei mit Beständen reist nur per Request/Reply (Core-NATS, nicht
+  gespeichert). depot-gateway speichert in D8 nichts.
+
+**D8.1 Port `DepotSource` und normierter Bestand** (BANK-01, 02, 03, 04, 07, 14)
+- **Test:** neues Workspace-Mitglied `services/depot-gateway` (`va_depot_gateway`, Rezept „Neues
+  Workspace-Mitglied“, noch ohne Image). Contract `HoldingsStatementV1` mit Positionen, Kasse,
+  Warnungen und abgelehnten Zeilen (`va_contracts.bank`), dazu `SourceInfoV1` (Fähigkeiten,
+  Anmeldeart). Port `DepotSource` in `va_depot_gateway.application.ports`: nur `start`,
+  `resume`, `cancel` und `info`, ein Test hält das fest. Zustandsmaschine `SyncRunner`: ein
+  Fake-Adapter mit sofortigem Ergebnis, mit Freigabe und Antwort, mit Fehler; Abbruch nach
+  5 Minuten ohne Freigabe; höchstens ein Abruf je Verbindung; keine Wiederholung; ein fremder
+  Nutzer sieht den Abruf nicht. Die PIN steckt in einem Typ, der sich nicht ausgibt, und fehlt
+  in Logs, Zustand und Fehlertexten (Test durchsucht die Ausgaben).
+- **Review:** `/code-review high`, `/security-review`.
+- **Umgesetzt D8.1 (04.12.2026):** wie geschnitten, dazu:
+  - `va-depot-gateway` steht in der Gruppe `dev` des Root, nicht in den Laufzeitabhängigkeiten:
+    Das App-Image (`--no-dev`), der Batch und der Worker enthalten es nicht (ADR-0014).
+    import-linter verbietet `src` den Import (`Der Batch kennt depot-gateway nicht`); die
+    übrigen Services hält der Vertrag der Unabhängigkeit fern. Das Dockerfile bindet seine
+    `pyproject.toml` in jedem ersten `uv sync` ein, sonst scheitert `--locked`.
+  - `va_contracts.bank`: Konto- und Depotnummer nur als `…` mit höchstens vier Zeichen
+    (`MaskedAccount`), Währungen ISO 4217, Mengen und Beträge wie beim Depotstand; Positionen
+    nur mit ISIN, eine Zeile ohne ISIN lehnt der Adapter ab.
+  - Port: `start(handle, request)` statt `start(request)`. Den `SyncHandle` mit der `sync_id`
+    (zufällig, 128 Bit) vergibt `SyncRunner`; der Adapter erkennt daran seinen Dialog.
+  - `Secret` (`va_depot_gateway.domain.secrets`): zeigt sich nur als `***`, lässt sich weder
+    kopieren noch pickeln, nie leer. Die Schritte des Ports zeigen in `repr` weder Geheimnisse
+    noch Dateiinhalte, Bilder, Bestände oder den Zustand der Verbindung.
+  - `SyncRunner` (`va_depot_gateway.application.syncs`): threadsicher, Adapter außerhalb der
+    Sperre und genau einmal je Schritt, Antworten nur im Zustand `challenge`. Eine Ausnahme des
+    Adapters ergibt `bank_error`, im Log nur ihr Typ, danach `cancel`. Dieselbe Challenge
+    (warten auf die App) lässt die Frist von 5 Minuten weiterlaufen, eine neue startet sie neu;
+    ein Adapter, der beim Start 5 Minuten nicht antwortet, endet ebenfalls (`bank_error`).
+    Fertige Abrufe vergisst `expire` nach 15 Minuten (`KEEP_FINISHED`). Ein Fehler im
+    `listener` hält keinen Abruf auf.
+  - **Review (`/code-review high`):** vier Befunde behoben, alle mit Test:
+    - Nach dem Abbruch lief der Adapter weiter, ein neuer Abruf auf derselben Verbindung startete
+      trotzdem: zwei Anmeldungen mit derselben PIN. Jetzt gilt ein Abruf als offen, solange sein
+      Adapter arbeitet, und `expire` vergisst ihn so lange nicht.
+    - Ein Dialog, den der Adapter erst nach dem Abbruch öffnete (Challenge), blieb offen. Jetzt
+      bekommt er ein zweites `cancel`; der Port beschreibt, dass `cancel` jederzeit und mehrfach
+      kommen kann. Nach dem Abbruch ruft der Runner den Adapter nicht mehr.
+    - Die Frist von 5 Minuten schnitt eine Antwort ab, die vor der Frist kam. Jetzt zählt sie nur,
+      solange kein Adapter arbeitet; ein hängender Aufruf endet nach `CALL_TIMEOUT` (5 Minuten ab
+      dem Aufruf), eine Antwort nach der Frist ergibt `sca_timeout` ohne Aufruf.
+    - Der `listener` konnte „cancelled“ vor „challenge“ hören. Jetzt meldet der Runner unter einer
+      eigenen Sperre und nur, was noch gilt.
+    - Dazu: Kommentar im Root-`pyproject.toml` (Image erst ab D8.3), Recherche im Commit.
+  - **Review (`/security-review`):** keine Lücke. Für D9 festgehalten: depot-gateway prüft selbst,
+    dass die Verbindung dem Nutzer gehört (das web-api sieht das Schema `bank` nicht), bevor
+    `SyncRunner.start` läuft. Fortschritt und Antworten nennen ihre Felder einzeln (`sync_id`,
+    `state`, `challenge`), nie `connection_state` und nie den ganzen `SyncStatus`.
+
+**D8.2 Datei-Adapter Portfolio Performance** (BANK-09)
+- **Test:** `va_depot_gateway.adapters.files`: der CSV-Export von Portfolio Performance
+  ([Recherche](../research/2026-12-portfolio-performance-csv.md)) als `HoldingsStatementV1`, über
+  den Port (erster Schritt liefert sofort das Ergebnis). Fixtures mit Umlauten, Dezimalkomma,
+  Tausenderpunkten, UTF-8 mit und ohne BOM, Windows-1252, Anleihe mit Nennwert, Zeile ohne ISIN,
+  leerer Datei und fremdem Format (abgelehnt mit Grund). Grenzen wie beim eigenen Format
+  (640 KiB, 1000 Zeilen). Kein Netz, keine Speicherung.
+- **Review:** `/code-review high`, `/security-review` (Parser fremder Dateien).
+
+**D8.3 Dienst depot-gateway** (BANK-01, ADR-0014)
+- **Test:** eigener Container und eigenes Image (`va-depot-gateway`, Stufe im Dockerfile, CI,
+  `docker-compose.yml`), läuft nicht im Worker. `run_service` ohne Datenbank und ohne Consumer.
+  NATS-Nutzer `depot_gateway`: empfängt nur `rpc.va.bank.>`, sendet nur Antworten; nur das
+  web-api sendet `rpc.va.bank.>` (`nats.conf`, `tests/test_nats_permissions.py`). RPCs
+  `bank.sources` und `bank.file.parse`. Jede Anfrage trägt eine Signatur (HMAC-SHA256 über
+  Subject, Zeitpunkt und Inhalt, Schlüssel `BANK_RPC_KEY` nur bei web-api und depot-gateway,
+  höchstens 60 s alt); ohne gültige Signatur antwortet depot-gateway nicht. Ein Test lässt
+  JetStream eine Nachricht an `rpc.va.bank.file.parse` zustellen und erwartet, dass sie nichts
+  bewirkt. `make check-j4125` für das neue Image.
+- **Review:** `/code-review high`, `/security-review`.
+
+**D8.4 Import über den Port** (DEP-05, BANK-03, BANK-09)
+- **Test:** `GET /api/v1/bank/sources` (Datei-Adapter mit Fähigkeiten);
+  `…/import/preview` und `…/import` nehmen ein optionales `source` (Standard: das eigene
+  Format). Mit einem Datei-Adapter fragt das web-api depot-gateway (`bank.file.parse`) und gibt
+  den normierten Bestand an portfolio. portfolio gleicht ihn mit dem Depotstand ab wie eine
+  eigene Datei (neu, geändert, entfällt, nicht erkannt) und legt beim Übernehmen einen Depotstand
+  mit Herkunft `import` und dem SHA-256 der Datei an. Ohne depot-gateway 503 nur für fremde
+  Formate. OpenAPI-Snapshot und TS-Client additiv, Einträge in `test_authz.py`.
+- **Review:** `/code-review high`, `/security-review`.
+
+**D8.5 Ansicht und Abnahme**
+- **Test:** im `ImportPanel` die Wahl des Formats aus `GET /bank/sources` (eigenes Format,
+  Portfolio Performance), Texte und Glossar; E2E: eine Portfolio-Performance-CSV im UI
+  importieren, Abgleich prüfen, übernehmen, Depotstand mit Herkunft `import` (axe hell und
+  dunkel).
+- **Review:** `/code-review high`, `/security-review`.
+
+**Fertig, wenn:** ein Bestand aus einer Portfolio-Performance-CSV über den Port ins Depot kommt
+(mit D8.5).

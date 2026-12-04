@@ -214,6 +214,17 @@ Jeder Service hängt über einen `ReliableBus` am Bus. Er verarbeitet ein Event 
   (`LocalCaller`, Rolle `va_profiles`), denn `va_web_api` darf `va_scoring` nicht importieren.
 - nginx im `frontend` reicht `/api/` und `/ws` an das web-api weiter.
 
+**depot-gateway** (D8, ADR-0014, `services/depot-gateway`, noch ohne Container): liest Bestände
+aus Dateien und später Banken, nur lesend. Seit D8.1 der normierte Bestand
+(`va_contracts.bank.HoldingsStatementV1`, Konto- und Depotnummer nur maskiert `…4711`), der Port
+`DepotSource` (`va_depot_gateway.application.ports`: nur `info`, `start`, `resume`, `cancel`) und
+`SyncRunner` (`application.syncs`: ein Abruf je Verbindung, nur für den Nutzer, der ihn
+startete, kein Retry, ohne Freigabe nach 5 Minuten beendet). PIN und TAN nur in `Secret`
+(`domain.secrets`, zeigt sich als `***`, nicht kopier- oder speicherbar), im Log einer Ausnahme
+nur ihr Typ. Es steht in der Gruppe `dev` des Root, nicht in den Laufzeitabhängigkeiten: Das
+App-Image, der Batch und der Worker enthalten es nicht (import-linter verbietet `src` den
+Import).
+
 **Batch, nur auf Wunsch:** `src/main.py` (Profil `run`, `make docker-run`) startet dieselbe Kette
 im Prozess (`va_platform.bus.InProcessBus`). `src/composition.py` verdrahtet sie mit denselben
 `wire`-Funktionen wie die Services, `src/run_tracker.py` schließt `batch.run` ab. Mit
@@ -673,7 +684,8 @@ ADR-0001 und ADR-0002 aufgehoben.
    `dependencies` und in seinem eigenen `[tool.uv.sources]` (`workspace = true`)
 2. Root-`pyproject.toml`: als Laufzeitabhängigkeit in `[project] dependencies` (der Batch
    importiert es) und unter `[tool.uv.sources]` (`workspace = true`), Import-Name in
-   `known-first-party`
+   `known-first-party`. Ein Dienst, den der Batch nicht laden darf (depot-gateway), steht
+   stattdessen in der Gruppe `dev`
 3. Tests: Pfad in `[tool.pytest.ini_options] testpaths`, sonst sammelt pytest sie still
    nicht
 4. Coverage: Import-Name in `[tool.coverage.run] source` und als `--cov=va_<name>` in
