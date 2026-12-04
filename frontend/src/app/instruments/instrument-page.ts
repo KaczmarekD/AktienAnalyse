@@ -1,5 +1,6 @@
 import { Clipboard } from '@angular/cdk/clipboard';
 import { formatDate, formatNumber, NgTemplateOutlet } from '@angular/common';
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -14,7 +15,11 @@ import { MatTableModule } from '@angular/material/table';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { RouterLink } from '@angular/router';
 
-import { getInstrumentResource, latestRankingResource } from '../api/@angular/common.gen';
+import {
+  getInstrumentResource,
+  getValueHistoryResource,
+  latestRankingResource,
+} from '../api/@angular/common.gen';
 import type { Snapshot } from '../api/types.gen';
 import { DayPipe, MrdPipe, NumPipe, OrDashPipe, PctPipe, SectorPipe, DAY } from '../shared/format';
 import { CONTROLS } from '../shared/glossary/controls';
@@ -31,6 +36,7 @@ import { StatCard } from '../shared/ui/stat-card';
 import { AppState } from '../shared/ui/state';
 import { Term } from '../shared/ui/term';
 import { ValueTrapBadge } from '../shared/ui/value-trap-badge';
+import { ValueHistory } from './value-history';
 
 type SnapshotField = keyof Omit<
   Snapshot,
@@ -94,7 +100,7 @@ const QUALITY_FACTORS = [
 /**
  * Ein Titel (/instruments/:symbol, Track G, G5): Warum steht er dort, wo er steht? Oben Rang und
  * Scores des jüngsten Bewertungslaufs, darunter die Kennzahlen mit Perzentil je Faktor (G3), dann
- * der Verlauf.
+ * Wertlinie und Renditezerlegung (F3.2b) und der Verlauf.
  */
 @Component({
   selector: 'app-instrument-page',
@@ -120,6 +126,7 @@ const QUALITY_FACTORS = [
     Sparkline,
     StatCard,
     Term,
+    ValueHistory,
     ValueTrapBadge,
   ],
   templateUrl: './instrument-page.html',
@@ -139,8 +146,19 @@ export class InstrumentPage {
   // Gewichte und Schwellen des jüngsten Bewertungslaufs für Karten und Tooltips
   private readonly ranking = latestRankingResource(() => ({}));
 
+  // F3.2b: Wertlinie und Renditezerlegung, per Request/Reply von market-data gerechnet
+  private readonly values = getValueHistoryResource(() => ({ path: { symbol: this.symbol() } }));
+
   protected readonly instrument = computed(() => loaded(this.resource));
   protected readonly error = computed(() => loadError(this.resource, 'Titel nicht gefunden.'));
+  protected readonly valueHistory = computed(() => loaded(this.values));
+  protected readonly valueError = computed(() => {
+    const error = this.values.error();
+    if (error instanceof HttpErrorResponse && error.status === 503) {
+      return 'Die Wertlinie ist gerade nicht verfügbar: Der Dienst market-data antwortet nicht.';
+    }
+    return loadError(this.values, 'Für diesen Titel hat market-data keine Daten.');
+  });
   protected readonly params = computed<TipParams>(() => {
     const ranking = loaded(this.ranking);
     return {

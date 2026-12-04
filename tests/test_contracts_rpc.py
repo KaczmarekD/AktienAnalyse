@@ -68,6 +68,7 @@ class TestCatalog:
             # D2.1: Wertpapiere suchen und aufloesen (market-data)
             "marketdata.securities.search",
             "marketdata.securities.resolve",
+            "marketdata.value_history",  # F3.2b: Wertlinie eines Titels
             # D3.1: Depots (portfolio)
             "portfolio.depots.list",
             "portfolio.depots.create",
@@ -287,6 +288,60 @@ class TestSecurities:
         assert SecurityResolveRequestV1(isin="US0378331005").isin == "US0378331005"
         with pytest.raises(ValidationError):
             SecurityResolveRequestV1(isin="kein-isin")
+
+
+class TestValueHistory:
+    """F3.2b: Wertlinie und Renditezerlegung eines Titels, auf Anfrage bei market-data."""
+
+    def test_a_history_round_trips(self):
+        from va_contracts.rpc.v1 import ValueHistoryReplyV1
+        from va_contracts.value_history import (
+            LineValueV1,
+            MonthlyCloseV1,
+            ReturnDecompositionV1,
+            ValueHistoryV1,
+            ValueLineV1,
+            ValuePointV1,
+        )
+
+        end = date(2024, 12, 31)
+        reply = ValueHistoryReplyV1(
+            history=ValueHistoryV1(
+                points=[ValuePointV1(fiscal_year_end=end, price=40.0, earnings_per_share=4.0)],
+                lines=[
+                    ValueLineV1(
+                        basis="earnings",
+                        multiple=11.0,
+                        multiple_years=3,
+                        values=[LineValueV1(fiscal_year_end=end, value=44.0)],
+                    )
+                ],
+                decomposition=ReturnDecompositionV1(
+                    start=date(2021, 12, 31),
+                    end=end,
+                    years=3.0,
+                    total=0.08,
+                    dividends=0.03,
+                    earnings_growth=0.04,
+                    share_count=0.01,
+                    valuation=0.0,
+                ),
+                closes=[MonthlyCloseV1(day=date(2024, 12, 30), close=40.0)],
+            )
+        )
+        assert ValueHistoryReplyV1.model_validate_json(reply.model_dump_json()) == reply
+
+    def test_an_unknown_symbol_is_empty(self):
+        from va_contracts.rpc.v1 import ValueHistoryReplyV1
+
+        assert ValueHistoryReplyV1().history is None
+
+    @pytest.mark.parametrize("symbol", ["", "X" * 41])
+    def test_the_request_names_a_symbol(self, symbol):
+        from va_contracts.rpc.v1 import ValueHistoryRequestV1
+
+        with pytest.raises(ValidationError):
+            ValueHistoryRequestV1(symbol=symbol)
 
 
 class TestDepots:

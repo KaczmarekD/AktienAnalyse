@@ -14,6 +14,7 @@ import type {
   RunSummary,
   ScorePoint,
   Snapshot,
+  ValueHistoryV1,
 } from '../api/types.gen';
 
 export function row(values: Partial<RankingRow> & Pick<RankingRow, 'symbol'>): RankingRow {
@@ -422,5 +423,57 @@ export const PREVIEW: Preview = {
       value_trap_flag: true,
       value_trap_flag_active: false,
     }),
+  ],
+};
+
+// F3.2b: Wertlinie mit vier Geschäftsjahren, Linien aus Gewinn, FCF und Buchwert
+const VALUE_ENDS = ['2021-12-31', '2022-12-30', '2023-12-29', '2024-12-31'];
+
+export const VALUE_HISTORY: ValueHistoryV1 = {
+  points: VALUE_ENDS.map((day, i) => ({
+    fiscal_year_end: day,
+    price_date: day,
+    price: 10 * (i + 1),
+    shares: 10,
+    earnings_per_share: i + 1,
+    fcf_per_share: 0.5,
+    book_per_share: 10,
+  })),
+  lines: [
+    {
+      basis: 'earnings',
+      multiple: 11,
+      multiple_years: 4,
+      values: VALUE_ENDS.map((day, i) => ({ fiscal_year_end: day, value: 11 * (i + 1) })),
+    },
+    {
+      basis: 'fcf',
+      multiple: 50,
+      multiple_years: 4,
+      values: VALUE_ENDS.map((day) => ({ fiscal_year_end: day, value: 25 })),
+    },
+    {
+      basis: 'book',
+      multiple: 2.5,
+      multiple_years: 4,
+      values: VALUE_ENDS.map((day) => ({ fiscal_year_end: day, value: 25 })),
+    },
+  ],
+  decomposition: {
+    start: '2021-12-31',
+    end: '2024-12-31',
+    years: 3.0,
+    total: 0.08,
+    dividends: 0.03,
+    earnings_growth: 0.04,
+    share_count: 0.01,
+    valuation: 0.0,
+  },
+  closes: [
+    { day: '2021-12-31', close: 10 },
+    { day: '2022-12-30', close: 20 },
+    { day: '2023-06-30', close: 25 },
+    { day: '2023-12-29', close: 30 },
+    { day: '2024-12-31', close: 40 },
   ],
 };

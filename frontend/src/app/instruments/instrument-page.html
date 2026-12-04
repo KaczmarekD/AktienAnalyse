@@ -280,6 +280,19 @@
     <p class="message">Für diesen Titel gibt es noch keinen gültigen Abruf.</p>
   }
 
+  <h2>Wertlinie</h2>
+  @if (valueHistory(); as values) {
+    <app-value-history
+      data-section="value-history"
+      [history]="values"
+      [financial]="financial()"
+      [price]="title.latest?.price ?? null"
+      [currency]="title.latest?.currency ?? null"
+    />
+  } @else {
+    <app-state data-section="value-history" [error]="valueError()" loading="Lade die Wertlinie …" />
+  }
+
   <h2>Score-Verlauf</h2>
   @if (history().length === 0) {
     <p class="message">Noch in keinem Bewertungslauf.</p>

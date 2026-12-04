@@ -1,0 +1,16 @@
+{
+  "description": "Ein Titel ueber sein Yahoo-Symbol, z. B. ``SAP.DE``.",
+  "properties": {
+    "symbol": {
+      "maxLength": 40,
+      "minLength": 1,
+      "title": "Symbol",
+      "type": "string"
+    }
+  },
+  "required": [
+    "symbol"
+  ],
+  "title": "ValueHistoryRequestV1",
+  "type": "object"
+}

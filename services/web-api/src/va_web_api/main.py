@@ -76,7 +76,14 @@ from .realtime.hub import HubBroadcaster, WebSocketHub
 from .realtime.replay import NatsReplayer
 from .reports.slots import ReportScheduler
 from .reports.subscriptions import ReportSubscriptions
-from .rpc import RemoteDepots, RemoteDigests, RemoteReads, RemoteScoring, RemoteSecurities
+from .rpc import (
+    RemoteDepots,
+    RemoteDigests,
+    RemoteReads,
+    RemoteScoring,
+    RemoteSecurities,
+    RemoteValueHistories,
+)
 from .runs import NewsScheduler, PriceScheduler, RunManager
 from .security import JsonOnlyMiddleware, OriginCheckMiddleware
 from .settings import WebApiSettings
@@ -210,6 +217,10 @@ def create_app(
         # D2.1: Wertpapiere bei market-data, nur ueber NATS (ohne antworten /securities mit 503)
         app.state.securities = (
             RemoteSecurities(lambda: app.state.rpc) if settings.nats_url else None
+        )
+        # F3.2b: Wertlinie bei market-data, nur ueber NATS (ohne antwortet sie mit 503)
+        app.state.value_histories = (
+            RemoteValueHistories(lambda: app.state.rpc) if settings.nats_url else None
         )
         # D3.2: Depots bei portfolio, nur ueber NATS (ohne antworten /depots mit 503)
         app.state.depots = RemoteDepots(lambda: app.state.rpc) if settings.nats_url else None

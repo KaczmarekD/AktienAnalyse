@@ -3006,6 +3006,25 @@
         "title": "InstrumentAnchors",
         "type": "object"
       },
+      "LineValueV1": {
+        "properties": {
+          "fiscal_year_end": {
+            "format": "date",
+            "title": "Fiscal Year End",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "number"
+          }
+        },
+        "required": [
+          "fiscal_year_end",
+          "value"
+        ],
+        "title": "LineValueV1",
+        "type": "object"
+      },
       "Listing": {
         "additionalProperties": false,
         "description": "Handel an einem Boersenplatz; ``symbol`` ist das Yahoo-Symbol, falls es eines gibt.",
@@ -3194,6 +3213,25 @@
           "must_change_password"
         ],
         "title": "Me",
+        "type": "object"
+      },
+      "MonthlyCloseV1": {
+        "properties": {
+          "close": {
+            "title": "Close",
+            "type": "number"
+          },
+          "day": {
+            "format": "date",
+            "title": "Day",
+            "type": "string"
+          }
+        },
+        "required": [
+          "day",
+          "close"
+        ],
+        "title": "MonthlyCloseV1",
         "type": "object"
       },
       "NewAccount": {
@@ -5316,6 +5354,57 @@
         "title": "ReportSubscription",
         "type": "object"
       },
+      "ReturnDecompositionV1": {
+        "description": "Gesamtrendite p. a. zwischen zwei Geschaeftsjahren und ihre Teile (Summe = total).",
+        "properties": {
+          "dividends": {
+            "title": "Dividends",
+            "type": "number"
+          },
+          "earnings_growth": {
+            "title": "Earnings Growth",
+            "type": "number"
+          },
+          "end": {
+            "format": "date",
+            "title": "End",
+            "type": "string"
+          },
+          "share_count": {
+            "title": "Share Count",
+            "type": "number"
+          },
+          "start": {
+            "format": "date",
+            "title": "Start",
+            "type": "string"
+          },
+          "total": {
+            "title": "Total",
+            "type": "number"
+          },
+          "valuation": {
+            "title": "Valuation",
+            "type": "number"
+          },
+          "years": {
+            "title": "Years",
+            "type": "number"
+          }
+        },
+        "required": [
+          "start",
+          "end",
+          "years",
+          "total",
+          "dividends",
+          "earnings_growth",
+          "share_count",
+          "valuation"
+        ],
+        "title": "ReturnDecompositionV1",
+        "type": "object"
+      },
       "RunDetail": {
         "additionalProperties": false,
         "properties": {
@@ -6564,6 +6653,163 @@
           "type"
         ],
         "title": "ValidationError",
+        "type": "object"
+      },
+      "ValueHistoryV1": {
+        "description": "Punkte je Geschaeftsjahr, Wertlinien (nur mit mindestens drei Jahren), Zerlegung, Kurse.",
+        "properties": {
+          "closes": {
+            "items": {
+              "$ref": "#/components/schemas/MonthlyCloseV1"
+            },
+            "title": "Closes",
+            "type": "array"
+          },
+          "decomposition": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ReturnDecompositionV1"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "lines": {
+            "items": {
+              "$ref": "#/components/schemas/ValueLineV1"
+            },
+            "title": "Lines",
+            "type": "array"
+          },
+          "points": {
+            "items": {
+              "$ref": "#/components/schemas/ValuePointV1"
+            },
+            "title": "Points",
+            "type": "array"
+          }
+        },
+        "title": "ValueHistoryV1",
+        "type": "object"
+      },
+      "ValueLineV1": {
+        "description": "Basis je Aktie mal dem Median-Multiple der eigenen Historie.",
+        "properties": {
+          "basis": {
+            "enum": [
+              "earnings",
+              "fcf",
+              "book"
+            ],
+            "title": "Basis",
+            "type": "string"
+          },
+          "multiple": {
+            "title": "Multiple",
+            "type": "number"
+          },
+          "multiple_years": {
+            "minimum": 1.0,
+            "title": "Multiple Years",
+            "type": "integer"
+          },
+          "values": {
+            "items": {
+              "$ref": "#/components/schemas/LineValueV1"
+            },
+            "title": "Values",
+            "type": "array"
+          }
+        },
+        "required": [
+          "basis",
+          "multiple",
+          "multiple_years"
+        ],
+        "title": "ValueLineV1",
+        "type": "object"
+      },
+      "ValuePointV1": {
+        "description": "Ein Geschaeftsjahr: Kurs zum Stichtag und Basis je Aktie.",
+        "properties": {
+          "book_per_share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Book Per Share"
+          },
+          "earnings_per_share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Earnings Per Share"
+          },
+          "fcf_per_share": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Fcf Per Share"
+          },
+          "fiscal_year_end": {
+            "format": "date",
+            "title": "Fiscal Year End",
+            "type": "string"
+          },
+          "price": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price"
+          },
+          "price_date": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Price Date"
+          },
+          "shares": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Shares"
+          }
+        },
+        "required": [
+          "fiscal_year_end"
+        ],
+        "title": "ValuePointV1",
         "type": "object"
       }
     }
@@ -8533,6 +8779,60 @@
           }
         },
         "summary": "Get Instrument",
+        "tags": [
+          "instruments"
+        ]
+      }
+    },
+    "/api/v1/instruments/{symbol}/value-history": {
+      "get": {
+        "description": "Kurs gegen Wertlinie und Renditezerlegung aus allen gespeicherten Geschaeftsjahren.\n\nNicht im Score (ADR-0011). Leer, solange kein Jahresabschluss gespeichert ist.",
+        "operationId": "get_value_history",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "symbol",
+            "required": true,
+            "schema": {
+              "maxLength": 40,
+              "minLength": 1,
+              "title": "Symbol",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValueHistoryV1"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nicht angemeldet"
+          },
+          "404": {
+            "description": "Nicht gefunden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "market-data nicht erreichbar"
+          }
+        },
+        "summary": "Get Value History",
         "tags": [
           "instruments"
         ]

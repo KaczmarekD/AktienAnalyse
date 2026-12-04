@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     )
     from va_contracts.profile import ProfileParamsV1
     from va_contracts.securities import SecurityHitV1, SecurityV1
+    from va_contracts.value_history import ValueHistoryV1
 
     from .models import (
         Factor,
@@ -117,7 +118,7 @@ class NotificationUnavailable(RemoteUnavailable):
 
 
 class MarketDataUnavailable(RemoteUnavailable):
-    """Wertpapiere suchen und aufloesen (D2.1)."""
+    """Wertpapiere suchen und aufloesen (D2.1), Wertlinie eines Titels (F3.2b)."""
 
     service = "market-data"
 
@@ -129,6 +130,15 @@ class SecurityDirectory(Protocol):
 
     def resolve(self, isin: str, symbol: str | None = None) -> SecurityV1 | None:
         """Stammdaten und Listings; ``None`` fuer eine unbekannte ISIN."""
+        ...
+
+
+class ValueHistories(Protocol):
+    """Wertlinie und Renditezerlegung eines Titels bei market-data (F3.2b). Wirft
+    ``MarketDataUnavailable``."""
+
+    def value_history(self, symbol: str) -> ValueHistoryV1 | None:
+        """``None`` fuer einen unbekannten Titel."""
         ...
 
 

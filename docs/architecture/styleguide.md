@@ -4,7 +4,8 @@
 > und Rückmeldungen, Formate für Datum und fehlende Werte, Lade-Helfer) und am 06.11.2026 mit G1
 > der [Neugestaltung](ui-neugestaltung.md): Papier-Design, Serifen für Überschriften, Icons,
 > App-Hülle, `app-icon`, `app-section`, `app-state`; mit G2 Glossar, Tooltips, `app-term` und
-> `app-info-tip`. Gilt für jede Ansicht unter `frontend/`. Wer
+> `app-info-tip`; am 04.12.2026 mit F3.2b das Liniendiagramm `app-value-chart`. Gilt für jede
+> Ansicht unter `frontend/`. Wer
 > etwas braucht, das hier nicht steht, ergänzt zuerst diesen Styleguide und dann den Code.
 > Technischer Rahmen: [frontend.md](frontend.md).
 
@@ -343,6 +344,28 @@ Screenreader („Verlauf des Composite von 0,71 auf 0,78“). Unter zwei Werten 
 
 ```html
 <app-sparkline [points]="spark()" label="Composite" />
+```
+
+### `app-value-chart` (Liniendiagramm)
+
+Kurs gegen Wertlinie im Titel-Detail (F3.2b), als Inline-SVG ohne Diagramm-Bibliothek. Es liegt
+unter `instruments/`, weil nur diese Seite es braucht; eine zweite Seite verschiebt es nach
+`shared/ui/`. Regeln für jedes Liniendiagramm:
+
+- **Bedeutung ohne Farbe:** alle Linien in Tinte (`--mat-sys-on-surface`), unterschieden durch die
+  Strichart: Kurs durchgezogen, Gewinn gestrichelt, FCF gepunktet, Buchwert lang gestrichelt.
+  Eine Legende mit Strichprobe steht über dem Diagramm, Punkte im selben Jahr unterscheiden sich
+  durch Füllung (FCF hohl).
+- **Eine Achse, ab null:** Der Abstand zwischen Kurs und Wert sieht nicht größer aus, als er ist.
+  Schritte 1, 2, 2,5 oder 5 mal einer Zehnerpotenz, Gitterlinien in `--mat-sys-outline-variant`.
+- **Jeder Punkt hat einen Tooltip** („31.12.2024: Wert aus Gewinn 44,00 EUR“), Monatskurse über
+  unsichtbare Trefferflächen. Das SVG beschreibt sich selbst für Screenreader (`role="img"`,
+  „Kurs von 10,00 auf 40,00, Wert aus Gewinn von 11,00 auf 44,00, 2021 bis 2024“).
+- Unter zwei Kursen oder ohne Linie steht ein Satz statt des Diagramms. Die Werte stehen zusätzlich
+  in einer Tabelle darunter.
+
+```html
+<app-value-chart [closes]="closes()" [lines]="chartLines()" [currency]="currency()" />
 ```
 
 ### `app-icon`

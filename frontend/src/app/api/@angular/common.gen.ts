@@ -66,6 +66,8 @@ import type {
   GetSecurityResponse,
   GetTargetAllocationData,
   GetTargetAllocationResponse,
+  GetValueHistoryData,
+  GetValueHistoryResponse,
   HealthData,
   HealthResponse,
   HintCatalogData,
@@ -673,6 +675,23 @@ export const getInstrumentRequest = <ThrowOnError extends boolean = false>(
     responseStyle: 'data',
     method: 'GET',
     url: '/api/v1/instruments/{symbol}',
+    ...options,
+  });
+
+/**
+ * Get Value History
+ *
+ * Kurs gegen Wertlinie und Renditezerlegung aus allen gespeicherten Geschaeftsjahren.
+ *
+ * Nicht im Score (ADR-0011). Leer, solange kein Jahresabschluss gespeichert ist.
+ */
+export const getValueHistoryRequest = <ThrowOnError extends boolean = false>(
+  options: Options<GetValueHistoryData, ThrowOnError>,
+): HttpRequest<GetValueHistoryResponse> =>
+  (options?.client ?? client).requestOptions<GetValueHistoryResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'GET',
+    url: '/api/v1/instruments/{symbol}/value-history',
     ...options,
   });
 
@@ -1597,6 +1616,21 @@ export const getInstrumentResource = <ThrowOnError extends boolean = false>(
   httpResource<GetInstrumentResponse>(() => {
     const opts = options ? options() : undefined;
     return opts ? getInstrumentRequest(opts) : undefined;
+  });
+
+/**
+ * Get Value History
+ *
+ * Kurs gegen Wertlinie und Renditezerlegung aus allen gespeicherten Geschaeftsjahren.
+ *
+ * Nicht im Score (ADR-0011). Leer, solange kein Jahresabschluss gespeichert ist.
+ */
+export const getValueHistoryResource = <ThrowOnError extends boolean = false>(
+  options: () => Options<GetValueHistoryData, ThrowOnError> | undefined,
+) =>
+  httpResource<GetValueHistoryResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? getValueHistoryRequest(opts) : undefined;
   });
 
 /**

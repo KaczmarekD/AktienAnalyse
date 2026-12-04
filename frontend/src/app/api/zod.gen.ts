@@ -615,6 +615,14 @@ export const zInstrumentAnchors = z.object({
 });
 
 /**
+ * LineValueV1
+ */
+export const zLineValueV1 = z.object({
+  fiscal_year_end: z.iso.date(),
+  value: z.number(),
+});
+
+/**
  * Listing
  *
  * Handel an einem Boersenplatz; ``symbol`` ist das Yahoo-Symbol, falls es eines gibt.
@@ -676,6 +684,14 @@ export const zMe = z.object({
   pending_email: z.string().nullish(),
   role: z.enum(['admin', 'user']),
   username: z.string(),
+});
+
+/**
+ * MonthlyCloseV1
+ */
+export const zMonthlyCloseV1 = z.object({
+  close: z.number(),
+  day: z.iso.date(),
 });
 
 /**
@@ -1238,6 +1254,22 @@ export const zReportSubscription = z.object({
 });
 
 /**
+ * ReturnDecompositionV1
+ *
+ * Gesamtrendite p. a. zwischen zwei Geschaeftsjahren und ihre Teile (Summe = total).
+ */
+export const zReturnDecompositionV1 = z.object({
+  dividends: z.number(),
+  earnings_growth: z.number(),
+  end: z.iso.date(),
+  share_count: z.number(),
+  start: z.iso.date(),
+  total: z.number(),
+  valuation: z.number(),
+  years: z.number(),
+});
+
+/**
  * RunDetail
  */
 export const zRunDetail = z.object({
@@ -1572,6 +1604,45 @@ export const zValidationError = z.object({
  */
 export const zHttpValidationError = z.object({
   detail: z.array(zValidationError).optional(),
+});
+
+/**
+ * ValueLineV1
+ *
+ * Basis je Aktie mal dem Median-Multiple der eigenen Historie.
+ */
+export const zValueLineV1 = z.object({
+  basis: z.enum(['earnings', 'fcf', 'book']),
+  multiple: z.number(),
+  multiple_years: z.int().gte(1),
+  values: z.array(zLineValueV1).optional(),
+});
+
+/**
+ * ValuePointV1
+ *
+ * Ein Geschaeftsjahr: Kurs zum Stichtag und Basis je Aktie.
+ */
+export const zValuePointV1 = z.object({
+  book_per_share: z.number().nullish(),
+  earnings_per_share: z.number().nullish(),
+  fcf_per_share: z.number().nullish(),
+  fiscal_year_end: z.iso.date(),
+  price: z.number().nullish(),
+  price_date: z.iso.date().nullish(),
+  shares: z.number().nullish(),
+});
+
+/**
+ * ValueHistoryV1
+ *
+ * Punkte je Geschaeftsjahr, Wertlinien (nur mit mindestens drei Jahren), Zerlegung, Kurse.
+ */
+export const zValueHistoryV1 = z.object({
+  closes: z.array(zMonthlyCloseV1).optional(),
+  decomposition: zReturnDecompositionV1.nullish(),
+  lines: z.array(zValueLineV1).optional(),
+  points: z.array(zValuePointV1).optional(),
 });
 
 /**
@@ -1930,6 +2001,15 @@ export const zGetInstrumentPath = z.object({
  * Successful Response
  */
 export const zGetInstrumentResponse = zInstrument;
+
+export const zGetValueHistoryPath = z.object({
+  symbol: z.string().min(1).max(40),
+});
+
+/**
+ * Successful Response
+ */
+export const zGetValueHistoryResponse = zValueHistoryV1;
 
 /**
  * Successful Response

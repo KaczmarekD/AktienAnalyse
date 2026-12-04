@@ -3021,6 +3021,54 @@ Aus dem Gesamt-Review am 19.10.2026 entstanden.
     jüngsten Laufs. Ohne Anker nennt der Abschnitt den Grund: Finanzwert (Branche unter
     `industry_prefixes`) oder fehlende Daten. Die Seite wird nachgeladen, das Start-Bundle
     wächst nicht.
+- **Festgelegt für F3.2b (04.12.2026):** F3.2b kommt jetzt, nicht erst mit der Historie von der
+  NAS. Die Linie wächst dort ohnehin nur um ein Geschäftsjahr pro Jahr, und sie rechnet von Anfang
+  an mit allem, was market-data gespeichert hat, nicht nur mit den vier Jahren von Yahoo.
+  - **Datenweg: Request/Reply bei market-data** (`rpc.va.marketdata.value_history`, wie die
+    Wertpapiersuche seit D2.1). market-data rechnet die Wertlinie eines Titels erst, wenn jemand
+    das Titel-Detail öffnet, aus seinen eigenen Tabellen: Abschlüsse in der jüngsten Version jedes
+    Postens über alle gespeicherten Geschäftsjahre, gelesen über die `FIELD_MAP`, Kurse ab dem
+    ältesten Geschäftsjahr, je Tag die jüngste Version, und `statement_fx` aus dem jüngsten Abruf,
+    der ihn kannte. Nichts davon wird gespeichert, die Rechnung dauert Millisekunden.
+    - **Warum nicht im Snapshot-Event mit Projektion**, wie ADR-0011 es unter den Folgen erwartet:
+      Gemessen sind es gut 5 kB je Titel, mit 11 Geschäftsjahren 11 kB. Für 90 Titel und die
+      Abdeckung der Depots wüchse das Event über die 1 MB, die NATS je Nachricht erlaubt. Die
+      Outbox löscht nie, sie würde jede Woche um dieselben Jahre wachsen. Die Projektion hätte
+      Daten verdoppelt, die market-data ohnehin hat. ADR-0003 bleibt gewahrt: Das web-api liest
+      kein fremdes Schema, es fragt den Besitzer.
+  - **Je Geschäftsjahr:** Schlusskurs am letzten Handelstag bis zum Stichtag, höchstens 7 Tage
+    davor, sonst ohne Kurs. Aktienanzahl aus der Bilanz (`shares_issued`), mit den Splits nach dem
+    Stichtag auf den heutigen Stand umgerechnet, denn Yahoo bereinigt die Kurse um Splits, die
+    Bilanz nicht. Gewinn (`net_income`), FCF (`fcf`) und Buchwert (`total_equity`) je Aktie, mit
+    dem jüngsten `statement_fx` in die Handelswährung umgerechnet. Dieser Faktor gilt für alle
+    Jahre, eine Kurshistorie der Währungen gibt es nicht. Bei DAX und MDAX berichten fast alle in
+    Euro.
+  - **Wertlinie:** je Basis (Gewinn, FCF, Buchwert) das Multiple Kurs durch Basis je Aktie in jedem
+    Jahr mit Kurs und positiver Basis. Mit mindestens 3 solchen Jahren ist der Median das Multiple
+    der Linie, ihr Wert je Jahr ist Median mal Basis je Aktie (nur bei positiver Basis). Mit weniger
+    Jahren bleibt die Linie leer. market-data rechnet alle drei Linien. Das UI zeigt Gewinn und FCF,
+    bei Finanzwerten (Branche unter `industry_prefixes`) nur den Buchwert.
+  - **Renditezerlegung:** vom ältesten bis zum jüngsten Geschäftsjahr mit Kurs, positivem Gewinn und
+    Aktienanzahl, mindestens ein Jahr auseinander. Gesamtrendite mit Dividenden wie beim Momentum
+    (`total_return`). In Logarithmen ist sie genau die Summe aus Ausschüttungen (ln Gesamtrendite −
+    ln Kursrendite), Gewinnwachstum (ln Gewinn), Aktienanzahl (− ln Aktienanzahl) und
+    Bewertungsänderung (ln KGV). Jeder Teil wird auf ein Jahr gerechnet und mit demselben Faktor
+    auf die geometrische Rendite p. a. skaliert. So ergeben die Teile die Gesamtrendite p. a., bis
+    auf Rundung. Ohne positiven Gewinn an beiden Enden gibt es keine Zerlegung.
+  - **Kursverlauf:** je Monat der letzte Handelstag ab dem ältesten Geschäftsjahr der Linie, für
+    das Diagramm.
+  - **API:** `GET /api/v1/instruments/{symbol}/value-history` gibt `ValueHistoryV1` zurück (aus
+    `va_contracts.value_history`), leer ohne Jahresabschluss, 404 für einen Titel, den market-data
+    nicht kennt, 503 ohne NATS oder ohne market-data. Keine Migration, keine Projektion. Die Anker
+    (F3.2a) kommen weiter mit dem Titel, der in F3.2a geplante Endpunkt `/anchors` entfällt.
+  - **UI:** Abschnitt „Wertlinie“ im Titel-Detail. Ein Liniendiagramm als Inline-SVG, ohne
+    Bibliothek: Monatskurse gegen die Wertlinie(n). Darunter, wie viele Geschäftsjahre die Linie
+    abdeckt, mit welchem Median-Multiple, und die Renditezerlegung als kleine Tabelle. Bei zu kurzer
+    Historie nennt der Abschnitt den Grund. Die Seite lädt die Wertlinie mit einer eigenen Anfrage:
+    Antwortet market-data nicht, meldet nur dieser Abschnitt den Fehler. Der Baustein kommt zuerst
+    in den Styleguide.
+  - **Offen auf der NAS:** prüfen, ob Yahoo die Aktienanzahl der Bilanz wirklich unbereinigt
+    liefert. Ein Titel mit Split seit dem ältesten Geschäftsjahr zeigt das als Sprung in der Linie.
 
 ### Track G – Gestaltung des UI
 

@@ -3,8 +3,9 @@
 Baut die Adapter aus den eigenen Settings (Datenbank, iShares/Deka/CSV oder Replay, Yahoo) und
 haengt den Handler fuer ``screening.run.requested`` an den ``ReliableBus``. Der Batch und der
 Worker nutzen dieselben Funktionen (``src/composition.py``). Seit D2.1 beantwortet der Dienst
-Suche und Aufloesung von Wertpapieren per Request/Reply (``rpc``). Seit D3.3 uebernimmt er die
-Abdeckung von portfolio (``portfolio.coverage.changed``), nur im echten Abruf.
+Suche und Aufloesung von Wertpapieren per Request/Reply (``rpc``), seit F3.2b auch die Wertlinie
+eines Titels. Seit D3.3 uebernimmt er die Abdeckung von portfolio (``portfolio.coverage.changed``),
+nur im echten Abruf.
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ from ..adapters.postgres.news import PostgresNewsStore
 from ..adapters.postgres.prices import PostgresPriceStore
 from ..adapters.postgres.securities import PostgresSecurityCatalog
 from ..adapters.postgres.store import PostgresSnapshotStore
+from ..adapters.postgres.value_inputs import PostgresValueInputs
 from ..adapters.replay import PROVIDER as REPLAY_PROVIDER
 from ..adapters.replay import ReplayFundamentals, load_replay_rows, replay_universe
 from ..adapters.yahoo import (
@@ -59,6 +61,7 @@ from ..application.prices import (
 )
 from ..application.securities import RefreshResult, SecurityService, refresh_securities
 from ..application.universe import load_universe as load_universe_chain
+from ..application.value_history import ValueHistoryService
 from ..domain.universe import UniverseConfig
 from . import rpc
 from .handlers import (
@@ -322,8 +325,13 @@ def securities(engine: Engine) -> SecurityService:
     )
 
 
-def serve(bus: NatsBus, service: rpc.Securities) -> None:
-    for spec, handler in rpc.handlers(service).items():
+def value_histories(engine: Engine) -> ValueHistoryService:
+    """Wertlinie eines Titels (F3.2b) aus Abschluessen und Kursen im Schema ``market_data``."""
+    return ValueHistoryService(PostgresValueInputs(engine))
+
+
+def serve(bus: NatsBus, service: rpc.Securities, values: rpc.ValueHistories) -> None:
+    for spec, handler in rpc.handlers(service, values).items():
         bus.serve(spec, handler, queue=QUEUE)
 
 
@@ -334,9 +342,10 @@ def setup(
     settings: MarketDataSettings,
     adapters: MarketDataAdapters | None = None,
     securities_service: rpc.Securities | None = None,
+    value_service: rpc.ValueHistories | None = None,
 ) -> None:
     wire(reliable(bus, engine, settings), adapters or build_adapters(settings, engine), settings)
-    serve(bus, securities_service or securities(engine))
+    serve(bus, securities_service or securities(engine), value_service or value_histories(engine))
 
 
 def main() -> int:

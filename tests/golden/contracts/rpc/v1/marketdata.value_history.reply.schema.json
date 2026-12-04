@@ -1,0 +1,323 @@
+{
+  "$defs": {
+    "LineValueV1": {
+      "properties": {
+        "fiscal_year_end": {
+          "format": "date",
+          "title": "Fiscal Year End",
+          "type": "string"
+        },
+        "value": {
+          "title": "Value",
+          "type": "number"
+        }
+      },
+      "required": [
+        "fiscal_year_end",
+        "value"
+      ],
+      "title": "LineValueV1",
+      "type": "object"
+    },
+    "MonthlyCloseV1": {
+      "properties": {
+        "close": {
+          "title": "Close",
+          "type": "number"
+        },
+        "day": {
+          "format": "date",
+          "title": "Day",
+          "type": "string"
+        }
+      },
+      "required": [
+        "day",
+        "close"
+      ],
+      "title": "MonthlyCloseV1",
+      "type": "object"
+    },
+    "ReturnDecompositionV1": {
+      "description": "Gesamtrendite p. a. zwischen zwei Geschaeftsjahren und ihre Teile (Summe = total).",
+      "properties": {
+        "dividends": {
+          "title": "Dividends",
+          "type": "number"
+        },
+        "earnings_growth": {
+          "title": "Earnings Growth",
+          "type": "number"
+        },
+        "end": {
+          "format": "date",
+          "title": "End",
+          "type": "string"
+        },
+        "share_count": {
+          "title": "Share Count",
+          "type": "number"
+        },
+        "start": {
+          "format": "date",
+          "title": "Start",
+          "type": "string"
+        },
+        "total": {
+          "title": "Total",
+          "type": "number"
+        },
+        "valuation": {
+          "title": "Valuation",
+          "type": "number"
+        },
+        "years": {
+          "title": "Years",
+          "type": "number"
+        }
+      },
+      "required": [
+        "start",
+        "end",
+        "years",
+        "total",
+        "dividends",
+        "earnings_growth",
+        "share_count",
+        "valuation"
+      ],
+      "title": "ReturnDecompositionV1",
+      "type": "object"
+    },
+    "RpcErrorV1": {
+      "properties": {
+        "code": {
+          "enum": [
+            "no_data",
+            "unknown_profile",
+            "unknown_version",
+            "conflict",
+            "invalid",
+            "internal",
+            "not_found",
+            "archived"
+          ],
+          "title": "Code",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "newest": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Newest"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "title": "RpcErrorV1",
+      "type": "object"
+    },
+    "ValueHistoryV1": {
+      "description": "Punkte je Geschaeftsjahr, Wertlinien (nur mit mindestens drei Jahren), Zerlegung, Kurse.",
+      "properties": {
+        "closes": {
+          "items": {
+            "$ref": "#/$defs/MonthlyCloseV1"
+          },
+          "title": "Closes",
+          "type": "array"
+        },
+        "decomposition": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReturnDecompositionV1"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "lines": {
+          "items": {
+            "$ref": "#/$defs/ValueLineV1"
+          },
+          "title": "Lines",
+          "type": "array"
+        },
+        "points": {
+          "items": {
+            "$ref": "#/$defs/ValuePointV1"
+          },
+          "title": "Points",
+          "type": "array"
+        }
+      },
+      "title": "ValueHistoryV1",
+      "type": "object"
+    },
+    "ValueLineV1": {
+      "description": "Basis je Aktie mal dem Median-Multiple der eigenen Historie.",
+      "properties": {
+        "basis": {
+          "enum": [
+            "earnings",
+            "fcf",
+            "book"
+          ],
+          "title": "Basis",
+          "type": "string"
+        },
+        "multiple": {
+          "title": "Multiple",
+          "type": "number"
+        },
+        "multiple_years": {
+          "minimum": 1,
+          "title": "Multiple Years",
+          "type": "integer"
+        },
+        "values": {
+          "items": {
+            "$ref": "#/$defs/LineValueV1"
+          },
+          "title": "Values",
+          "type": "array"
+        }
+      },
+      "required": [
+        "basis",
+        "multiple",
+        "multiple_years"
+      ],
+      "title": "ValueLineV1",
+      "type": "object"
+    },
+    "ValuePointV1": {
+      "description": "Ein Geschaeftsjahr: Kurs zum Stichtag und Basis je Aktie.",
+      "properties": {
+        "book_per_share": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Book Per Share"
+        },
+        "earnings_per_share": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Earnings Per Share"
+        },
+        "fcf_per_share": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Fcf Per Share"
+        },
+        "fiscal_year_end": {
+          "format": "date",
+          "title": "Fiscal Year End",
+          "type": "string"
+        },
+        "price": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Price"
+        },
+        "price_date": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Price Date"
+        },
+        "shares": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Shares"
+        }
+      },
+      "required": [
+        "fiscal_year_end"
+      ],
+      "title": "ValuePointV1",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "error": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RpcErrorV1"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "history": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ValueHistoryV1"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "title": "ValueHistoryReplyV1",
+  "type": "object"
+}

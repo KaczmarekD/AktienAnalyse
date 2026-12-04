@@ -68,6 +68,7 @@ from va_contracts.rpc.v1 import (
     SECURITIES_SEARCH,
     SECURITY_NEWS,
     TARGET_SAVE,
+    VALUE_HISTORY,
     ActivateReplyV1,
     ActivateRequestV1,
     ComparisonRequestV1,
@@ -109,6 +110,7 @@ from va_contracts.rpc.v1 import (
     SecurityResolveRequestV1,
     SecuritySearchRequestV1,
     TargetSaveRequestV1,
+    ValueHistoryRequestV1,
 )
 from va_platform.nats import RpcUnavailable
 
@@ -159,6 +161,7 @@ if TYPE_CHECKING:
     from va_contracts.reports import ReportModule
     from va_contracts.rpc.v1 import RpcSpec
     from va_contracts.securities import SecurityHitV1, SecurityV1
+    from va_contracts.value_history import ValueHistoryV1
 
     from .ports import ProfileCommands, ScoringPreview
 
@@ -293,6 +296,19 @@ class RemoteSecurities:
         reply = _request(self._bus, SECURITIES_RESOLVE, request, MarketDataUnavailable)
         _raise(reply)
         return reply.security
+
+
+class RemoteValueHistories:
+    """Wertlinie eines Titels bei market-data (F3.2b, ``ValueHistories``)."""
+
+    def __init__(self, bus: Callable[[], RpcCaller | None]) -> None:
+        self._bus = bus
+
+    def value_history(self, symbol: str) -> ValueHistoryV1 | None:
+        request = ValueHistoryRequestV1(symbol=symbol)
+        reply = _request(self._bus, VALUE_HISTORY, request, MarketDataUnavailable)
+        _raise(reply)
+        return reply.history
 
 
 class RemoteDepots:

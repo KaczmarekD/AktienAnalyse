@@ -1636,6 +1636,20 @@ export type InstrumentAnchors = {
 };
 
 /**
+ * LineValueV1
+ */
+export type LineValueV1 = {
+  /**
+   * Fiscal Year End
+   */
+  fiscal_year_end: string;
+  /**
+   * Value
+   */
+  value: number;
+};
+
+/**
  * Listing
  *
  * Handel an einem Boersenplatz; ``symbol`` ist das Yahoo-Symbol, falls es eines gibt.
@@ -1733,6 +1747,20 @@ export type Me = {
    * Username
    */
   username: string;
+};
+
+/**
+ * MonthlyCloseV1
+ */
+export type MonthlyCloseV1 = {
+  /**
+   * Close
+   */
+  close: number;
+  /**
+   * Day
+   */
+  day: string;
 };
 
 /**
@@ -2849,6 +2877,46 @@ export type ReportSubscription = {
 };
 
 /**
+ * ReturnDecompositionV1
+ *
+ * Gesamtrendite p. a. zwischen zwei Geschaeftsjahren und ihre Teile (Summe = total).
+ */
+export type ReturnDecompositionV1 = {
+  /**
+   * Dividends
+   */
+  dividends: number;
+  /**
+   * Earnings Growth
+   */
+  earnings_growth: number;
+  /**
+   * End
+   */
+  end: string;
+  /**
+   * Share Count
+   */
+  share_count: number;
+  /**
+   * Start
+   */
+  start: string;
+  /**
+   * Total
+   */
+  total: number;
+  /**
+   * Valuation
+   */
+  valuation: number;
+  /**
+   * Years
+   */
+  years: number;
+};
+
+/**
  * RunDetail
  */
 export type RunDetail = {
@@ -3450,6 +3518,87 @@ export type ValidationError = {
    * Error Type
    */
   type: string;
+};
+
+/**
+ * ValueHistoryV1
+ *
+ * Punkte je Geschaeftsjahr, Wertlinien (nur mit mindestens drei Jahren), Zerlegung, Kurse.
+ */
+export type ValueHistoryV1 = {
+  /**
+   * Closes
+   */
+  closes?: Array<MonthlyCloseV1>;
+  decomposition?: ReturnDecompositionV1 | null;
+  /**
+   * Lines
+   */
+  lines?: Array<ValueLineV1>;
+  /**
+   * Points
+   */
+  points?: Array<ValuePointV1>;
+};
+
+/**
+ * ValueLineV1
+ *
+ * Basis je Aktie mal dem Median-Multiple der eigenen Historie.
+ */
+export type ValueLineV1 = {
+  /**
+   * Basis
+   */
+  basis: 'earnings' | 'fcf' | 'book';
+  /**
+   * Multiple
+   */
+  multiple: number;
+  /**
+   * Multiple Years
+   */
+  multiple_years: number;
+  /**
+   * Values
+   */
+  values?: Array<LineValueV1>;
+};
+
+/**
+ * ValuePointV1
+ *
+ * Ein Geschaeftsjahr: Kurs zum Stichtag und Basis je Aktie.
+ */
+export type ValuePointV1 = {
+  /**
+   * Book Per Share
+   */
+  book_per_share?: number | null;
+  /**
+   * Earnings Per Share
+   */
+  earnings_per_share?: number | null;
+  /**
+   * Fcf Per Share
+   */
+  fcf_per_share?: number | null;
+  /**
+   * Fiscal Year End
+   */
+  fiscal_year_end: string;
+  /**
+   * Price
+   */
+  price?: number | null;
+  /**
+   * Price Date
+   */
+  price_date?: string | null;
+  /**
+   * Shares
+   */
+  shares?: number | null;
 };
 
 export type ListUsersData = {
@@ -4969,6 +5118,48 @@ export type GetInstrumentResponses = {
 };
 
 export type GetInstrumentResponse = GetInstrumentResponses[keyof GetInstrumentResponses];
+
+export type GetValueHistoryData = {
+  body?: never;
+  path: {
+    /**
+     * Symbol
+     */
+    symbol: string;
+  };
+  query?: never;
+  url: '/api/v1/instruments/{symbol}/value-history';
+};
+
+export type GetValueHistoryErrors = {
+  /**
+   * Nicht angemeldet
+   */
+  401: unknown;
+  /**
+   * Nicht gefunden
+   */
+  404: unknown;
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+  /**
+   * market-data nicht erreichbar
+   */
+  503: unknown;
+};
+
+export type GetValueHistoryError = GetValueHistoryErrors[keyof GetValueHistoryErrors];
+
+export type GetValueHistoryResponses = {
+  /**
+   * Successful Response
+   */
+  200: ValueHistoryV1;
+};
+
+export type GetValueHistoryResponse = GetValueHistoryResponses[keyof GetValueHistoryResponses];
 
 export type MeData = {
   body?: never;

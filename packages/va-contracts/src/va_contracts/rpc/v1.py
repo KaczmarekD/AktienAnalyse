@@ -1,5 +1,8 @@
 """Request/Reply v1: Vorschau und Profil-Befehle (P4.8), Profile und Reports lesen (P4.9).
 
+Seit D2.1 Wertpapiere und seit F3.2b die Wertlinie bei market-data, seit D3.1 Depots bei
+portfolio.
+
 Subjects ``rpc.va.<name>`` liegen auf Core-NATS, ausserhalb des Streams (events.md). Jede Antwort
 traegt ein optionales ``error``: Fehler gehen als Antwort zurueck, nicht als Ausnahme im Transport.
 Die Felder spiegeln die Ports des web-api (``va_web_api.ports``), damit die REST-API gleich bleibt.
@@ -45,6 +48,7 @@ from ..portfolio import Text as DepotText
 from ..profile import ProfileParamsV1
 from ..reports import MAX_TIMEZONE, ReportModule
 from ..securities import IsinStr, SecurityHitV1, SecurityV1
+from ..value_history import ValueHistoryV1
 
 # no_data: noch kein Bewertungslauf fuer die Vorschau; invalid: Anfrage passt nicht zum Modell;
 # internal: Exception beim Antwortenden (Details nur im Log des Workers). Seit D3.1: not_found
@@ -318,6 +322,19 @@ class SecurityResolveReplyV1(RpcReplyV1):
     security: SecurityV1 | None = None  # leer: unbekannte ISIN
 
 
+# -- marketdata.value_history (F3.2b) ------------------------------------------------------
+
+
+class ValueHistoryRequestV1(Contract):
+    """Ein Titel ueber sein Yahoo-Symbol, z. B. ``SAP.DE``."""
+
+    symbol: str = Field(min_length=1, max_length=40)
+
+
+class ValueHistoryReplyV1(RpcReplyV1):
+    history: ValueHistoryV1 | None = None  # leer: unbekannter Titel
+
+
 # -- portfolio.depots.* / portfolio.holdings.* (D3.1) -----------------------------------
 # Jede Anfrage nennt den Nutzer; ein Depot eines anderen ist ``not_found`` (wie unbekannt).
 
@@ -575,6 +592,8 @@ SECURITIES_SEARCH = RpcSpec(
 SECURITIES_RESOLVE = RpcSpec(
     "marketdata.securities.resolve", SecurityResolveRequestV1, SecurityResolveReplyV1
 )
+# F3.2b: Wertlinie und Renditezerlegung eines Titels
+VALUE_HISTORY = RpcSpec("marketdata.value_history", ValueHistoryRequestV1, ValueHistoryReplyV1)
 # D3.1: Depots bei portfolio
 DEPOTS_LIST = RpcSpec("portfolio.depots.list", DepotListRequestV1, DepotListReplyV1)
 DEPOTS_CREATE = RpcSpec("portfolio.depots.create", DepotCreateRequestV1, DepotReplyV1)
@@ -633,6 +652,7 @@ RPCS: dict[str, RpcSpec[Any, Any]] = {
         DIGESTS_RENDER,
         SECURITIES_SEARCH,
         SECURITIES_RESOLVE,
+        VALUE_HISTORY,
         DEPOTS_LIST,
         DEPOTS_CREATE,
         DEPOTS_GET,
@@ -700,6 +720,7 @@ __all__ = [
     "SECURITIES_SEARCH",
     "SECURITY_NEWS",
     "TARGET_SAVE",
+    "VALUE_HISTORY",
     "ActivateReplyV1",
     "ActivateRequestV1",
     "DepotCreateRequestV1",
@@ -762,4 +783,6 @@ __all__ = [
     "SecurityResolveRequestV1",
     "SecuritySearchReplyV1",
     "SecuritySearchRequestV1",
+    "ValueHistoryReplyV1",
+    "ValueHistoryRequestV1",
 ]

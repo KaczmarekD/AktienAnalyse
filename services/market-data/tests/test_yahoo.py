@@ -37,6 +37,7 @@ from va_market_data.adapters.yahoo import (
     _to_float,
     fetch_consensus,
     fetch_one,
+    fiscal_years,
     normalize_prices,
     note_rate_limit,
     price_frames,
@@ -711,6 +712,34 @@ class TestFiscalPeriodEnd:
             index=["Net Income"],
         )
         assert _fiscal_period_end(income) == date(2025, 12, 31)
+
+
+class TestFiscalYears:
+    """F3.2b: Stichtag, FCF und Buchwert je Geschaeftsjahr, auch aus gespeicherten Abschluessen."""
+
+    def test_period_end_fcf_and_equity(self):
+        new, old = pd.Timestamp("2025-12-31"), pd.Timestamp("2024-12-31")
+        income = pd.DataFrame({new: [10.0], old: [8.0]}, index=["Net Income"])
+        balance = pd.DataFrame(
+            {new: [100.0, 5.0], old: [90.0, 5.5]},
+            index=["Stockholders Equity", "Ordinary Shares Number"],
+        )
+        cashflow = pd.DataFrame({new: [7.0]}, index=["Free Cash Flow"])
+        years = fiscal_years({"income": income, "balance": balance, "cashflow": cashflow})
+        found = [
+            (y.period_end, y.net_income, y.free_cash_flow, y.total_equity, y.shares) for y in years
+        ]
+        assert found == [
+            (date(2025, 12, 31), 10.0, 7.0, 100.0, 5.0),
+            (date(2024, 12, 31), 8.0, None, 90.0, 5.5),
+        ]
+
+    def test_columns_without_period_end_are_skipped(self):
+        income = pd.DataFrame(
+            {None: [12.0], pd.Timestamp("2025-12-31"): [10.0]}, index=["Net Income"]
+        )
+        years = fiscal_years({"income": income})
+        assert [(y.period_end, y.net_income) for y in years] == [(date(2025, 12, 31), 10.0)]
 
 
 class TestPick:

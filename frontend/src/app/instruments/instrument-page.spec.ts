@@ -7,7 +7,7 @@ import { By } from '@angular/platform-browser';
 import { vi } from 'vitest';
 
 import { apiTestingProviders, query, respond, text } from '../testing/api';
-import { FACTORS, INSTRUMENT, RANKING } from '../testing/fixtures';
+import { FACTORS, INSTRUMENT, RANKING, VALUE_HISTORY } from '../testing/fixtures';
 import {
   abbreviationsWithoutExplanation,
   controlsWithoutTooltip,
@@ -16,6 +16,7 @@ import {
 import { InstrumentPage } from './instrument-page';
 
 const URL = '/api/v1/instruments/ALV.DE';
+const VALUES = '/api/v1/instruments/ALV.DE/value-history';
 const LATEST = '/api/v1/ranking/latest';
 const FACTORS_URL = '/api/v1/scoring/factors';
 
@@ -28,11 +29,17 @@ function render(symbol: string): Fixture {
   return fixture;
 }
 
-async function loaded(instrument = INSTRUMENT): Promise<Fixture> {
+async function loaded(
+  instrument = INSTRUMENT,
+  values: object = VALUE_HISTORY,
+  valuesStatus = 200,
+): Promise<Fixture> {
   const fixture = render('ALV.DE');
   await respond(fixture, URL, instrument);
   await respond(fixture, LATEST, RANKING);
   await respond(fixture, FACTORS_URL, FACTORS);
+  // F3.2b: die Wertlinie kommt per Request/Reply von market-data
+  await respond(fixture, VALUES, values, valuesStatus);
   return fixture;
 }
 
@@ -89,12 +96,15 @@ describe('InstrumentPage', () => {
   it('groups the figures into valuation, quality, market and growth, and anchors', async () => {
     const fixture = await loaded();
     const headings = query(fixture, 'app-section h3').map((h) => plain(h));
-    // F3.2a: die fundamentalen Anker als vierter Abschnitt
+    // F3.2a: die fundamentalen Anker als vierter Abschnitt, F3.2b: darunter die Wertlinie
     expect(headings).toEqual([
       'Bewertung (Value)',
       'Qualität (Quality)',
       'Markt und Wachstum',
       'Fundamentale Anker',
+      'Kurs und Wert',
+      'Renditezerlegung',
+      'Geschäftsjahre',
     ]);
     const valuation = plain(query(fixture, 'app-section')[0]);
     expect(valuation).toContain('Nur zur Information');
@@ -214,6 +224,31 @@ describe('InstrumentPage', () => {
       score_history: [older, { ...newest, value_trap_flag: true }],
     });
     expect(query(fixture, 'app-page-header app-value-trap-badge .badge')).toHaveLength(1);
+  });
+
+  it('shows the value line, for a financial from the book value (F3.2b)', async () => {
+    const fixture = await loaded();
+    const section = query(fixture, '[data-section="value-history"]')[0];
+    // Allianz ist Versicherer: Branche unter den Präfixen der Branchenregel
+    expect(plain(section?.querySelector('.legend') ?? undefined)).toBe('Kurs Wert aus Buchwert');
+    expect(plain(section?.querySelector('[data-gap]') ?? undefined)).toContain('Wert aus Buchwert');
+  });
+
+  it('waits for the weekly run without an annual statement', async () => {
+    const fixture = await loaded(INSTRUMENT, { points: [], lines: [], closes: [] });
+    const section = query(fixture, '[data-section="value-history"]')[0];
+    expect(plain(section)).toContain('Noch keine Wertlinie');
+  });
+
+  it('says when market-data cannot answer for the value line', async () => {
+    const fixture = await loaded(INSTRUMENT, { detail: 'market-data nicht erreichbar' }, 503);
+    const section = query(fixture, '[data-section="value-history"]')[0];
+    expect(section.querySelector('[role="alert"]')).not.toBeNull();
+    expect(plain(section)).toBe(
+      'Die Wertlinie ist gerade nicht verfügbar: Der Dienst market-data antwortet nicht.',
+    );
+    // Der Rest der Seite bleibt
+    expect(plain(query(fixture, '[data-card="rank"]')[0])).toContain('1 von 84');
   });
 
   it('says when the title does not exist', async () => {

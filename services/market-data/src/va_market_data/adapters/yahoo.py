@@ -362,9 +362,28 @@ def _fiscal_years(
             current_liabilities=value(balance, "current_liabilities", date),
             shares=value(balance, "shares_issued", date),
             operating_cash_flow=value(cashflow, "op_cash", date),
+            period_end=period_end(date),
+            free_cash_flow=value(cashflow, "fcf", date),
+            total_equity=value(balance, "total_equity", date),
         )
         for date in dates
     ]
+
+
+def fiscal_years(statements: Mapping[str, pd.DataFrame | None]) -> list[FiscalYear]:
+    """Geschaeftsjahre aus Abschluessen im Format von yfinance, juengstes zuerst (F3.2b).
+
+    ``statements`` hat die Schluessel ``income``, ``balance`` und ``cashflow`` wie
+    ``RawFetch.statements``, Zeilen sind die Posten von Yahoo, Spalten die Stichtage. So
+    liest auch der Speicher seine Abschluesse ueber die ``FIELD_MAP``. Spalten ohne Stichtag
+    zaehlen nicht.
+    """
+    errors: list[str] = []
+    income, balance, cashflow = (
+        _dated_columns(statements.get(name), name, errors)
+        for name in ("income", "balance", "cashflow")
+    )
+    return _fiscal_years(income, balance, cashflow)
 
 
 def _dividend_yield(info: dict[str, Any]) -> float | None:

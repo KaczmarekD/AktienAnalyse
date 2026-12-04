@@ -29,6 +29,20 @@ Grundlage ist der [Bericht zur Vorprüfung](../research/adr-0011-vorpruefung/ber
 Wie bisher wird jede Regel zunächst abgeschaltet umgesetzt. Erst F2.5 aktiviert das Profil v2
 und braucht deine Abnahme. Bis dahin gilt die Methodik aus CLAUDE.md unverändert.
 
+## Nachtrag (04.12.2026, F3.2b): Wertlinie per Request/Reply statt Projektion
+
+Die Folgen unten erwarten für die Wertlinie eine Projektion im web-api. F3.2b geht einen anderen
+Weg: market-data rechnet die Wertlinie eines Titels auf Anfrage (`rpc.va.marketdata.value_history`)
+aus seinen eigenen Tabellen, das web-api fragt ihn beim Öffnen des Titel-Details.
+
+- **Grund:** Mit allen Geschäftsjahren und Monatskursen sind es gut 5 kB je Titel. Im
+  Snapshot-Event wüchse das mit der Historie über die Grenze von NATS (1 MB je Nachricht), und die
+  Outbox, die nie löscht, speicherte jede Woche dieselben Jahre noch einmal.
+- **Was gleich bleibt:** ADR-0003. Das web-api liest kein fremdes Schema, es fragt den Besitzer,
+  wie bei der Wertpapiersuche (D2.1). Momentum und die neuen Kennzahlen reisen weiter im Event.
+- Gilt mit der Abnahme von F3.2b. Details im
+  [Implementierungsplan](../architecture/implementierungsplan.md#f32-titel-detail-anker-wertlinie-und-renditezerlegung).
+
 ## Weg zur Entscheidung
 
 Zuerst werden nur Daten gesammelt (ADR-0010), abgeleitet wird noch nichts. Die Rohdaten werden

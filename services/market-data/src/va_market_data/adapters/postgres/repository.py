@@ -523,6 +523,40 @@ class MarketDataRepository:
         )
         return self._frame(stmt, columns)
 
+    def get_annual_statements(self, symbol: str) -> dict[str, pd.DataFrame]:
+        """Jahresabschluesse in ihrer juengsten Version, wie yfinance sie liefert (F3.2b).
+
+        Je Abschluss (``income``, ``balance``, ``cashflow``) ein DataFrame: Zeilen sind die
+        Posten von Yahoo, Spalten die Stichtage. Leer, wenn nichts gespeichert ist.
+        """
+        instrument = self.get_instrument(symbol)
+        if instrument is None:
+            return {}
+        stmt = self._latest_statements_stmt("annual", None).where(
+            StatementValue.instrument_id == instrument.id
+        )
+        cells: dict[str, dict[pd.Timestamp, dict[str, float]]] = {}
+        for row in self.session.execute(stmt):
+            column = cells.setdefault(row.statement, {}).setdefault(
+                pd.Timestamp(row.period_end), {}
+            )
+            column[row.line_item] = row.value
+        return {
+            statement: pd.DataFrame(columns).sort_index(axis=1, ascending=False)
+            for statement, columns in cells.items()
+        }
+
+    def get_statement_fx(self, symbol: str) -> float | None:
+        """Faktor Berichts- -> Handelswaehrung aus dem juengsten Abruf, der ihn kannte (F3.2b)."""
+        stmt = (
+            select(FundamentalSnapshot.statement_fx)
+            .join(Instrument, Instrument.id == FundamentalSnapshot.instrument_id)
+            .where(Instrument.symbol == symbol, FundamentalSnapshot.statement_fx.is_not(None))
+            .order_by(FundamentalSnapshot.fetch_run_id.desc())
+            .limit(1)
+        )
+        return self.session.scalars(stmt).first()
+
     # --- Aktienanzahl (F1.3) -----------------------------------------------------
 
     def write_share_counts(

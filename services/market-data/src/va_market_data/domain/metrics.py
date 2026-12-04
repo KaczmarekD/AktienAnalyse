@@ -44,6 +44,10 @@ class FiscalYear:
     current_liabilities: float | None = None
     shares: float | None = None
     operating_cash_flow: float | None = None
+    # F3.2b: Stichtag, FCF und Buchwert fuer die Wertlinie
+    period_end: date | None = None
+    free_cash_flow: float | None = None
+    total_equity: float | None = None
 
 
 @dataclass(frozen=True)

@@ -97,6 +97,9 @@ import type {
   GetTargetAllocationData,
   GetTargetAllocationErrors,
   GetTargetAllocationResponses,
+  GetValueHistoryData,
+  GetValueHistoryErrors,
+  GetValueHistoryResponses,
   HealthData,
   HealthResponses,
   HintCatalogData,
@@ -269,6 +272,8 @@ import {
   zGetSecurityResponse,
   zGetTargetAllocationPath,
   zGetTargetAllocationResponse,
+  zGetValueHistoryPath,
+  zGetValueHistoryResponse,
   zHealthResponse,
   zHintCatalogResponse,
   zHoldingsCsvPath,
@@ -1213,6 +1218,30 @@ export const getInstrument = <ThrowOnError extends boolean = false>(
         .parseAsync(data),
     responseValidator: async (data) => await zGetInstrumentResponse.parseAsync(data),
     url: '/api/v1/instruments/{symbol}',
+    ...options,
+  });
+
+/**
+ * Get Value History
+ *
+ * Kurs gegen Wertlinie und Renditezerlegung aus allen gespeicherten Geschaeftsjahren.
+ *
+ * Nicht im Score (ADR-0011). Leer, solange kein Jahresabschluss gespeichert ist.
+ */
+export const getValueHistory = <ThrowOnError extends boolean = false>(
+  options: Options<GetValueHistoryData, ThrowOnError>,
+): RequestResult<GetValueHistoryResponses, GetValueHistoryErrors, ThrowOnError> =>
+  (options.client ?? client).get<GetValueHistoryResponses, GetValueHistoryErrors, ThrowOnError>({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zGetValueHistoryPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zGetValueHistoryResponse.parseAsync(data),
+    url: '/api/v1/instruments/{symbol}/value-history',
     ...options,
   });
 
