@@ -39,7 +39,17 @@ class TestIsin:
 
     @pytest.mark.parametrize(
         "value",
-        ["DE0007164601", "XX000000000", "de0007164600", "DE00071646000", "", "SAP.DE"],
+        [
+            "DE0007164601",
+            "XX000000000",
+            "de0007164600",
+            "DE00071646000",
+            "",
+            "SAP.DE",
+            "DE000716460\u00b2",  # hochgestellt: isdigit, aber kein int
+            "DE00071646\uff100",  # Vollbreite: int liest sie
+            "\u00c4E0007164600",
+        ],
     )
     def test_wrong_check_digit_case_or_length(self, value):
         assert not valid_isin(value)

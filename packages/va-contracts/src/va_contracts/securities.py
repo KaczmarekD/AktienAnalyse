@@ -23,8 +23,14 @@ IsinStr = Annotated[str, Field(pattern=ISIN_PATTERN)]
 
 
 def valid_isin(value: str) -> bool:
-    """Form und Pruefziffer (ISO 6166): Buchstaben als Zahlen 10 bis 35, dann Luhn."""
-    if len(value) != 12 or not value[:2].isalpha() or not value[:2].isupper():
+    """Form und Pruefziffer (ISO 6166): Buchstaben als Zahlen 10 bis 35, dann Luhn.
+
+    Nur ASCII: ``isdigit`` gilt auch fuer hochgestellte Ziffern (``int`` scheitert) und
+    Vollbreite (``int`` liest sie).
+    """
+    if len(value) != 12 or not value.isascii():
+        return False
+    if not value[:2].isalpha() or not value[:2].isupper():
         return False
     if not value[-1].isdigit() or not all(c.isdigit() or ("A" <= c <= "Z") for c in value):
         return False

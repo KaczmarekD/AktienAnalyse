@@ -221,9 +221,13 @@ aus Dateien und später Banken, nur lesend. Seit D8.1 der normierte Bestand
 `SyncRunner` (`application.syncs`: ein Abruf je Verbindung, nur für den Nutzer, der ihn
 startete, kein Retry, ohne Freigabe nach 5 Minuten beendet). PIN und TAN nur in `Secret`
 (`domain.secrets`, zeigt sich als `***`, nicht kopier- oder speicherbar), im Log einer Ausnahme
-nur ihr Typ. Es steht in der Gruppe `dev` des Root, nicht in den Laufzeitabhängigkeiten: Das
-App-Image, der Batch und der Worker enthalten es nicht (import-linter verbietet `src` den
-Import).
+nur ihr Typ. Seit D8.2 der Datei-Adapter `PortfolioPerformanceCsv` (`adapters.files`): die
+Vermögensaufstellung von Portfolio Performance als CSV, Spalten über ihren Namen, Zahlenformat
+je Datei (mehrdeutig abgelehnt), Depotumsätze abgelehnt, Anleihen in Stück zu 100
+(`bond_nominal_per_piece`), Beträge ohne Code in der Basiswährung, wenn die Spalte Währung sie
+verrät, sonst ohne Währung. Es steht in der Gruppe `dev` des Root, nicht in den
+Laufzeitabhängigkeiten: Das App-Image, der Batch und der Worker enthalten es nicht
+(import-linter verbietet `src` den Import).
 
 **Batch, nur auf Wunsch:** `src/main.py` (Profil `run`, `make docker-run`) startet dieselbe Kette
 im Prozess (`va_platform.bus.InProcessBus`). `src/composition.py` verdrahtet sie mit denselben

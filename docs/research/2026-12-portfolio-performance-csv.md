@@ -195,8 +195,9 @@ Datum;Typ;Wert;Buchungswährung;Bruttobetrag;Währung Bruttobetrag;Wechselkurs;G
 
 ## Offen
 
-- Keine echte Datei geprüft: vor D8.2 Vermögensaufstellung und Depotumsätze aus PP 0.90 (de_DE,
-  en_US) exportieren und als Fixtures nehmen. `Einstandspreis` in Summen- und Kontozeilen
+- Keine echte Datei geprüft. Der User hat entschieden, D8.2 mit synthetischen Proben nach dem
+  Quellcode zu bauen (`services/depot-gateway/tests/test_file_portfolio_performance.py`).
+  Eine echte Vermögensaufstellung aus PP 0.90 (de_DE, en_US) wäre die nächste Probe. `Einstandspreis` in Summen- und Kontozeilen
   (geschätzt), Tausendertrenner für de_CH/de_AT und ältere PP-Versionen nicht geprüft.
 
 [rel]: https://github.com/portfolio-performance/portfolio/releases/tag/0.90.0

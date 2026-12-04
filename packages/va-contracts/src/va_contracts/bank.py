@@ -89,7 +89,7 @@ class StatementCashV1(Contract):
 
 
 class StatementRejectV1(Contract):
-    """Eine Zeile, die der Adapter nicht lesen konnte, mit Grund (ohne ihren Inhalt)."""
+    """Eine Zeile, die der Adapter nicht lesen konnte, mit kurzem Grund."""
 
     line: int = Field(ge=1)
     reason: Annotated[str, Field(min_length=1, max_length=MAX_TEXT)]
@@ -100,6 +100,10 @@ class HoldingsStatementV1(Contract):
 
     ``as_of``: Stand laut Quelle. ``warnings``: Hinweise wie „Einstand für 2 Posten nicht
     lesbar“. Hoechstens ``MAX_LINES`` Positionen und abgelehnte Zeilen wie beim eigenen Format.
+
+    ``bond_nominal_per_piece``: Fuehrt die Quelle Anleihen in Stueck statt im Nennwert, der
+    Nennwert je Stueck (Portfolio Performance: 100, Kurs in Prozent). Welche Position eine
+    Anleihe ist, weiss die Quelle nicht immer; portfolio rechnet sie mit seinen Stammdaten um.
     """
 
     source: SourceId
@@ -111,6 +115,7 @@ class HoldingsStatementV1(Contract):
         default_factory=list, max_length=MAX_WARNINGS
     )
     rejected: list[StatementRejectV1] = Field(default_factory=list, max_length=MAX_LINES)
+    bond_nominal_per_piece: Quantity | None = None
 
 
 __all__ = [

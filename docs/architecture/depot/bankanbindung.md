@@ -101,6 +101,11 @@ gestartet → verbinden → Freigabe nötig ⇄ (warten auf App / TAN) → abruf
 | `holdings[]` | isin, wkn, name, quantity (Decimal), unit (`pieces`/`nominal`), price, price_currency, price_date, market_value, market_value_currency, cost_basis (optional), lots[] (optional: Kaufdatum, Kaufkurs, Menge) |
 | `cash[]` | Konto (maskiert), currency, amount |
 | `warnings[]` | z. B. „Einstand für 2 Posten nicht lesbar“ |
+| `rejected[]` | abgelehnte Zeilen der Quelle mit kurzem Grund |
+| `bond_nominal_per_piece` | optional: Die Quelle führt Anleihen in Stück zu diesem Nennwert mit Kurs in Prozent (Portfolio Performance: 100), portfolio rechnet um |
+
+Umgesetzt in D8.1, `bond_nominal_per_piece` seit D8.2 mit dem Datei-Adapter für Portfolio
+Performance (`va_depot_gateway.adapters.files`).
 
 ## Ablauf eines Abrufs
 

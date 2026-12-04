@@ -4997,6 +4997,53 @@ Pakete. Jedes Paket bekommt `/code-review high` und `/security-review` (🔒).
   leerer Datei und fremdem Format (abgelehnt mit Grund). Grenzen wie beim eigenen Format
   (640 KiB, 1000 Zeilen). Kein Netz, keine Speicherung.
 - **Review:** `/code-review high`, `/security-review` (Parser fremder Dateien).
+- **Umgesetzt D8.2 (04.12.2026):** `PortfolioPerformanceCsv` und
+  `parse_statement_of_assets` in `va_depot_gateway.adapters.files`, dazu:
+  - Nur die Vermögensaufstellung (Berichte → Vermögensaufstellung → Daten exportieren).
+    Den Export der Depotumsätze erkennt der Adapter am Kopf und lehnt ihn mit Hinweis ab:
+    Buchungen ergeben erst mit allen Vorgängen einen Bestand.
+  - Spalten nur über ihren Namen (deutsch, englisch, beliebige Reihenfolge), Pflicht sind
+    Bestand und ISIN. Das Zahlenformat gilt je Datei: Trennzeichen `,` englisch, `;`
+    deutsch oder schweizerisch, erkannt an den Zahlen. Bleibt es offen (nur `1.500`), lehnt
+    der Adapter die Datei ab, statt zu raten; ebenso den diskreten Modus (`***`).
+  - Summen-, Kategorie- und Kontozeilen (ohne Bestand und ISIN) zählen nicht. Ein
+    Wertpapier, das die Klassifizierung auf mehrere Zeilen teilt, wird zusammengezählt,
+    mit Warnung; Marktwert und Einstand nur bei gleicher Währung. Fehlerhafte Zeilen stehen
+    mit Grund in `rejected[]`, die übrigen bleiben.
+  - Beträge ohne Währungscode sind in der Basiswährung der PP-Datei. Sie steht nicht im Export,
+    folgt aber aus einem Kurs ohne Code und der Spalte Währung; sonst bleibt die Währung leer.
+    Pence (`GBX`, auch `ZAC`, `ILA`) werden zur ISO-Währung. Stichtag ist das jüngste
+    Kursdatum (ISO oder `TT.MM.JJJJ`), ohne Kursdatum gibt es eine Warnung.
+  - Anleihen führt PP in Stück zu 100 Nennwert mit Kurs in Prozent. Welche Zeile eine
+    Anleihe ist, weiß der Adapter nicht (keine Stammdaten). Dafür das neue optionale Feld
+    `HoldingsStatementV1.bond_nominal_per_piece` (hier 100), umgerechnet wird in D8.4.
+  - UTF-8 mit oder ohne BOM, sonst Windows-1252; Namen über `MAX_TEXT` gekürzt.
+  - Die Proben sind synthetisch nach dem Quellcode von PP 0.90 (Entscheidung des Users,
+    keine echte Datei); in D8.5 prüft der E2E-Test mit derselben Art Datei.
+  - **Review (`/code-review high`):** drei wichtige Befunde und sieben kleinere behoben, alle
+    mit Test:
+    - Die englische Tabelle der Umsätze heißt im Kopf auch „Shares“ und kann die ISIN zeigen:
+      Käufe und Verkäufe wurden zum Bestand addiert. Jetzt ist jeder Kopf mit Datum und Typ
+      ein Umsatz-Export (abgelehnt), und mehrfache Wertpapiere ohne Kategoriezeilen werden
+      abgelehnt statt zusammengezählt.
+    - Eine ISIN mit hochgestellter Ziffer ließ `valid_isin` mit `ValueError` scheitern, die
+      ganze Datei endete als `bank_error`. `valid_isin` (`va_contracts.securities`) prüft jetzt
+      zuerst auf ASCII; das behebt auch die eigene Datei in portfolio und
+      `/securities/{isin}` im web-api (dort vorher 500). Dazu fängt der Adapter je Zeile jeden
+      `ValueError` ab.
+    - Eingeklappte Kategorien fehlen im Export: Hat „Anleihen (2)“ weniger Zeilen als
+      angekündigt, gibt es eine Warnung.
+    - Kleinere: unlesbarer oder negativer Kurs, Marktwert, Einstand bleibt leer mit Warnung
+      (statt die Position zu verwerfen), ebenso beim Zusammenzählen; der Hinweis auf
+      Depotumsätze kommt vor der Zeilengrenze; ein offenes Anführungszeichen meldet seine
+      Anfangszeile mit eigenem Grund; Komma-Dateien mit Apostroph (de_LI) und Lakh (en_IN);
+      Basiswährung aus der Spalte Währung; Trennzeichen aus der Kopfzeile, BOM vor
+      Windows-1252; Warnung „zusammengezählt“ nur nach Erfolg, Bestand mit Währungscode
+      abgelehnt, Pence, Kursdatum `TT.MM.JJJJ`, Steuerzeichen aus Zellen entfernt.
+    - Gründe abgelehnter Zeilen zitieren bis zu 40 Zeichen der Zelle, wie beim eigenen Format.
+      Für D8.3 festgehalten: depot-gateway loggt keine Ablehnungen und keine Warnungen.
+  - **Review (`/security-review`):** keine Lücke; die ISIN mit hochgestellter Ziffer (oben)
+    als Robustheit gemeldet.
 
 **D8.3 Dienst depot-gateway** (BANK-01, ADR-0014)
 - **Test:** eigener Container und eigenes Image (`va-depot-gateway`, Stufe im Dockerfile, CI,
@@ -5018,6 +5065,10 @@ Pakete. Jedes Paket bekommt `/code-review high` und `/security-review` (🔒).
   eigene Datei (neu, geändert, entfällt, nicht erkannt) und legt beim Übernehmen einen Depotstand
   mit Herkunft `import` und dem SHA-256 der Datei an. Ohne depot-gateway 503 nur für fremde
   Formate. OpenAPI-Snapshot und TS-Client additiv, Einträge in `test_authz.py`.
+  Aus D8.2: Zeilen in Stück eines Wertpapiers, das portfolio als Anleihe kennt, rechnet es
+  mit `bond_nominal_per_piece` in Nennwert um; passt der Kurs nicht zu einem Prozentkurs
+  (von Hand in PP angelegte Anleihe), bleibt die Zeile mit Hinweis im Abgleich. Beträge ohne
+  Währung gelten als EUR, der Abgleich sagt das.
 - **Review:** `/code-review high`, `/security-review`.
 
 **D8.5 Ansicht und Abnahme**

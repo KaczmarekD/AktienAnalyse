@@ -47,6 +47,7 @@ class TestStatement:
             "cash",
             "warnings",
             "rejected",
+            "bond_nominal_per_piece",
         }
         assert {
             "isin",
@@ -120,6 +121,13 @@ class TestStatement:
         rejected = [StatementRejectV1(line=i, reason="x") for i in range(1, MAX_LINES + 2)]
         with pytest.raises(ValidationError):
             _statement(rejected=rejected)
+
+    def test_bonds_in_pieces(self):
+        assert _statement(bond_nominal_per_piece=Decimal(100)).bond_nominal_per_piece == 100
+        assert _statement().bond_nominal_per_piece is None
+        for wrong in (Decimal(0), Decimal(-100)):
+            with pytest.raises(ValidationError):
+                _statement(bond_nominal_per_piece=wrong)
 
     def test_source_is_an_adapter_id(self):
         with pytest.raises(ValidationError):
