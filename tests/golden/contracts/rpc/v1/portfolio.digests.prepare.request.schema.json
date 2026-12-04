@@ -1,0 +1,53 @@
+{
+  "description": "D7.6: die Bausteine eines Berichts fuer die Vorschau, ohne Slot und ohne Versand.",
+  "properties": {
+    "depot_ids": {
+      "items": {
+        "minimum": 1,
+        "type": "integer"
+      },
+      "maxItems": 50,
+      "title": "Depot Ids",
+      "type": "array"
+    },
+    "modules": {
+      "items": {
+        "enum": [
+          "overview",
+          "hints",
+          "scores",
+          "news",
+          "maturities",
+          "market"
+        ],
+        "type": "string"
+      },
+      "minItems": 1,
+      "title": "Modules",
+      "type": "array"
+    },
+    "period_from": {
+      "format": "date-time",
+      "title": "Period From",
+      "type": "string"
+    },
+    "period_to": {
+      "format": "date-time",
+      "title": "Period To",
+      "type": "string"
+    },
+    "user_id": {
+      "minimum": 1,
+      "title": "User Id",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "user_id",
+    "modules",
+    "period_from",
+    "period_to"
+  ],
+  "title": "DigestPrepareRequestV1",
+  "type": "object"
+}

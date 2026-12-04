@@ -1573,6 +1573,129 @@
         "title": "DepotValuation",
         "type": "object"
       },
+      "DigestDocument": {
+        "additionalProperties": false,
+        "description": "D7.6: ein Bericht mit seinem HTML; das UI zeigt es abgeschottet.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "csv_filename": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Csv Filename"
+          },
+          "delivered": {
+            "title": "Delivered",
+            "type": "boolean"
+          },
+          "html": {
+            "title": "Html",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "period_from": {
+            "format": "date-time",
+            "title": "Period From",
+            "type": "string"
+          },
+          "period_to": {
+            "format": "date-time",
+            "title": "Period To",
+            "type": "string"
+          },
+          "slot_id": {
+            "title": "Slot Id",
+            "type": "integer"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "subscription_id": {
+            "title": "Subscription Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "subscription_id",
+          "slot_id",
+          "period_from",
+          "period_to",
+          "subject",
+          "created_at",
+          "delivered",
+          "html",
+          "csv_filename"
+        ],
+        "title": "DigestDocument",
+        "type": "object"
+      },
+      "DigestSummary": {
+        "additionalProperties": false,
+        "description": "D7.6 (BER-08): ein verschickter oder versuchter Depotbericht im Archiv.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "delivered": {
+            "title": "Delivered",
+            "type": "boolean"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "period_from": {
+            "format": "date-time",
+            "title": "Period From",
+            "type": "string"
+          },
+          "period_to": {
+            "format": "date-time",
+            "title": "Period To",
+            "type": "string"
+          },
+          "slot_id": {
+            "title": "Slot Id",
+            "type": "integer"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          },
+          "subscription_id": {
+            "title": "Subscription Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "subscription_id",
+          "slot_id",
+          "period_from",
+          "period_to",
+          "subject",
+          "created_at",
+          "delivered"
+        ],
+        "title": "DigestSummary",
+        "type": "object"
+      },
       "EmailConfirmation": {
         "additionalProperties": false,
         "description": "Das Token aus dem Link der Bestaetigungsmail (D1.6).",
@@ -4939,6 +5062,38 @@
         "title": "Report",
         "type": "object"
       },
+      "ReportPreview": {
+        "additionalProperties": false,
+        "description": "D7.6 (BER-07): der Bericht, wie er jetzt verschickt wuerde, ohne Versand. ``html`` ist die\nMail; das UI zeigt sie abgeschottet (``iframe`` mit ``sandbox``).",
+        "properties": {
+          "html": {
+            "title": "Html",
+            "type": "string"
+          },
+          "period_from": {
+            "format": "date-time",
+            "title": "Period From",
+            "type": "string"
+          },
+          "period_to": {
+            "format": "date-time",
+            "title": "Period To",
+            "type": "string"
+          },
+          "subject": {
+            "title": "Subject",
+            "type": "string"
+          }
+        },
+        "required": [
+          "subject",
+          "html",
+          "period_from",
+          "period_to"
+        ],
+        "title": "ReportPreview",
+        "type": "object"
+      },
       "ReportScheduleV1": {
         "description": "Wann ein Depotbericht faellig ist, in der Zeitzone ``timezone`` um ``at``.\n\n- ``weekly``: ``weekday`` (0 = Montag).\n- ``every_n_days``: alle ``every_days`` Tage ab ``anchor``.\n- ``monthly``/``quarterly``: am Tag ``day`` (1 bis 28) oder am letzten Handelstag\n  (``last_trading_day``); quartalsweise in den letzten Monaten der Quartale.\nHandelstage sind Montag bis Freitag, Feiertage kennt der Termin nicht.",
         "properties": {
@@ -5026,6 +5181,39 @@
           "kind"
         ],
         "title": "ReportScheduleV1",
+        "type": "object"
+      },
+      "ReportSendNow": {
+        "additionalProperties": false,
+        "description": "D7.6 (BER-07): „Jetzt senden“ ist angefordert; die Mail folgt ueber portfolio und\nnotification.",
+        "properties": {
+          "due_at": {
+            "format": "date-time",
+            "title": "Due At",
+            "type": "string"
+          },
+          "period_from": {
+            "format": "date-time",
+            "title": "Period From",
+            "type": "string"
+          },
+          "period_to": {
+            "format": "date-time",
+            "title": "Period To",
+            "type": "string"
+          },
+          "slot_id": {
+            "title": "Slot Id",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "slot_id",
+          "due_at",
+          "period_from",
+          "period_to"
+        ],
+        "title": "ReportSendNow",
         "type": "object"
       },
       "ReportSubscription": {
@@ -8142,6 +8330,113 @@
         ]
       }
     },
+    "/api/v1/digests": {
+      "get": {
+        "description": "Die eigenen Depotberichte, neueste zuerst.",
+        "operationId": "list_digests",
+        "parameters": [
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 50,
+              "maximum": 100,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/DigestSummary"
+                  },
+                  "title": "Response List Digests",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nicht angemeldet"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "notification fehlt"
+          }
+        },
+        "summary": "List Digests",
+        "tags": [
+          "digests"
+        ]
+      }
+    },
+    "/api/v1/digests/{digest_id}": {
+      "get": {
+        "operationId": "get_digest",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "digest_id",
+            "required": true,
+            "schema": {
+              "title": "Digest Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DigestDocument"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nicht angemeldet"
+          },
+          "404": {
+            "description": "Nicht gefunden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "notification fehlt"
+          }
+        },
+        "summary": "Get Digest",
+        "tags": [
+          "digests"
+        ]
+      }
+    },
     "/api/v1/health": {
       "get": {
         "operationId": "health",
@@ -8829,6 +9124,61 @@
         ]
       }
     },
+    "/api/v1/report-subscriptions/{subscription_id}/preview": {
+      "post": {
+        "description": "D7.6 (BER-07): der Bericht des Abos bis jetzt, wie die Mail, ohne Versand.",
+        "operationId": "preview_report",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subscription_id",
+            "required": true,
+            "schema": {
+              "title": "Subscription Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportPreview"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nicht angemeldet"
+          },
+          "404": {
+            "description": "Nicht gefunden"
+          },
+          "409": {
+            "description": "Keine eigenen aktiven Depots"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Abos nicht verfuegbar (identity oder portfolio fehlt)"
+          }
+        },
+        "summary": "Preview Report",
+        "tags": [
+          "report-subscriptions"
+        ]
+      }
+    },
     "/api/v1/report-subscriptions/{subscription_id}/resume": {
       "post": {
         "description": "Fortsetzen; braucht die Mail-Adresse am Konto.",
@@ -8872,6 +9222,64 @@
           }
         },
         "summary": "Resume Report Subscription",
+        "tags": [
+          "report-subscriptions"
+        ]
+      }
+    },
+    "/api/v1/report-subscriptions/{subscription_id}/send-now": {
+      "post": {
+        "description": "D7.6 (BER-07): den Bericht jetzt anfordern; die Mail folgt wie zu einem Termin.",
+        "operationId": "send_report_now",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "subscription_id",
+            "required": true,
+            "schema": {
+              "title": "Subscription Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReportSendNow"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nicht angemeldet"
+          },
+          "404": {
+            "description": "Nicht gefunden"
+          },
+          "409": {
+            "description": "Abo nicht aktiv oder Konto ohne Mail-Adresse"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "In dieser Minute schon angefordert"
+          },
+          "503": {
+            "description": "Abos nicht verfuegbar (identity oder portfolio fehlt)"
+          }
+        },
+        "summary": "Send Report Now",
         "tags": [
           "report-subscriptions"
         ]

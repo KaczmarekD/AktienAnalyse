@@ -7,7 +7,7 @@ neuesten Version). Mengen reisen als ``Decimal``.
 
 from __future__ import annotations
 
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
 import pytest
@@ -21,6 +21,7 @@ from va_contracts.rpc.v1 import (
     DEPOTS_LIST,
     DEPOTS_RESTORE,
     DEPOTS_UPDATE,
+    DIGESTS_PREPARE,
     HOLDINGS_GET,
     HOLDINGS_HISTORY,
     HOLDINGS_SAVE,
@@ -30,11 +31,14 @@ from va_contracts.rpc.v1 import (
     DepotListRequestV1,
     DepotRefRequestV1,
     DepotUpdateRequestV1,
+    DigestPrepareReplyV1,
+    DigestPrepareRequestV1,
     HoldingsGetRequestV1,
     HoldingsSaveRequestV1,
 )
-from va_portfolio.adapters.memory import MemoryDepotStore
+from va_portfolio.adapters.memory import MemoryDepotStore, MemoryMarketStore
 from va_portfolio.application.depots import DepotService
+from va_portfolio.application.digest import DigestBuilder
 from va_portfolio.entrypoints.rpc import handlers
 
 ANNA, BEN = 1, 2
@@ -61,7 +65,29 @@ def _create(call, user=ANNA):
 
 def test_every_portfolio_command_has_a_handler():
     portfolio = {spec for name, spec in RPCS.items() if name.startswith("portfolio.")}
-    assert set(handlers(DepotService(MemoryDepotStore()))) == portfolio
+    store, market = MemoryDepotStore(), MemoryMarketStore()
+    builder = DigestBuilder(store, market)  # D7.6: die Vorschau eines Berichts
+    assert set(handlers(DepotService(store), digests=builder)) == portfolio
+    assert DIGESTS_PREPARE not in handlers(DepotService(store))
+
+
+def test_the_parts_of_a_digest_for_the_preview():
+    """D7.6: dieselben Bausteine wie im Bericht, ohne Slot; ohne eigene Depots not_found."""
+    store, market = MemoryDepotStore(), MemoryMarketStore()
+    service = DepotService(store, market=market)
+    depot = service.create(ANNA, "depot", "DKB", None).depot
+    call = handlers(service, digests=DigestBuilder(store, market))[DIGESTS_PREPARE]
+    now = datetime(2026, 12, 4, 7, 0, tzinfo=UTC)
+    request = DigestPrepareRequestV1(
+        user_id=ANNA, modules=["news"], period_from=now - timedelta(days=7), period_to=now
+    )
+    reply = call(request)
+    assert isinstance(reply, DigestPrepareReplyV1)
+    assert [d.depot_id for d in reply.depots] == [depot.id]
+    assert reply.market is None
+    other = call(request.model_copy(update={"user_id": ANNA + 1}))
+    assert other.error is not None
+    assert other.error.code == "not_found"
 
 
 def test_create_list_get(call):

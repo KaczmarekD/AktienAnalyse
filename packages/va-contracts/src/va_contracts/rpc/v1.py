@@ -14,6 +14,7 @@ from typing import Any, Literal
 from pydantic import ConfigDict, Field
 
 from ..base import Contract, PositiveId
+from ..digest import DigestDepotV1, DigestMarketV1
 from ..events.v1.ranking import ValueTrapReason
 from ..news import NewsKind
 from ..portfolio import (
@@ -42,6 +43,7 @@ from ..portfolio import (
 )
 from ..portfolio import Text as DepotText
 from ..profile import ProfileParamsV1
+from ..reports import MAX_TIMEZONE, ReportModule
 from ..securities import IsinStr, SecurityHitV1, SecurityV1
 
 # no_data: noch kein Bewertungslauf fuer die Vorschau; invalid: Anfrage passt nicht zum Modell;
@@ -214,6 +216,38 @@ class ReportV1(Contract):
 
 class ReportReplyV1(RpcReplyV1):
     report: ReportV1 | None = None  # leer: unbekannter Report
+
+
+class DigestPrepareRequestV1(Contract):
+    """D7.6: die Bausteine eines Berichts fuer die Vorschau, ohne Slot und ohne Versand."""
+
+    user_id: PositiveId
+    depot_ids: list[PositiveId] = Field(default_factory=list, max_length=50)
+    modules: list[ReportModule] = Field(min_length=1)
+    period_from: datetime
+    period_to: datetime
+
+
+class DigestPrepareReplyV1(RpcReplyV1):
+    """Ohne eigene aktive Depots ``not_found``."""
+
+    depots: list[DigestDepotV1] = Field(default_factory=list)
+    market: DigestMarketV1 | None = None
+
+
+class DigestRenderRequestV1(Contract):
+    """D7.6: der Bericht als HTML, wie die Mail, ohne Speichern und ohne Versand."""
+
+    period_from: datetime
+    period_to: datetime
+    timezone: str = Field(max_length=MAX_TIMEZONE)
+    depots: list[DigestDepotV1] = Field(min_length=1, max_length=50)
+    market: DigestMarketV1 | None = None
+
+
+class DigestRenderReplyV1(RpcReplyV1):
+    subject: str | None = None
+    html: str | None = None
 
 
 class DigestsRequestV1(Contract):
@@ -532,6 +566,9 @@ REPORT_CSV = RpcSpec("notification.report.csv", ReportRequestV1, ReportCsvReplyV
 # D7.5: Archiv der Depotberichte, je Nutzer
 DIGESTS_LIST = RpcSpec("notification.digests.list", DigestsRequestV1, DigestsReplyV1)
 DIGESTS_GET = RpcSpec("notification.digests.get", DigestRequestV1, DigestReplyV1)
+# D7.6: Vorschau, die Bausteine bei portfolio, das HTML bei notification
+DIGESTS_PREPARE = RpcSpec("portfolio.digests.prepare", DigestPrepareRequestV1, DigestPrepareReplyV1)
+DIGESTS_RENDER = RpcSpec("notification.digests.render", DigestRenderRequestV1, DigestRenderReplyV1)
 SECURITIES_SEARCH = RpcSpec(
     "marketdata.securities.search", SecuritySearchRequestV1, SecuritySearchReplyV1
 )
@@ -592,6 +629,8 @@ RPCS: dict[str, RpcSpec[Any, Any]] = {
         REPORT_CSV,
         DIGESTS_LIST,
         DIGESTS_GET,
+        DIGESTS_PREPARE,
+        DIGESTS_RENDER,
         SECURITIES_SEARCH,
         SECURITIES_RESOLVE,
         DEPOTS_LIST,
@@ -636,6 +675,8 @@ __all__ = [
     "DEPOTS_UPDATE",
     "DIGESTS_GET",
     "DIGESTS_LIST",
+    "DIGESTS_PREPARE",
+    "DIGESTS_RENDER",
     "HINTS_CATALOG",
     "HINT_ACK",
     "HINT_PARAMS_SAVE",
@@ -672,6 +713,10 @@ __all__ = [
     "DepotReplyV1",
     "DepotUpdateRequestV1",
     "DigestDocumentV1",
+    "DigestPrepareReplyV1",
+    "DigestPrepareRequestV1",
+    "DigestRenderReplyV1",
+    "DigestRenderRequestV1",
     "DigestReplyV1",
     "DigestRequestV1",
     "DigestSummaryV1",

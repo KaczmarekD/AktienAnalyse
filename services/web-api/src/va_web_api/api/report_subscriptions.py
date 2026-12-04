@@ -7,6 +7,9 @@
 - Depots: nur eigene (portfolio nennt sie), leer heisst alle eigenen zusammen. Ohne portfolio 503,
   sobald Depots genannt sind.
 - Aktiv nur mit Mail-Adresse am Konto (409), ein beendetes Abo aendert sich nicht mehr (409).
+- Seit D7.6 ``…/preview`` (der Bericht bis jetzt, ohne Versand; ohne eigene aktive Depots 409)
+  und ``…/send-now`` (ein Slot der Art ``manual``: ohne aktives Abo mit Adresse 409, ein zweiter
+  in derselben Minute 429). Ohne Scheduler, portfolio oder notification 503.
 """
 
 from __future__ import annotations
@@ -17,8 +20,9 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
 
 from ..identity.service import User
-from ..models import ReportSubscription, SaveReportSubscription
+from ..models import ReportPreview, ReportSendNow, ReportSubscription, SaveReportSubscription
 from ..ports import PortfolioUnavailable
+from ..reports.slots import NotActive, ReportScheduler, TooSoon
 from ..reports.subscriptions import (
     InvalidSubscription,
     NoRecipient,
@@ -29,6 +33,7 @@ from ..reports.subscriptions import (
     SubscriptionNotFound,
     SubscriptionSettings,
 )
+from ..rpc import NoDepots
 from .auth import DepotOwner
 from .deps import NOT_FOUND, etag, if_match_version, not_found
 
@@ -111,6 +116,16 @@ def _guarded[T](work: Callable[[], T]) -> T:
         raise HTTPException(status_code=409, detail=str(e)) from e
     except InvalidSubscription as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
+
+
+def _scheduler(request: Request) -> ReportScheduler:
+    scheduler = getattr(request.app.state, "report_scheduler", None)
+    if scheduler is None:
+        raise HTTPException(status_code=503, detail="Berichte werden nicht verschickt")
+    return scheduler
+
+
+Scheduler = Annotated[ReportScheduler, Depends(_scheduler)]
 
 
 @router.get("/report-subscriptions", responses=UNAVAILABLE)
@@ -197,3 +212,71 @@ def end_report_subscription(
     """Beenden: inaktiv, nicht geloescht; danach aendert sich das Abo nicht mehr."""
     sub = _guarded(lambda: service.end(user, subscription_id))
     return _with_etag(service, user, sub, response)
+
+
+@router.post(
+    "/report-subscriptions/{subscription_id}/preview",
+    responses={
+        **NOT_FOUND,
+        **UNAVAILABLE,
+        409: {"description": "Keine eigenen aktiven Depots"},
+    },
+)
+def preview_report(
+    request: Request,
+    user: DepotOwner,
+    service: Service,
+    scheduler: Scheduler,
+    subscription_id: int,
+) -> ReportPreview:
+    """D7.6 (BER-07): der Bericht des Abos bis jetzt, wie die Mail, ohne Versand."""
+    sub = _guarded(lambda: service.get(user, subscription_id))
+    digests = getattr(request.app.state, "digests", None)
+    if digests is None:
+        raise HTTPException(status_code=503, detail="Berichte sind nicht eingerichtet")
+    settings = sub.current.settings
+    period = scheduler.period(sub.id, settings.schedule)
+    try:
+        mail = digests.preview(
+            user.id,
+            depot_ids=list(settings.depot_ids),
+            modules=list(settings.modules),
+            period=period,
+            timezone=settings.schedule.timezone,
+        )
+    except NoDepots as e:
+        raise HTTPException(status_code=409, detail="Keine eigenen aktiven Depots") from e
+    return ReportPreview(
+        subject=mail.subject, html=mail.html, period_from=period[0], period_to=period[1]
+    )
+
+
+@router.post(
+    "/report-subscriptions/{subscription_id}/send-now",
+    status_code=202,
+    responses={
+        **NOT_FOUND,
+        **UNAVAILABLE,
+        409: {"description": "Abo nicht aktiv oder Konto ohne Mail-Adresse"},
+        429: {"description": "In dieser Minute schon angefordert"},
+    },
+)
+def send_report_now(
+    user: DepotOwner, service: Service, scheduler: Scheduler, subscription_id: int
+) -> ReportSendNow:
+    """D7.6 (BER-07): den Bericht jetzt anfordern; die Mail folgt wie zu einem Termin."""
+    sub = _guarded(lambda: service.get(user, subscription_id))
+    try:
+        slot = scheduler.request_now(sub.id)
+    except NotActive as e:
+        detail = "Das Abo ist nicht aktiv oder das Konto hat keine Mail-Adresse"
+        raise HTTPException(status_code=409, detail=detail) from e
+    except TooSoon as e:
+        detail = "Höchstens einmal je Minute"
+        raise HTTPException(status_code=429, detail=detail) from e
+    return ReportSendNow(
+        slot_id=slot.id,
+        due_at=slot.due_at,
+        period_from=slot.period_from,
+        period_to=slot.period_to,
+    )

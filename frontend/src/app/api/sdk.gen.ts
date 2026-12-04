@@ -61,6 +61,9 @@ import type {
   GetDepotData,
   GetDepotErrors,
   GetDepotResponses,
+  GetDigestData,
+  GetDigestErrors,
+  GetDigestResponses,
   GetHintParamsData,
   GetHintParamsErrors,
   GetHintParamsResponses,
@@ -111,6 +114,9 @@ import type {
   ListDepotsData,
   ListDepotsErrors,
   ListDepotsResponses,
+  ListDigestsData,
+  ListDigestsErrors,
+  ListDigestsResponses,
   ListFactorsData,
   ListFactorsErrors,
   ListFactorsResponses,
@@ -150,6 +156,9 @@ import type {
   PreviewProfileData,
   PreviewProfileErrors,
   PreviewProfileResponses,
+  PreviewReportData,
+  PreviewReportErrors,
+  PreviewReportResponses,
   ResetPasswordData,
   ResetPasswordErrors,
   ResetPasswordResponses,
@@ -180,6 +189,9 @@ import type {
   SecurityNewsData,
   SecurityNewsErrors,
   SecurityNewsResponses,
+  SendReportNowData,
+  SendReportNowErrors,
+  SendReportNowResponses,
   StartRunData,
   StartRunErrors,
   StartRunResponses,
@@ -232,6 +244,8 @@ import {
   zExportDataResponse,
   zGetDepotPath,
   zGetDepotResponse,
+  zGetDigestPath,
+  zGetDigestResponse,
   zGetHintParamsPath,
   zGetHintParamsResponse,
   zGetHoldingsPath,
@@ -266,6 +280,8 @@ import {
   zLatestRankingResponse,
   zListDepotsQuery,
   zListDepotsResponse,
+  zListDigestsQuery,
+  zListDigestsResponse,
   zListFactorsResponse,
   zListProfilesResponse,
   zListReportSubscriptionsResponse,
@@ -288,6 +304,8 @@ import {
   zPreviewProfileBody,
   zPreviewProfileQuery,
   zPreviewProfileResponse,
+  zPreviewReportPath,
+  zPreviewReportResponse,
   zResetPasswordBody,
   zResetPasswordPath,
   zResetPasswordResponse,
@@ -317,6 +335,8 @@ import {
   zSecurityNewsPath,
   zSecurityNewsQuery,
   zSecurityNewsResponse,
+  zSendReportNowPath,
+  zSendReportNowResponse,
   zStartRunBody,
   zStartRunResponse,
   zUpdateDepotBody,
@@ -1093,6 +1113,48 @@ export const saveTargetAllocation = <ThrowOnError extends boolean = false>(
   });
 
 /**
+ * List Digests
+ *
+ * Die eigenen Depotberichte, neueste zuerst.
+ */
+export const listDigests = <ThrowOnError extends boolean = false>(
+  options?: Options<ListDigestsData, ThrowOnError>,
+): RequestResult<ListDigestsResponses, ListDigestsErrors, ThrowOnError> =>
+  (options?.client ?? client).get<ListDigestsResponses, ListDigestsErrors, ThrowOnError>({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: z.never().optional(),
+          query: zListDigestsQuery.optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zListDigestsResponse.parseAsync(data),
+    url: '/api/v1/digests',
+    ...options,
+  });
+
+/**
+ * Get Digest
+ */
+export const getDigest = <ThrowOnError extends boolean = false>(
+  options: Options<GetDigestData, ThrowOnError>,
+): RequestResult<GetDigestResponses, GetDigestErrors, ThrowOnError> =>
+  (options.client ?? client).get<GetDigestResponses, GetDigestErrors, ThrowOnError>({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zGetDigestPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zGetDigestResponse.parseAsync(data),
+    url: '/api/v1/digests/{digest_id}',
+    ...options,
+  });
+
+/**
  * Health
  */
 export const health = <ThrowOnError extends boolean = false>(
@@ -1506,6 +1568,28 @@ export const pauseReportSubscription = <ThrowOnError extends boolean = false>(
   });
 
 /**
+ * Preview Report
+ *
+ * D7.6 (BER-07): der Bericht des Abos bis jetzt, wie die Mail, ohne Versand.
+ */
+export const previewReport = <ThrowOnError extends boolean = false>(
+  options: Options<PreviewReportData, ThrowOnError>,
+): RequestResult<PreviewReportResponses, PreviewReportErrors, ThrowOnError> =>
+  (options.client ?? client).post<PreviewReportResponses, PreviewReportErrors, ThrowOnError>({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zPreviewReportPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zPreviewReportResponse.parseAsync(data),
+    url: '/api/v1/report-subscriptions/{subscription_id}/preview',
+    ...options,
+  });
+
+/**
  * Resume Report Subscription
  *
  * Fortsetzen; braucht die Mail-Adresse am Konto.
@@ -1528,6 +1612,28 @@ export const resumeReportSubscription = <ThrowOnError extends boolean = false>(
         .parseAsync(data),
     responseValidator: async (data) => await zResumeReportSubscriptionResponse.parseAsync(data),
     url: '/api/v1/report-subscriptions/{subscription_id}/resume',
+    ...options,
+  });
+
+/**
+ * Send Report Now
+ *
+ * D7.6 (BER-07): den Bericht jetzt anfordern; die Mail folgt wie zu einem Termin.
+ */
+export const sendReportNow = <ThrowOnError extends boolean = false>(
+  options: Options<SendReportNowData, ThrowOnError>,
+): RequestResult<SendReportNowResponses, SendReportNowErrors, ThrowOnError> =>
+  (options.client ?? client).post<SendReportNowResponses, SendReportNowErrors, ThrowOnError>({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zSendReportNowPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zSendReportNowResponse.parseAsync(data),
+    url: '/api/v1/report-subscriptions/{subscription_id}/send-now',
     ...options,
   });
 

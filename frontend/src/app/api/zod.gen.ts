@@ -257,6 +257,40 @@ export const zDepotTarget = z.object({
 });
 
 /**
+ * DigestDocument
+ *
+ * D7.6: ein Bericht mit seinem HTML; das UI zeigt es abgeschottet.
+ */
+export const zDigestDocument = z.object({
+  created_at: z.iso.datetime({ offset: true }),
+  csv_filename: z.string().nullable(),
+  delivered: z.boolean(),
+  html: z.string(),
+  id: z.int(),
+  period_from: z.iso.datetime({ offset: true }),
+  period_to: z.iso.datetime({ offset: true }),
+  slot_id: z.int(),
+  subject: z.string(),
+  subscription_id: z.int(),
+});
+
+/**
+ * DigestSummary
+ *
+ * D7.6 (BER-08): ein verschickter oder versuchter Depotbericht im Archiv.
+ */
+export const zDigestSummary = z.object({
+  created_at: z.iso.datetime({ offset: true }),
+  delivered: z.boolean(),
+  id: z.int(),
+  period_from: z.iso.datetime({ offset: true }),
+  period_to: z.iso.datetime({ offset: true }),
+  slot_id: z.int(),
+  subject: z.string(),
+  subscription_id: z.int(),
+});
+
+/**
  * EmailConfirmation
  *
  * Das Token aus dem Link der Bestaetigungsmail (D1.6).
@@ -1135,6 +1169,19 @@ export const zReport = z.object({
 });
 
 /**
+ * ReportPreview
+ *
+ * D7.6 (BER-07): der Bericht, wie er jetzt verschickt wuerde, ohne Versand. ``html`` ist die
+ * Mail; das UI zeigt sie abgeschottet (``iframe`` mit ``sandbox``).
+ */
+export const zReportPreview = z.object({
+  html: z.string(),
+  period_from: z.iso.datetime({ offset: true }),
+  period_to: z.iso.datetime({ offset: true }),
+  subject: z.string(),
+});
+
+/**
  * ReportScheduleV1
  *
  * Wann ein Depotbericht faellig ist, in der Zeitzone ``timezone`` um ``at``.
@@ -1154,6 +1201,19 @@ export const zReportScheduleV1 = z.object({
   last_trading_day: z.boolean().optional().default(false),
   timezone: z.string().max(64).optional().default('Europe/Berlin'),
   weekday: z.int().gte(0).lte(6).nullish(),
+});
+
+/**
+ * ReportSendNow
+ *
+ * D7.6 (BER-07): „Jetzt senden“ ist angefordert; die Mail folgt ueber portfolio und
+ * notification.
+ */
+export const zReportSendNow = z.object({
+  due_at: z.iso.datetime({ offset: true }),
+  period_from: z.iso.datetime({ offset: true }),
+  period_to: z.iso.datetime({ offset: true }),
+  slot_id: z.int(),
 });
 
 /**
@@ -1830,6 +1890,26 @@ export const zSaveTargetAllocationPath = z.object({
  */
 export const zSaveTargetAllocationResponse = zDepotTarget;
 
+export const zListDigestsQuery = z.object({
+  limit: z.int().gte(1).lte(100).optional().default(50),
+});
+
+/**
+ * Response List Digests
+ *
+ * Successful Response
+ */
+export const zListDigestsResponse = z.array(zDigestSummary);
+
+export const zGetDigestPath = z.object({
+  digest_id: z.int(),
+});
+
+/**
+ * Successful Response
+ */
+export const zGetDigestResponse = zDigestDocument;
+
 /**
  * Successful Response
  */
@@ -1957,6 +2037,15 @@ export const zPauseReportSubscriptionPath = z.object({
  */
 export const zPauseReportSubscriptionResponse = zReportSubscription;
 
+export const zPreviewReportPath = z.object({
+  subscription_id: z.int(),
+});
+
+/**
+ * Successful Response
+ */
+export const zPreviewReportResponse = zReportPreview;
+
 export const zResumeReportSubscriptionPath = z.object({
   subscription_id: z.int(),
 });
@@ -1965,6 +2054,15 @@ export const zResumeReportSubscriptionPath = z.object({
  * Successful Response
  */
 export const zResumeReportSubscriptionResponse = zReportSubscription;
+
+export const zSendReportNowPath = z.object({
+  subscription_id: z.int(),
+});
+
+/**
+ * Successful Response
+ */
+export const zSendReportNowResponse = zReportSendNow;
 
 export const zGetReportPath = z.object({
   report_id: z.int(),

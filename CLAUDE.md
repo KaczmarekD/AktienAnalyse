@@ -157,6 +157,10 @@ Jeder Service hängt über einen `ReliableBus` am Bus. Er verarbeitet ein Event 
   `va_notification.entrypoints.digest.DigestHandler`, Template `digest.html.j2`, Schema
   `digest` mit `digest_grant_statements` für `va_notification`); `va.notification.digest.sent`
   vermerkt das web-api am Slot. Archiv per RPC `notification.digests.list`/`.get`.
+  Seit D7.6a `…/{id}/preview` (RPCs `portfolio.digests.prepare` und
+  `notification.digests.render`, `RemoteDigests`), `…/{id}/send-now` (Slot `manual` auf die
+  Minute, `ReportScheduler.request_now`, 429 in derselben Minute), `GET /digests` und
+  `GET /digests/{id}` (Router `api/digests.py`); `digest.sent` an `user:<id>`.
 - Rollen `va_read` (schreibgeschützte Verbindung), `va_web` und seit D1.1 `va_identity`. Die
   Zugangsdaten der Services bekommt es nie.
 - Anmeldung (D1.1, ADR-0012, `va_web_api.identity`): `POST /api/v1/auth/login` setzt ein

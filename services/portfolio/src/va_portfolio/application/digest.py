@@ -46,6 +46,10 @@ from .analysis import analysis_input, securities
 if TYPE_CHECKING:
     from va_contracts.events.v1 import DigestRunRequestedV1
     from va_contracts.reports import ReportModule
+    from va_contracts.rpc.v1 import DigestPrepareRequestV1
+
+    # Anfrage aus dem Event (Slot) oder aus der Vorschau (D7.6): Nutzer, Depots, Bausteine, Zeitraum
+    type Request = DigestRunRequestedV1 | DigestPrepareRequestV1
 
     from ..domain.depots import Depot
     from ..domain.hints import TrackedHint
@@ -115,16 +119,21 @@ class DigestBuilder:
 
     def build(self, request: DigestRunRequestedV1) -> DigestPreparedV1:
         """Wirft ``NoDepots`` ohne passende Depots, sonst nur, wenn die Kopien nicht lesbar sind."""
-        depots = self._depots(request.user_id, request.depot_ids)
-        modules = set(request.modules)
-        parts = [self._depot(depot, request, modules) for depot in depots]
-        market = self._market_part() if "market" in modules else None
+        parts, market = self.parts(request)
         return DigestPreparedV1(
             **request.model_dump(),
             prepared_at=self._clock(),
             depots=parts,
             market=market,
         )
+
+    def parts(self, request: Request) -> tuple[list[DigestDepotV1], DigestMarketV1 | None]:
+        """D7.6: die Teile je Depot und der Markt, ohne Slot (auch fuer die Vorschau)."""
+        depots = self._depots(request.user_id, request.depot_ids)
+        modules = set(request.modules)
+        parts = [self._depot(depot, request, modules) for depot in depots]
+        market = self._market_part() if "market" in modules else None
+        return parts, market
 
     # -- intern -------------------------------------------------------------------------------
 
@@ -138,9 +147,7 @@ class DigestBuilder:
             raise NoDepots(msg)
         return sorted(own, key=lambda d: d.id)
 
-    def _depot(
-        self, depot: Depot, request: DigestRunRequestedV1, modules: set[ReportModule]
-    ) -> DigestDepotV1:
+    def _depot(self, depot: Depot, request: Request, modules: set[ReportModule]) -> DigestDepotV1:
         snapshot = self._store.snapshot(depot.id) or Snapshot(depot.id, 0)
         isins = {line.isin for line in snapshot.lines}
         market = self._market.market(isins)

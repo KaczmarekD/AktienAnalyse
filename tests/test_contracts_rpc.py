@@ -62,6 +62,9 @@ class TestCatalog:
             # D7.5: Archiv der Depotberichte, je Nutzer
             "notification.digests.list",
             "notification.digests.get",
+            # D7.6: Vorschau eines Berichts
+            "portfolio.digests.prepare",
+            "notification.digests.render",
             # D2.1: Wertpapiere suchen und aufloesen (market-data)
             "marketdata.securities.search",
             "marketdata.securities.resolve",

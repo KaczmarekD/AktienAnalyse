@@ -57,6 +57,7 @@ from .api import (
     admin,
     auth,
     depots,
+    digests,
     health,
     instruments,
     ranking,
@@ -75,7 +76,7 @@ from .realtime.hub import HubBroadcaster, WebSocketHub
 from .realtime.replay import NatsReplayer
 from .reports.slots import ReportScheduler
 from .reports.subscriptions import ReportSubscriptions
-from .rpc import RemoteDepots, RemoteReads, RemoteScoring, RemoteSecurities
+from .rpc import RemoteDepots, RemoteDigests, RemoteReads, RemoteScoring, RemoteSecurities
 from .runs import NewsScheduler, PriceScheduler, RunManager
 from .security import JsonOnlyMiddleware, OriginCheckMiddleware
 from .settings import WebApiSettings
@@ -212,6 +213,8 @@ def create_app(
         )
         # D3.2: Depots bei portfolio, nur ueber NATS (ohne antworten /depots mit 503)
         app.state.depots = RemoteDepots(lambda: app.state.rpc) if settings.nats_url else None
+        # D7.6: Vorschau und Archiv der Depotberichte bei portfolio und notification
+        app.state.digests = RemoteDigests(lambda: app.state.rpc) if settings.nats_url else None
         if settings.nats_url:
             # P4.8: Vorschau und Profil-Befehle beantwortet der Worker ueber NATS
             app.state.preview = app.state.commands = RemoteScoring(lambda: app.state.rpc)
@@ -360,7 +363,7 @@ def create_app(
         )
     # D3.2: Depots gehoeren einer Person: immer eine echte Sitzung, auch im Uebergang; seit D7.2
     # ebenso die Abos der Depotberichte
-    for module in (depots, report_subscriptions):
+    for module in (depots, report_subscriptions, digests):
         app.include_router(
             module.router,
             prefix=API_PREFIX,

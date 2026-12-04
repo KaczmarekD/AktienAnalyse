@@ -120,7 +120,8 @@ def wire_digests(bus: EventBus, engine: Engine, *, sender: ReportSender, version
 
 
 def serve(bus: NatsBus, engine: Engine) -> None:
-    for spec, handler in rpc.handlers(engine).items():
+    version = package_version("va-notification")
+    for spec, handler in rpc.handlers(engine, version=version).items():
         bus.serve(spec, handler, queue=QUEUE)
 
 

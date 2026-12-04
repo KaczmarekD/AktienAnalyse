@@ -94,7 +94,7 @@ haben (`EventSpec.max_age`): Der `ReliableBus` überspringt es erst danach, nich
 | `priv.va.identity.email_confirmation.requested` (D1.6, privat, 24 h) | web-api (Outbox im Schema `identity`) | notification (`notification-private`) | user_id, email (die neue Adresse), link (mit Token, aus der geprüften Herkunft der Anfrage), expires_at |
 | `priv.va.digest.run.requested` (D7.3, privat, 24 h) | web-api (`ReportScheduler`, Outbox im Schema `identity`) | portfolio (`portfolio-private`, seit D7.4) | subscription_id, slot_id, kind (`scheduled`, `alert`, `manual`), attempt (1 bis 3), user_id, depot_ids (leer: alle eigenen), period_from, period_to, modules, recipient (Mail-Adresse des Kontos), timezone |
 | `va.digest.run.failed` (D7.3, 24 h) | portfolio, notification | web-api (Slot wieder öffnen, höchstens drei Versuche) | subscription_id, slot_id, attempt, stage (`portfolio`, `notification`), reason (nur die Art des Fehlers, höchstens 200 Zeichen); keine Adresse, keine Inhalte |
-| `va.notification.digest.sent` (D7.5, 24 h) | notification (Outbox im Schema `digest`) | web-api (Slot verschickt; der nächste Zeitraum beginnt am Ende dieses) | digest_id, subscription_id, slot_id, attempt, owner_user_id; nur IDs |
+| `va.notification.digest.sent` (D7.5, 24 h) | notification (Outbox im Schema `digest`) | web-api (Slot verschickt; der nächste Zeitraum beginnt am Ende dieses; seit D7.6 an `user:<id>` des Besitzers) | digest_id, subscription_id, slot_id, attempt, owner_user_id; nur IDs |
 | `priv.va.portfolio.digest.prepared` (D7.4, privat, 24 h) | portfolio (Outbox im Schema `portfolio`) | notification (`notification-private`, ab D7.5) | alle Felder der Anfrage, prepared_at, depots[] (je Depot Name, Art, Depotstand und die gewählten Bausteine: overview, hints, scores, news, maturities; missing[] für Bausteine ohne Daten), market (Top und Flop des jüngsten Bewertungslaufs); höchstens 900 kB, sonst `va.digest.run.failed` mit `too_large` |
 
 Trigger und Optionen reisen mit jedem Event der Kette mit. So entscheidet jede Stufe allein: scoring
@@ -124,6 +124,8 @@ ein optionales `error` (`no_data`, `unknown_profile`, `unknown_version`, `confli
 | `rpc.va.scoring.profiles.activate` (P4.8) | profile_id + version → ok |
 | `rpc.va.notification.report` / `.report.csv` (P4.9) | report_id → Mail bzw. CSV als Base64 (leer: unbekannt) |
 | `rpc.va.notification.digests.list` / `.get` (D7.5) | user_id (und digest_id) → die Depotberichte des Nutzers, neueste zuerst, bzw. einer mit HTML (leer: unbekannt oder fremd) |
+| `rpc.va.notification.digests.render` (D7.6) | Zeitraum, Zeitzone, Teile je Depot und Markt → Betreff und HTML wie die Mail, ohne Speichern und Versand (Vorschau) |
+| `rpc.va.portfolio.digests.prepare` (D7.6) | user_id, depot_ids, Bausteine, Zeitraum → die Teile je eigenem aktivem Depot und der Markt, ohne Slot (Vorschau); ohne eigene Depots `not_found` |
 | `rpc.va.marketdata.instrument` | Symbol → Stammdaten und Kennzahlen-Verlauf (nicht nötig: die Titelseite kommt seit P4.9 aus den Projektionen) |
 | `rpc.va.marketdata.securities.search` (D2.1) | ISIN, WKN, Name oder Symbol → Treffer (eigene Wertpapiere, OpenFIGI, Yahoo; 24 h im Speicher) |
 | `rpc.va.marketdata.securities.resolve` (D2.1) | ISIN, optional ein Listing → Wertpapier mit Stammdaten (ESMA FIRDS) und Listings; speichert sie (leer: unbekannt, `invalid`: falsche Prüfziffer) |

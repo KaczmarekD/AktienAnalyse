@@ -7,7 +7,8 @@
 > `va_web_api.reports.subscriptions`, `/report-subscriptions`); Scheduler und Slots (D7.3,
 > `identity.report_slot` und `…_event`, Migration 0039, `va_web_api.reports.slots`); die
 > Bausteine (D7.4, `va_portfolio.application.digest`, `va_contracts.digest`); Rendern und
-> Versand (D7.5, Schema `digest`, Migration 0040, `va_notification.domain.digest`).
+> Versand (D7.5, Schema `digest`, Migration 0040, `va_notification.domain.digest`); die
+> Endpunkte für Vorschau, „Jetzt senden“ und Archiv (D7.6a).
 
 ## Ausgangslage
 
@@ -156,6 +157,18 @@ Event, mit der CSV der Positionen als Anhang (BER-11; portfolio liefert sie seit
 - Das Archiv kommt per RPC (`notification.digests.list`, `.get`, je Nutzer), die Endpunkte mit
   D7.6.
 - Das Löschkommando erfasst das Schema `digest`.
+
+**Umgesetzt (04.12.2026, D7.6a):**
+
+- **Vorschau** (`POST …/{id}/preview`): der Bericht mit dem Zeitraum bis jetzt, ohne Slot und
+  Versand. portfolio stellt die Teile zusammen (RPC `portfolio.digests.prepare`), notification
+  rendert sie (RPC `notification.digests.render`). Ohne eigene aktive Depots kommt 409.
+- **„Jetzt senden“** (`POST …/{id}/send-now`, 202): ein Slot der Art `manual` mit dem Termin auf
+  die Minute. Der Ablauf ist derselbe wie zu einem Termin, auch mit den Wiederholungen. Ein
+  zweiter in derselben Minute ergibt 429, ohne aktives Abo oder Adresse 409.
+- **Archiv** (`GET /digests`, `GET /digests/{id}`): per RPC bei notification, der Nutzer immer aus
+  der Sitzung; fremd oder unbekannt ergibt 404.
+- **Live:** `va.notification.digest.sent` geht an `user:<id>`.
 
 **Datenstand:** Fundamentaldaten kommen wöchentlich, Kurse an jedem Handelstag
 ([wertpapiere.md](wertpapiere.md#abdeckung-und-abrufe)). Ein täglicher Bericht zeigt also täglich

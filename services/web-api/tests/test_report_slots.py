@@ -309,3 +309,28 @@ class TestTimeout:
         clock.now += RETRY_DELAY
         scheduler.tick()
         assert [r.slot_id for r in _requests(store)].count(slot_id) == 1  # keine Wiederholung
+
+
+class TestSendNow:
+    def test_a_manual_slot_starts_at_the_last_sent_report(self, scheduler, store, clock):
+        """D7.6: „Jetzt senden“ deckt die Zeit seit dem letzten verschickten Bericht ab, auf die
+        Minute; derselbe noch einmal in dieser Minute ist zu frueh."""
+        from va_web_api.reports.slots import NotActive, TooSoon
+
+        [monday] = scheduler.tick()
+        assert store.add_event(monday, "sent", 1, clock.now)
+        clock.now = MONDAY + timedelta(hours=2, minutes=3, seconds=40)
+        slot = scheduler.request_now(4)
+        assert (slot.kind, slot.due_at) == ("manual", MONDAY + timedelta(hours=2, minutes=3))
+        assert (slot.period_from, slot.period_to) == (MONDAY, slot.due_at)
+        assert store.outbox[-1].data.kind == "manual"
+        with pytest.raises(TooSoon):
+            scheduler.request_now(4)
+        clock.now += timedelta(minutes=1)
+        assert scheduler.request_now(4).id != slot.id
+        store.target_list = []
+        with pytest.raises(NotActive):
+            scheduler.request_now(4)
+
+    def test_the_period_until_now(self, scheduler, store, clock):
+        assert scheduler.period(4, DAILY.schedule) == (MONDAY, clock.now)

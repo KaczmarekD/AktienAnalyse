@@ -126,7 +126,9 @@ def setup(
     )
     # D7.4: Depotberichte aus VA_PRIVATE, ueber dieselbe Inbox und Outbox
     digest.DigestRequestedHandler(reliable, DigestBuilder(store, market)).subscribe()
-    for spec, handler in rpc.handlers(service).items():
+    # D7.6: dieselben Bausteine per Request/Reply fuer die Vorschau im web-api
+    builder = DigestBuilder(store, market)
+    for spec, handler in rpc.handlers(service, digests=builder).items():
         bus.serve(spec, handler, queue=QUEUE)
     try:
         service.announce_coverage()  # D3.3: legt das Event an und leert dabei die Outbox

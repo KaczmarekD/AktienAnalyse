@@ -842,6 +842,94 @@ export type DepotValuation = {
 };
 
 /**
+ * DigestDocument
+ *
+ * D7.6: ein Bericht mit seinem HTML; das UI zeigt es abgeschottet.
+ */
+export type DigestDocument = {
+  /**
+   * Created At
+   */
+  created_at: string;
+  /**
+   * Csv Filename
+   */
+  csv_filename: string | null;
+  /**
+   * Delivered
+   */
+  delivered: boolean;
+  /**
+   * Html
+   */
+  html: string;
+  /**
+   * Id
+   */
+  id: number;
+  /**
+   * Period From
+   */
+  period_from: string;
+  /**
+   * Period To
+   */
+  period_to: string;
+  /**
+   * Slot Id
+   */
+  slot_id: number;
+  /**
+   * Subject
+   */
+  subject: string;
+  /**
+   * Subscription Id
+   */
+  subscription_id: number;
+};
+
+/**
+ * DigestSummary
+ *
+ * D7.6 (BER-08): ein verschickter oder versuchter Depotbericht im Archiv.
+ */
+export type DigestSummary = {
+  /**
+   * Created At
+   */
+  created_at: string;
+  /**
+   * Delivered
+   */
+  delivered: boolean;
+  /**
+   * Id
+   */
+  id: number;
+  /**
+   * Period From
+   */
+  period_from: string;
+  /**
+   * Period To
+   */
+  period_to: string;
+  /**
+   * Slot Id
+   */
+  slot_id: number;
+  /**
+   * Subject
+   */
+  subject: string;
+  /**
+   * Subscription Id
+   */
+  subscription_id: number;
+};
+
+/**
  * EmailConfirmation
  *
  * Das Token aus dem Link der Bestaetigungsmail (D1.6).
@@ -2614,6 +2702,31 @@ export type Report = {
 };
 
 /**
+ * ReportPreview
+ *
+ * D7.6 (BER-07): der Bericht, wie er jetzt verschickt wuerde, ohne Versand. ``html`` ist die
+ * Mail; das UI zeigt sie abgeschottet (``iframe`` mit ``sandbox``).
+ */
+export type ReportPreview = {
+  /**
+   * Html
+   */
+  html: string;
+  /**
+   * Period From
+   */
+  period_from: string;
+  /**
+   * Period To
+   */
+  period_to: string;
+  /**
+   * Subject
+   */
+  subject: string;
+};
+
+/**
  * ReportScheduleV1
  *
  * Wann ein Depotbericht faellig ist, in der Zeitzone ``timezone`` um ``at``.
@@ -2657,6 +2770,31 @@ export type ReportScheduleV1 = {
    * Weekday
    */
   weekday?: number | null;
+};
+
+/**
+ * ReportSendNow
+ *
+ * D7.6 (BER-07): „Jetzt senden“ ist angefordert; die Mail folgt ueber portfolio und
+ * notification.
+ */
+export type ReportSendNow = {
+  /**
+   * Due At
+   */
+  due_at: string;
+  /**
+   * Period From
+   */
+  period_from: string;
+  /**
+   * Period To
+   */
+  period_to: string;
+  /**
+   * Slot Id
+   */
+  slot_id: number;
 };
 
 /**
@@ -4667,6 +4805,88 @@ export type SaveTargetAllocationResponses = {
 export type SaveTargetAllocationResponse =
   SaveTargetAllocationResponses[keyof SaveTargetAllocationResponses];
 
+export type ListDigestsData = {
+  body?: never;
+  path?: never;
+  query?: {
+    /**
+     * Limit
+     */
+    limit?: number;
+  };
+  url: '/api/v1/digests';
+};
+
+export type ListDigestsErrors = {
+  /**
+   * Nicht angemeldet
+   */
+  401: unknown;
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+  /**
+   * notification fehlt
+   */
+  503: unknown;
+};
+
+export type ListDigestsError = ListDigestsErrors[keyof ListDigestsErrors];
+
+export type ListDigestsResponses = {
+  /**
+   * Response List Digests
+   *
+   * Successful Response
+   */
+  200: Array<DigestSummary>;
+};
+
+export type ListDigestsResponse = ListDigestsResponses[keyof ListDigestsResponses];
+
+export type GetDigestData = {
+  body?: never;
+  path: {
+    /**
+     * Digest Id
+     */
+    digest_id: number;
+  };
+  query?: never;
+  url: '/api/v1/digests/{digest_id}';
+};
+
+export type GetDigestErrors = {
+  /**
+   * Nicht angemeldet
+   */
+  401: unknown;
+  /**
+   * Nicht gefunden
+   */
+  404: unknown;
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+  /**
+   * notification fehlt
+   */
+  503: unknown;
+};
+
+export type GetDigestError = GetDigestErrors[keyof GetDigestErrors];
+
+export type GetDigestResponses = {
+  /**
+   * Successful Response
+   */
+  200: DigestDocument;
+};
+
+export type GetDigestResponse = GetDigestResponses[keyof GetDigestResponses];
+
 export type HealthData = {
   body?: never;
   path?: never;
@@ -5262,6 +5482,52 @@ export type PauseReportSubscriptionResponses = {
 export type PauseReportSubscriptionResponse =
   PauseReportSubscriptionResponses[keyof PauseReportSubscriptionResponses];
 
+export type PreviewReportData = {
+  body?: never;
+  path: {
+    /**
+     * Subscription Id
+     */
+    subscription_id: number;
+  };
+  query?: never;
+  url: '/api/v1/report-subscriptions/{subscription_id}/preview';
+};
+
+export type PreviewReportErrors = {
+  /**
+   * Nicht angemeldet
+   */
+  401: unknown;
+  /**
+   * Nicht gefunden
+   */
+  404: unknown;
+  /**
+   * Keine eigenen aktiven Depots
+   */
+  409: unknown;
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+  /**
+   * Abos nicht verfuegbar (identity oder portfolio fehlt)
+   */
+  503: unknown;
+};
+
+export type PreviewReportError = PreviewReportErrors[keyof PreviewReportErrors];
+
+export type PreviewReportResponses = {
+  /**
+   * Successful Response
+   */
+  200: ReportPreview;
+};
+
+export type PreviewReportResponse = PreviewReportResponses[keyof PreviewReportResponses];
+
 export type ResumeReportSubscriptionData = {
   body?: never;
   path: {
@@ -5306,6 +5572,56 @@ export type ResumeReportSubscriptionResponses = {
 
 export type ResumeReportSubscriptionResponse =
   ResumeReportSubscriptionResponses[keyof ResumeReportSubscriptionResponses];
+
+export type SendReportNowData = {
+  body?: never;
+  path: {
+    /**
+     * Subscription Id
+     */
+    subscription_id: number;
+  };
+  query?: never;
+  url: '/api/v1/report-subscriptions/{subscription_id}/send-now';
+};
+
+export type SendReportNowErrors = {
+  /**
+   * Nicht angemeldet
+   */
+  401: unknown;
+  /**
+   * Nicht gefunden
+   */
+  404: unknown;
+  /**
+   * Abo nicht aktiv oder Konto ohne Mail-Adresse
+   */
+  409: unknown;
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+  /**
+   * In dieser Minute schon angefordert
+   */
+  429: unknown;
+  /**
+   * Abos nicht verfuegbar (identity oder portfolio fehlt)
+   */
+  503: unknown;
+};
+
+export type SendReportNowError = SendReportNowErrors[keyof SendReportNowErrors];
+
+export type SendReportNowResponses = {
+  /**
+   * Successful Response
+   */
+  202: ReportSendNow;
+};
+
+export type SendReportNowResponse = SendReportNowResponses[keyof SendReportNowResponses];
 
 export type GetReportData = {
   body?: never;

@@ -59,6 +59,8 @@ ADMIN = "/api/v1/admin"
 DEPOTS = "/api/v1/depots"
 # D7.2: Abos der Depotberichte gehoeren einer Person wie die Depots
 REPORT_SUBSCRIPTIONS = "/api/v1/report-subscriptions"
+# D7.6: das Archiv der Depotberichte
+DIGESTS = "/api/v1/digests"
 PATH_VALUES = {
     "{run_id}": "1",
     "{scoring_run_id}": "1",
@@ -68,6 +70,7 @@ PATH_VALUES = {
     "{user_id}": "2",
     "{depot_id}": "1",
     "{subscription_id}": "1",
+    "{digest_id}": "1",
 }
 
 
@@ -271,7 +274,7 @@ class TestLanTransition:
             r
             for r in _routes()
             # D6.5: die News eines Wertpapiers nur aus eigenen Depots
-            if r[1].startswith((OWN_ACCOUNT, ADMIN, DEPOTS, REPORT_SUBSCRIPTIONS))
+            if r[1].startswith((OWN_ACCOUNT, ADMIN, DEPOTS, REPORT_SUBSCRIPTIONS, DIGESTS))
             or r[1].endswith("/news")
         ],
     )

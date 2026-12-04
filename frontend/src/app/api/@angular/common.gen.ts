@@ -43,6 +43,8 @@ import type {
   ExportDataResponse,
   GetDepotData,
   GetDepotResponse,
+  GetDigestData,
+  GetDigestResponse,
   GetHintParamsData,
   GetHintParamsResponse,
   GetHoldingsData,
@@ -75,6 +77,8 @@ import type {
   LatestRankingResponse,
   ListDepotsData,
   ListDepotsResponse,
+  ListDigestsData,
+  ListDigestsResponse,
   ListFactorsData,
   ListFactorsResponse,
   ListProfilesData,
@@ -101,6 +105,8 @@ import type {
   PreviewImportResponse,
   PreviewProfileData,
   PreviewProfileResponse,
+  PreviewReportData,
+  PreviewReportResponse,
   ResetPasswordData,
   ResetPasswordResponse,
   RestoreDepotData,
@@ -121,6 +127,8 @@ import type {
   SearchSecuritiesResponse,
   SecurityNewsData,
   SecurityNewsResponse,
+  SendReportNowData,
+  SendReportNowResponse,
   StartRunData,
   StartRunResponse,
   UpdateDepotData,
@@ -600,6 +608,34 @@ export const saveTargetAllocationRequest = <ThrowOnError extends boolean = false
   });
 
 /**
+ * List Digests
+ *
+ * Die eigenen Depotberichte, neueste zuerst.
+ */
+export const listDigestsRequest = <ThrowOnError extends boolean = false>(
+  options?: Options<ListDigestsData, ThrowOnError>,
+): HttpRequest<ListDigestsResponse> =>
+  (options?.client ?? client).requestOptions<ListDigestsResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'GET',
+    url: '/api/v1/digests',
+    ...options,
+  });
+
+/**
+ * Get Digest
+ */
+export const getDigestRequest = <ThrowOnError extends boolean = false>(
+  options: Options<GetDigestData, ThrowOnError>,
+): HttpRequest<GetDigestResponse> =>
+  (options?.client ?? client).requestOptions<GetDigestResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'GET',
+    url: '/api/v1/digests/{digest_id}',
+    ...options,
+  });
+
+/**
  * Health
  */
 export const healthRequest = <ThrowOnError extends boolean = false>(
@@ -849,6 +885,21 @@ export const pauseReportSubscriptionRequest = <ThrowOnError extends boolean = fa
   });
 
 /**
+ * Preview Report
+ *
+ * D7.6 (BER-07): der Bericht des Abos bis jetzt, wie die Mail, ohne Versand.
+ */
+export const previewReportRequest = <ThrowOnError extends boolean = false>(
+  options: Options<PreviewReportData, ThrowOnError>,
+): HttpRequest<PreviewReportResponse> =>
+  (options?.client ?? client).requestOptions<PreviewReportResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'POST',
+    url: '/api/v1/report-subscriptions/{subscription_id}/preview',
+    ...options,
+  });
+
+/**
  * Resume Report Subscription
  *
  * Fortsetzen; braucht die Mail-Adresse am Konto.
@@ -860,6 +911,21 @@ export const resumeReportSubscriptionRequest = <ThrowOnError extends boolean = f
     responseStyle: 'data',
     method: 'POST',
     url: '/api/v1/report-subscriptions/{subscription_id}/resume',
+    ...options,
+  });
+
+/**
+ * Send Report Now
+ *
+ * D7.6 (BER-07): den Bericht jetzt anfordern; die Mail folgt wie zu einem Termin.
+ */
+export const sendReportNowRequest = <ThrowOnError extends boolean = false>(
+  options: Options<SendReportNowData, ThrowOnError>,
+): HttpRequest<SendReportNowResponse> =>
+  (options?.client ?? client).requestOptions<SendReportNowResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'POST',
+    url: '/api/v1/report-subscriptions/{subscription_id}/send-now',
     ...options,
   });
 
@@ -1475,6 +1541,30 @@ export const saveTargetAllocationResource = <ThrowOnError extends boolean = fals
   });
 
 /**
+ * List Digests
+ *
+ * Die eigenen Depotberichte, neueste zuerst.
+ */
+export const listDigestsResource = <ThrowOnError extends boolean = false>(
+  options?: () => Options<ListDigestsData, ThrowOnError> | undefined,
+) =>
+  httpResource<ListDigestsResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? listDigestsRequest(opts) : undefined;
+  });
+
+/**
+ * Get Digest
+ */
+export const getDigestResource = <ThrowOnError extends boolean = false>(
+  options: () => Options<GetDigestData, ThrowOnError> | undefined,
+) =>
+  httpResource<GetDigestResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? getDigestRequest(opts) : undefined;
+  });
+
+/**
  * Health
  */
 export const healthResource = <ThrowOnError extends boolean = false>(
@@ -1690,6 +1780,19 @@ export const pauseReportSubscriptionResource = <ThrowOnError extends boolean = f
   });
 
 /**
+ * Preview Report
+ *
+ * D7.6 (BER-07): der Bericht des Abos bis jetzt, wie die Mail, ohne Versand.
+ */
+export const previewReportResource = <ThrowOnError extends boolean = false>(
+  options: () => Options<PreviewReportData, ThrowOnError> | undefined,
+) =>
+  httpResource<PreviewReportResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? previewReportRequest(opts) : undefined;
+  });
+
+/**
  * Resume Report Subscription
  *
  * Fortsetzen; braucht die Mail-Adresse am Konto.
@@ -1700,6 +1803,19 @@ export const resumeReportSubscriptionResource = <ThrowOnError extends boolean = 
   httpResource<ResumeReportSubscriptionResponse>(() => {
     const opts = options ? options() : undefined;
     return opts ? resumeReportSubscriptionRequest(opts) : undefined;
+  });
+
+/**
+ * Send Report Now
+ *
+ * D7.6 (BER-07): den Bericht jetzt anfordern; die Mail folgt wie zu einem Termin.
+ */
+export const sendReportNowResource = <ThrowOnError extends boolean = false>(
+  options: () => Options<SendReportNowData, ThrowOnError> | undefined,
+) =>
+  httpResource<SendReportNowResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? sendReportNowRequest(opts) : undefined;
   });
 
 /**

@@ -7,14 +7,18 @@ macht daraus 404.
 
 from __future__ import annotations
 
+from datetime import UTC, datetime
 from typing import TYPE_CHECKING, Any
 
 from va_contracts.rpc.v1 import (
     DIGESTS_GET,
     DIGESTS_LIST,
+    DIGESTS_RENDER,
     REPORT_CSV,
     REPORT_GET,
     DigestDocumentV1,
+    DigestRenderReplyV1,
+    DigestRenderRequestV1,
     DigestReplyV1,
     DigestRequestV1,
     DigestsReplyV1,
@@ -29,6 +33,7 @@ from va_platform.db import session_scope
 
 from ..adapters.postgres import ReportingRepository
 from ..adapters.postgres.digest_store import PostgresDigestStore
+from ..domain.digest import render_parts
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -40,7 +45,15 @@ if TYPE_CHECKING:
     from ..application.ports import DigestRecord
 
 
-def handlers(engine: Engine) -> dict[RpcSpec[Any, Any], Callable[[Any], RpcReplyV1]]:
+def _utcnow() -> datetime:
+    return datetime.now(UTC)
+
+
+def handlers(
+    engine: Engine, *, version: str = "", clock: Callable[[], datetime] = _utcnow
+) -> dict[RpcSpec[Any, Any], Callable[[Any], RpcReplyV1]]:
+    """``version`` und ``clock`` (D7.6): Footer und Zeitpunkt der Vorschau eines Berichts."""
+
     def report(request: ReportRequestV1) -> ReportReplyV1:
         with session_scope(engine) as s:
             found = ReportingRepository(s).get_report(request.report_id)
@@ -93,7 +106,20 @@ def handlers(engine: Engine) -> dict[RpcSpec[Any, Any], Callable[[Any], RpcReply
             )
         )
 
+    def digest_render(request: DigestRenderRequestV1) -> DigestRenderReplyV1:
+        mail = render_parts(
+            period_from=request.period_from,
+            period_to=request.period_to,
+            timezone=request.timezone,
+            depots=request.depots,
+            market=request.market,
+            now=clock(),
+            version=version,
+        )
+        return DigestRenderReplyV1(subject=mail.subject, html=mail.html)
+
     return {
+        DIGESTS_RENDER: digest_render,
         REPORT_GET: report,
         REPORT_CSV: report_csv,
         DIGESTS_LIST: digest_list,

@@ -19,7 +19,7 @@ Richtungen liegen deshalb hier, das Format steht neutral in ``va_contracts.rpc.v
 from __future__ import annotations
 
 import logging
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from typing import TYPE_CHECKING, Any, Protocol
 
 from va_contracts import new_envelope
@@ -42,6 +42,10 @@ from va_contracts.rpc.v1 import (
     DEPOTS_RESTORE,
     DEPOTS_SETTINGS,
     DEPOTS_UPDATE,
+    DIGESTS_GET,
+    DIGESTS_LIST,
+    DIGESTS_PREPARE,
+    DIGESTS_RENDER,
     HINT_ACK,
     HINT_PARAMS_SAVE,
     HINTS_CATALOG,
@@ -74,6 +78,12 @@ from va_contracts.rpc.v1 import (
     DepotRefRequestV1,
     DepotReplyV1,
     DepotUpdateRequestV1,
+    DigestDocumentV1,
+    DigestPrepareRequestV1,
+    DigestRenderRequestV1,
+    DigestRequestV1,
+    DigestsRequestV1,
+    DigestSummaryV1,
     FactorsReplyV1,
     FactorsRequestV1,
     FactorV1,
@@ -146,6 +156,7 @@ if TYPE_CHECKING:
         TargetAllocationV1,
     )
     from va_contracts.profile import ProfileParamsV1
+    from va_contracts.reports import ReportModule
     from va_contracts.rpc.v1 import RpcSpec
     from va_contracts.securities import SecurityHitV1, SecurityV1
 
@@ -568,3 +579,66 @@ def scoring_handlers(
         PROFILE_SAVE: save,
         PROFILE_ACTIVATE: activate,
     }
+
+
+class NoDepots(LookupError):
+    """D7.6: keine eigenen aktiven Depots fuer die Vorschau."""
+
+
+@dataclass(frozen=True)
+class RenderedDigest:
+    subject: str
+    html: str
+
+
+class RemoteDigests:
+    """D7.6: Vorschau (portfolio stellt zusammen, notification rendert) und Archiv der
+    Depotberichte. Jede Anfrage nennt den Nutzer aus der Sitzung."""
+
+    def __init__(self, bus: Callable[[], RpcCaller | None]) -> None:
+        self._bus = bus
+
+    def preview(
+        self,
+        user_id: int,
+        *,
+        depot_ids: list[int],
+        modules: list[ReportModule],
+        period: tuple[datetime, datetime],
+        timezone: str,
+    ) -> RenderedDigest:
+        prepare = DigestPrepareRequestV1(
+            user_id=user_id,
+            depot_ids=depot_ids,
+            modules=modules,
+            period_from=period[0],
+            period_to=period[1],
+        )
+        parts = _request(self._bus, DIGESTS_PREPARE, prepare, PortfolioUnavailable)
+        if parts.error is not None and parts.error.code == "not_found":
+            raise NoDepots(parts.error.message)
+        _raise(parts)
+        render = DigestRenderRequestV1(
+            period_from=period[0],
+            period_to=period[1],
+            timezone=timezone,
+            depots=parts.depots,
+            market=parts.market,
+        )
+        reply = _request(self._bus, DIGESTS_RENDER, render, NotificationUnavailable)
+        _raise(reply)
+        assert reply.subject is not None
+        assert reply.html is not None
+        return RenderedDigest(reply.subject, reply.html)
+
+    def digests(self, user_id: int, *, limit: int) -> list[DigestSummaryV1]:
+        request = DigestsRequestV1(user_id=user_id, limit=limit)
+        reply = _request(self._bus, DIGESTS_LIST, request, NotificationUnavailable)
+        _raise(reply)
+        return list(reply.digests)
+
+    def digest(self, user_id: int, digest_id: int) -> DigestDocumentV1 | None:
+        request = DigestRequestV1(user_id=user_id, digest_id=digest_id)
+        reply = _request(self._bus, DIGESTS_GET, request, NotificationUnavailable)
+        _raise(reply)
+        return reply.digest

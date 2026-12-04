@@ -66,6 +66,7 @@ from va_contracts.rpc.v1 import (
     DEPOTS_RESTORE,
     DEPOTS_SETTINGS,
     DEPOTS_UPDATE,
+    DIGESTS_PREPARE,
     HINT_ACK,
     HINT_PARAMS_SAVE,
     HINTS_CATALOG,
@@ -86,6 +87,8 @@ from va_contracts.rpc.v1 import (
     DepotNewsReplyV1,
     DepotReplyV1,
     DepotSettingsReplyV1,
+    DigestPrepareReplyV1,
+    DigestPrepareRequestV1,
     HintCatalogReplyV1,
     HistoryReplyV1,
     HoldingsFileReplyV1,
@@ -97,6 +100,7 @@ from va_contracts.rpc.v1 import (
 )
 
 from ..application.depots import ArchivedDepot, DepotNotFound
+from ..application.digest import DigestBuilder, NoDepots
 from ..domain.depots import CashLine, DepotError, HoldingLine, VersionConflict
 from ..domain.hints import HINT_CATALOG, NOT_EVALUATED
 
@@ -433,7 +437,11 @@ def _guarded[R: RpcReplyV1](reply: type[R], work: Callable[[], R]) -> R:
         return reply(error=RpcErrorV1(code="invalid", message=str(e)))
 
 
-def handlers(service: DepotService) -> dict[RpcSpec[Any, Any], Callable[[Any], RpcReplyV1]]:
+def handlers(
+    service: DepotService, *, digests: DigestBuilder | None = None
+) -> dict[RpcSpec[Any, Any], Callable[[Any], RpcReplyV1]]:
+    """``digests`` (D7.6): die Bausteine fuer die Vorschau eines Berichts; ohne kein RPC dafuer."""
+
     def list_depots(request: DepotListRequestV1) -> DepotListReplyV1:
         summaries = service.list(request.user_id, include_archived=request.include_archived)
         return DepotListReplyV1(depots=[_depot(s) for s in summaries])
@@ -674,7 +682,18 @@ def handlers(service: DepotService) -> dict[RpcSpec[Any, Any], Callable[[Any], R
             ),
         )
 
-    return {
+    def prepare(request: DigestPrepareRequestV1) -> DigestPrepareReplyV1:
+        assert digests is not None
+        try:
+            depots, market = digests.parts(request)
+        except NoDepots as e:
+            return DigestPrepareReplyV1(error=RpcErrorV1(code="not_found", message=str(e)))
+        return DigestPrepareReplyV1(depots=depots, market=market)
+
+    found: dict[RpcSpec[Any, Any], Callable[[Any], RpcReplyV1]] = (
+        {} if digests is None else {DIGESTS_PREPARE: prepare}
+    )
+    return found | {
         DEPOTS_LIST: list_depots,
         DEPOTS_CREATE: create,
         DEPOTS_GET: get,

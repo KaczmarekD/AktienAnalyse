@@ -828,6 +828,46 @@ class ReportSubscription(_Model):
     next_due: datetime | None
 
 
+class ReportPreview(_Model):
+    """D7.6 (BER-07): der Bericht, wie er jetzt verschickt wuerde, ohne Versand. ``html`` ist die
+    Mail; das UI zeigt sie abgeschottet (``iframe`` mit ``sandbox``)."""
+
+    subject: str
+    html: str
+    period_from: datetime
+    period_to: datetime
+
+
+class ReportSendNow(_Model):
+    """D7.6 (BER-07): „Jetzt senden“ ist angefordert; die Mail folgt ueber portfolio und
+    notification."""
+
+    slot_id: int
+    due_at: datetime
+    period_from: datetime
+    period_to: datetime
+
+
+class DigestSummary(_Model):
+    """D7.6 (BER-08): ein verschickter oder versuchter Depotbericht im Archiv."""
+
+    id: int
+    subscription_id: int
+    slot_id: int
+    period_from: datetime
+    period_to: datetime
+    subject: str
+    created_at: datetime
+    delivered: bool
+
+
+class DigestDocument(DigestSummary):
+    """D7.6: ein Bericht mit seinem HTML; das UI zeigt es abgeschottet."""
+
+    html: str
+    csv_filename: str | None
+
+
 class SaveReportSubscription(_Model):
     """D7.2: Einstellungen eines Abos (BER-01, 02, 03); ``alerts`` schaltet die Sofortmeldung."""
 

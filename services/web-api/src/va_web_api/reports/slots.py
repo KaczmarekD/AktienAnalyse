@@ -156,6 +156,14 @@ class SlotStore(Protocol):
         ...
 
 
+class NotActive(Exception):
+    """D7.6: Abo nicht aktiv, Konto deaktiviert oder ohne Mail-Adresse."""
+
+
+class TooSoon(Exception):
+    """D7.6: In dieser Minute ist der Bericht des Abos schon angefordert."""
+
+
 def _utcnow() -> datetime:
     return datetime.now(UTC)
 
@@ -194,6 +202,36 @@ class ReportScheduler:
         self._store = store
         self._clock = clock
         self._grace = grace
+
+    def period(self, subscription_id: int, schedule: Any, until: datetime | None = None) -> Period:
+        """Der Zeitraum eines Berichts bis ``until`` (ohne: jetzt): ab dem Ende des letzten
+        verschickten, ohne einen ab dem Beginn des ersten Slots, ohne Slot ab dem vorigen Termin
+        (BER-04)."""
+        until = self._clock() if until is None else until
+        last = self._store.last_sent(subscription_id, before=until) or self._store.first_start(
+            subscription_id, before=until
+        )
+        return report_period(schedule, until, last_sent=last)
+
+    def request_now(self, subscription_id: int) -> Slot:
+        """D7.6 (BER-07): „Jetzt senden“, ein Slot der Art ``manual`` mit dem Termin auf die
+        Minute. Wirft ``NotActive`` ohne aktives Abo mit Adresse, ``TooSoon`` beim zweiten in
+        derselben Minute."""
+        targets = self._store.targets(subscription_id)
+        if not targets:
+            msg = f"Abo {subscription_id} ist nicht aktiv oder ohne Adresse"
+            raise NotActive(msg)
+        target = targets[0]
+        now = self._clock()
+        due = now.replace(second=0, microsecond=0)
+        period = self.period(subscription_id, target.settings.schedule, due)
+        request = partial(request_envelope, target, "manual", period, 1)
+        slot = self._store.open_slot(subscription_id, "manual", due, period, now, request)
+        if slot is None:
+            msg = f"Bericht des Abos {subscription_id} in dieser Minute schon angefordert"
+            raise TooSoon(msg)
+        log.info("Depotbericht von Hand angefordert (Abo %s, Slot %s)", subscription_id, slot.id)
+        return slot
 
     def tick(self) -> list[int]:
         """Fordert faellige Slots und Wiederholungen an; gibt ihre IDs zurueck. Die Events gehen
@@ -272,10 +310,7 @@ class ReportScheduler:
             return None
         sub_id = target.subscription_id
         # Noch nie verschickt: ab dem Beginn des ersten Slots, sonst fehlte dessen Zeitraum
-        last = self._store.last_sent(sub_id, before=due) or self._store.first_start(
-            sub_id, before=due
-        )
-        period = report_period(schedule, due, last_sent=last)
+        period = self.period(sub_id, schedule, due)
         request = partial(request_envelope, target, "scheduled", period, 1)
         return self._store.open_slot(target.subscription_id, "scheduled", due, period, now, request)
 

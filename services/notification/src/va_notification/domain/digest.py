@@ -26,6 +26,8 @@ from zoneinfo import ZoneInfo
 from jinja2 import Template
 
 if TYPE_CHECKING:
+    from collections.abc import Sequence
+
     from va_contracts.digest import DigestDepotV1, DigestMarketV1
     from va_contracts.events.v1 import DigestPreparedV1
 
@@ -79,6 +81,17 @@ CSV_HEADER = (
     "Differenz EUR",
 )
 UNITS = {"pieces": "Stück", "nominal": "Nennwert"}
+
+
+@dataclass(frozen=True)
+class _Parts:
+    """Was das Rendern braucht: Zeitraum, Zeitzone, Depots, Markt."""
+
+    period_from: datetime
+    period_to: datetime
+    timezone: str
+    depots: list[DigestDepotV1]
+    market: DigestMarketV1 | None
 
 
 @dataclass(frozen=True)
@@ -234,7 +247,7 @@ def _market(market: DigestMarketV1 | None) -> dict[str, Any] | None:
     return {"as_of": day(market.as_of), "top": titles(market.top), "flop": titles(market.flop)}
 
 
-def _data_as_of(prepared: DigestPreparedV1) -> str:
+def _data_as_of(prepared: _Parts) -> str:
     """Wie alt die Daten hoechstens sind: aeltester Kurs der Depots, Bewertungslauf des Markts."""
     prices = [
         d.overview.price_date for d in prepared.depots if d.overview and d.overview.price_date
@@ -250,7 +263,7 @@ def _data_as_of(prepared: DigestPreparedV1) -> str:
     return ", ".join(parts) or "ohne Marktdaten"
 
 
-def _csv(prepared: DigestPreparedV1) -> bytes | None:
+def _csv(prepared: _Parts) -> bytes | None:
     rows = [
         (depot.name, p)
         for depot in prepared.depots
@@ -283,6 +296,29 @@ def _csv(prepared: DigestPreparedV1) -> bytes | None:
 
 
 def render_digest(prepared: DigestPreparedV1, *, now: datetime, version: str) -> DigestMail:
+    return render_parts(
+        period_from=prepared.period_from,
+        period_to=prepared.period_to,
+        timezone=prepared.timezone,
+        depots=prepared.depots,
+        market=prepared.market,
+        now=now,
+        version=version,
+    )
+
+
+def render_parts(
+    *,
+    period_from: datetime,
+    period_to: datetime,
+    timezone: str,
+    depots: Sequence[DigestDepotV1],
+    market: DigestMarketV1 | None,
+    now: datetime,
+    version: str,
+) -> DigestMail:
+    """D7.6: dasselbe aus den Teilen, auch fuer die Vorschau ohne Slot."""
+    prepared = _Parts(period_from, period_to, timezone, list(depots), market)
     local = _Local(prepared.timezone)
     end = local.day(prepared.period_to)
     names = [d.name for d in prepared.depots]

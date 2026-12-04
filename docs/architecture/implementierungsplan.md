@@ -4776,6 +4776,34 @@ Pakete; D7.7 (Sofortmeldung, BER-10) ist Soll, BER-12 und BER-13 (Kann) sind nic
   „Jetzt senden“, Archiv; E2E: „Jetzt senden“ bringt die Mail in Mailpit an die Adresse des
   Testnutzers; Playwright mit axe.
 - **Review:** `/code-review high`, `/security-review` (HTML aus dem Bericht im UI).
+- **Geschnitten (04.12.2026) in zwei Pakete:**
+  - **D7.6a Endpunkte:** `…/{id}/preview` rendert, ohne zu senden. Dazu fragt das web-api
+    portfolio (RPC `portfolio.digests.prepare`: die Bausteine für Nutzer, Depots, Bausteine und
+    Zeitraum) und dann notification (RPC `notification.digests.render`: Betreff und HTML).
+    `…/{id}/send-now` legt einen Slot der Art `manual` an, mit Termin auf die Minute: ein
+    zweiter in derselben Minute ergibt 429, ohne aktives Abo oder ohne Adresse 409.
+    `GET /digests` und `GET /digests/{id}` lesen das Archiv per RPC. `user_id` kommt immer aus
+    der Sitzung (Befund aus D7.5). `va.notification.digest.sent` geht an `user:<id>`.
+    OpenAPI-Snapshot, TS-Client, `test_authz.py`.
+  - **D7.6b Ansicht:** die Seite „Berichte“ (Abos anlegen, ändern, pausieren, beenden;
+    Vorschau abgeschottet wie die Mail im Lauf-Detail; „Jetzt senden“; Archiv) und der E2E-Test
+    bis in Mailpit, Playwright mit axe.
+- **Umgesetzt D7.6a (04.12.2026):** wie geschnitten, dazu:
+  - `ReportScheduler.period` (auch für die Vorschau, ohne Angabe bis jetzt) und `request_now`
+    (`NotActive`, `TooSoon`).
+  - `DigestBuilder.parts` in portfolio (Bericht und Vorschau gleich), `render_parts` in
+    notification (Golden-Master unverändert).
+  - Tests:
+    - `tests/test_digests_api.py` (Vorschau, „Jetzt senden“, Archiv, 404, 409, 429, 503, Topic)
+    - `services/web-api/tests/test_report_slots.py` (`request_now`, Zeitraum)
+    - `services/portfolio/tests/test_portfolio_rpc.py` (Bausteine per RPC)
+    - `test_authz.py` (`/digests` nur mit echter Sitzung)
+  - **Review (`/code-review high`):** zwei Kleinigkeiten bewusst gelassen:
+    - Eine Vorschau über 1 MB (sehr viele Depots und News) endet als 503 nach dem Timeout statt
+      mit einer eigenen Meldung. Der Versand selbst ist auf 900 kB begrenzt.
+    - Ohne Scheduler antworten Vorschau und „Jetzt senden“ mit 503 vor der Prüfung des Besitzes.
+  - **Review (`/security-review`):** ohne Befund (Sitzung, Besitz vor jedem RPC, Nutzer immer aus
+    der Sitzung, Empfänger nur aus dem Konto, Topic nur des Besitzers).
 
 **D7.7 Sofortmeldung** (BER-10, Soll)
 - **Test:** portfolio meldet `va.portfolio.alert.raised` (Depot, Zahl neuer kritischer Hinweise
