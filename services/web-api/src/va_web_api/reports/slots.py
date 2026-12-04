@@ -21,6 +21,15 @@ wie Slot und erster Zustand. Den Rest erledigen portfolio (D7.4) und notificatio
   und nur, solange der Slot hoechstens ``REPORT_GRACE`` alt und das Abo noch aktiv ist.
 - Kommt auf eine Anfrage nach ``ANSWER_TIMEOUT`` (dem Hoechstalter der Kette) keine Antwort, gilt
   der Versuch als gescheitert (Stufe ``web-api``, Grund ``timeout``), ohne Wiederholung.
+- D7.7 (BER-10): ``va.portfolio.alert.raised`` (``alert``) ergibt je aktivem Abo des Besitzers mit
+  Sofortmeldung, das das Depot umfasst, einen Slot ``alert``. Termin ist Mitternacht des Tages, an
+  dem portfolio das Event ausloeste, in der Zeitzone des Abos: hoechstens eine Sofortmeldung je Abo
+  und Tag. Bausteine Hinweise und News (``ALERT_MODULES``), Zeitraum ab der letzten Mail des Abos
+  gleich welcher Art. Die regulaeren Berichte rechnen ihren Zeitraum ohne Sofortmeldungen
+  (``REGULAR_KINDS``). Wiederholt wird ab dem Anlegen gerechnet und nur mit Sofortmeldung. Ein
+  Anlass aelter als ``ALERT_MAX_AGE`` (der Consumer des web-api prueft kein Alter) oder vor dem
+  Ende der letzten Mail ist mit dieser bzw. dem naechsten Bericht erledigt. Scheitert ein Abo,
+  wirft ``alert`` nach den anderen: JetStream stellt erneut zu, die Slots sind eindeutig.
 
 Jeder Zustand ist eine neue Zeile (``report_slot_event``), gueltig die juengste. Die Zeilen tragen
 keine Inhalte: Empfaenger, Depots und Bausteine reisen nur im privaten Event.
@@ -29,15 +38,18 @@ keine Inhalte: Empfaenger, Depots und Bausteine reisen nur im privaten Event.
 from __future__ import annotations
 
 import logging
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from functools import partial
 from typing import TYPE_CHECKING, Any, Literal, Protocol
+from zoneinfo import ZoneInfo
 
 from va_contracts import new_envelope
 from va_contracts.events.v1 import (
+    ALERT_RAISED,
     DIGEST_RUN_REQUESTED,
+    AlertRaisedV1,
     DigestRunFailedV1,
     DigestRunRequestedV1,
     DigestSentV1,
@@ -48,7 +60,7 @@ from .schedule import REPORT_GRACE, latest_due, report_period
 
 if TYPE_CHECKING:
     from va_contracts import Envelope
-    from va_contracts.reports import SlotKind
+    from va_contracts.reports import ReportModule, SlotKind
 
     from .subscriptions import SubscriptionSettings
 
@@ -63,6 +75,10 @@ ANSWER_TIMEOUT = timedelta(hours=24)  # wie das Hoechstalter der Events der Kett
 TIMEOUT_REASON = "timeout"
 # D7.4: Gruende, bei denen eine Wiederholung nichts aendert (keine eigenen Depots, zu gross)
 FINAL_REASONS = frozenset({TIMEOUT_REASON, "no_depots", "too_large"})
+# D7.7: Arten, die den Zeitraum der regulaeren Berichte bestimmen; Bausteine der Sofortmeldung
+REGULAR_KINDS: tuple[SlotKind, ...] = ("scheduled", "manual")
+ALERT_MODULES: tuple[ReportModule, ...] = ("hints", "news")
+ALERT_MAX_AGE = ALERT_RAISED.max_age or timedelta(hours=24)
 
 type Period = tuple[datetime, datetime]
 type Request = Callable[[int], Envelope[Any]]  # Slot-ID -> Event der Anfrage
@@ -109,12 +125,26 @@ class SlotStore(Protocol):
         """Aktive Abos aktiver Konten mit Mail-Adresse (mit ``subscription_id`` nur dieses)."""
         ...
 
-    def last_sent(self, subscription_id: int, *, before: datetime) -> datetime | None:
-        """Ende des Zeitraums des juengsten verschickten Berichts bis ``before``."""
+    def last_sent(
+        self,
+        subscription_id: int,
+        *,
+        before: datetime,
+        kinds: Collection[SlotKind] | None = None,
+    ) -> datetime | None:
+        """Ende des Zeitraums des juengsten verschickten Berichts bis ``before`` (mit ``kinds``
+        nur dieser Arten)."""
         ...
 
-    def first_start(self, subscription_id: int, *, before: datetime) -> datetime | None:
-        """Beginn des Zeitraums des ersten Slots mit Termin vor ``before``."""
+    def first_start(
+        self,
+        subscription_id: int,
+        *,
+        before: datetime,
+        kinds: Collection[SlotKind] | None = None,
+    ) -> datetime | None:
+        """Beginn des Zeitraums des ersten Slots mit Termin vor ``before`` (mit ``kinds`` nur
+        dieser Arten)."""
         ...
 
     def open_slot(
@@ -171,8 +201,10 @@ def _utcnow() -> datetime:
 def request_envelope(
     target: SlotTarget, kind: SlotKind, period: Period, attempt: int, slot_id: int
 ) -> Envelope[Any]:
-    """Das private Event der Anfrage (``priv.va.digest.run.requested``)."""
+    """Das private Event der Anfrage (``priv.va.digest.run.requested``); die Sofortmeldung mit
+    Hinweisen und News statt der Bausteine des Abos."""
     settings = target.settings
+    modules = ALERT_MODULES if kind == "alert" else settings.modules
     data = DigestRunRequestedV1(
         subscription_id=target.subscription_id,
         slot_id=slot_id,
@@ -182,7 +214,7 @@ def request_envelope(
         depot_ids=list(settings.depot_ids),
         period_from=period[0],
         period_to=period[1],
-        modules=list(settings.modules),
+        modules=list(modules),
         recipient=target.recipient,
         timezone=settings.schedule.timezone,
     )
@@ -206,11 +238,11 @@ class ReportScheduler:
     def period(self, subscription_id: int, schedule: Any, until: datetime | None = None) -> Period:
         """Der Zeitraum eines Berichts bis ``until`` (ohne: jetzt): ab dem Ende des letzten
         verschickten, ohne einen ab dem Beginn des ersten Slots, ohne Slot ab dem vorigen Termin
-        (BER-04)."""
+        (BER-04). Sofortmeldungen zaehlen nicht (D7.7)."""
         until = self._clock() if until is None else until
-        last = self._store.last_sent(subscription_id, before=until) or self._store.first_start(
-            subscription_id, before=until
-        )
+        last = self._store.last_sent(
+            subscription_id, before=until, kinds=REGULAR_KINDS
+        ) or self._store.first_start(subscription_id, before=until, kinds=REGULAR_KINDS)
         return report_period(schedule, until, last_sent=last)
 
     def request_now(self, subscription_id: int) -> Slot:
@@ -239,6 +271,51 @@ class ReportScheduler:
         now = self._clock()
         requested = [*self._schedule(now), *self._retry(now)]
         self._expire(now)
+        return requested
+
+    def alert(self, envelope: Envelope[Any]) -> list[int]:
+        """D7.7 (BER-10): ``va.portfolio.alert.raised`` fordert je passendem Abo eine
+        Sofortmeldung an, hoechstens eine je Abo und Tag; gibt die IDs der neuen Slots zurueck.
+        Idempotent: Eine Wiederholung des Events trifft denselben Slot."""
+        data = envelope.data
+        if not isinstance(data, AlertRaisedV1):
+            return []
+        now = self._clock()
+        if now - envelope.time > ALERT_MAX_AGE:
+            log.info("Sofortmeldung fuer Depot %s zu alt, uebergangen", data.depot_id)
+            return []
+        requested: list[int] = []
+        errors: list[Exception] = []
+        for target in self._store.targets():
+            settings = target.settings
+            if (
+                target.user_id != data.owner_user_id
+                or not settings.alerts
+                or (settings.depot_ids and data.depot_id not in settings.depot_ids)
+                or envelope.time < target.changed_at  # Anlass vor dieser Version des Abos
+            ):
+                continue
+            try:
+                slot = self._alert_slot(target, envelope.time, now)
+            except Exception as error:
+                # Die anderen Abos zuerst; danach werfen, damit JetStream erneut zustellt
+                log.warning(
+                    "Sofortmeldung fuer Abo %s nicht angefordert",
+                    target.subscription_id,
+                    exc_info=True,
+                )
+                errors.append(error)
+                continue
+            if slot is not None:
+                log.info(
+                    "Sofortmeldung angefordert (Abo %s, Slot %s, Depot %s)",
+                    target.subscription_id,
+                    slot.id,
+                    data.depot_id,
+                )
+                requested.append(slot.id)
+        if errors:
+            raise errors[0]
         return requested
 
     def record(self, envelope: Envelope[Any]) -> bool:
@@ -314,14 +391,31 @@ class ReportScheduler:
         request = partial(request_envelope, target, "scheduled", period, 1)
         return self._store.open_slot(target.subscription_id, "scheduled", due, period, now, request)
 
+    def _alert_slot(self, target: SlotTarget, raised: datetime, now: datetime) -> Slot | None:
+        schedule = target.settings.schedule
+        zone = ZoneInfo(schedule.timezone)
+        day = datetime.combine(raised.astimezone(zone).date(), time(), tzinfo=zone)
+        due = day.astimezone(UTC)
+        sub_id = target.subscription_id
+        # Seit der letzten Mail gleich welcher Art: Die Sofortmeldung wiederholt nichts
+        last = self._store.last_sent(sub_id, before=now)
+        if last is not None and last >= raised:
+            return None  # eine Mail seit dem Anlass hat ihn schon abgedeckt
+        start = last or self._store.first_start(sub_id, before=now)
+        period = report_period(schedule, now, last_sent=start)
+        request = partial(request_envelope, target, "alert", period, 1)
+        return self._store.open_slot(sub_id, "alert", due, period, now, request)
+
     def _retry(self, now: datetime) -> list[int]:
         requested: list[int] = []
         for status in self._store.statuses(created_since=now - self._grace):
+            # Spaet angelegt: ab Termin gerechnet; der Termin der Sofortmeldung ist Mitternacht
+            since = status.slot.created_at if status.slot.kind == "alert" else status.slot.due_at
             if (
                 status.state != "failed"
                 or status.attempt >= MAX_ATTEMPTS
                 or status.reason in FINAL_REASONS
-                or status.slot.due_at < now - self._grace  # spaet angelegt: ab Termin gerechnet
+                or since < now - self._grace
                 or now - status.at < RETRY_DELAY
             ):
                 continue
@@ -329,6 +423,8 @@ class ReportScheduler:
             targets = self._store.targets(slot.subscription_id)
             if not targets:
                 continue  # pausiert, beendet, Konto deaktiviert oder ohne Adresse
+            if slot.kind == "alert" and not targets[0].settings.alerts:
+                continue  # Sofortmeldung inzwischen abgeschaltet
             attempt = status.attempt + 1
             try:
                 request = request_envelope(

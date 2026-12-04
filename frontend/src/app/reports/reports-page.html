@@ -40,6 +40,8 @@
             <dd data-depots>{{ depotNames(sub) }}</dd>
             <dt><app-term key="report_modules" /></dt>
             <dd data-modules>{{ modules(sub) }}</dd>
+            <dt><app-term key="report_alerts" /></dt>
+            <dd data-alerts>{{ sub.alerts ? 'an' : 'aus' }}</dd>
             <dt><app-term key="report_recipient" /></dt>
             <dd data-recipient>
               @if (sub.recipient) {

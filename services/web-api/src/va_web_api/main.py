@@ -43,7 +43,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from sqlalchemy.exc import OperationalError
 
-from va_contracts.events.v1 import DIGEST_RUN_FAILED, DIGEST_SENT
+from va_contracts.events.v1 import ALERT_RAISED, DIGEST_RUN_FAILED, DIGEST_SENT
 from va_platform import tracing
 from va_platform.db import create_db_engine
 from va_platform.nats import NatsBus
@@ -286,7 +286,11 @@ def create_app(
                 app.state.broadcaster,
                 handlers={}
                 if reports is None
-                else {DIGEST_RUN_FAILED.type: reports.record, DIGEST_SENT.type: reports.record},
+                else {
+                    DIGEST_RUN_FAILED.type: reports.record,
+                    DIGEST_SENT.type: reports.record,
+                    ALERT_RAISED.type: reports.alert,  # D7.7
+                },
             )
             tasks.append(
                 asyncio.create_task(_keep_started(app, "events", consumer, "Event-Consumer"))

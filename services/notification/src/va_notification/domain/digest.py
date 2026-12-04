@@ -81,6 +81,8 @@ CSV_HEADER = (
     "Differenz EUR",
 )
 UNITS = {"pieces": "Stück", "nominal": "Nennwert"}
+# D7.7 (BER-10): Die Sofortmeldung ist ein Bericht mit Hinweisen und News, sie heisst nur anders
+TITLES = {"scheduled": "Depotbericht", "manual": "Depotbericht", "alert": "Sofortmeldung"}
 
 
 @dataclass(frozen=True)
@@ -304,6 +306,7 @@ def render_digest(prepared: DigestPreparedV1, *, now: datetime, version: str) ->
         market=prepared.market,
         now=now,
         version=version,
+        title=TITLES[prepared.kind],
     )
 
 
@@ -316,16 +319,18 @@ def render_parts(
     market: DigestMarketV1 | None,
     now: datetime,
     version: str,
+    title: str = TITLES["scheduled"],
 ) -> DigestMail:
     """D7.6: dasselbe aus den Teilen, auch fuer die Vorschau ohne Slot."""
     prepared = _Parts(period_from, period_to, timezone, list(depots), market)
     local = _Local(prepared.timezone)
     end = local.day(prepared.period_to)
     names = [d.name for d in prepared.depots]
-    subject = f"Depotbericht {end}" + (f" {DASH} {names[0]}" if len(names) == 1 else "")
+    subject = f"{title} {end}" + (f" {DASH} {names[0]}" if len(names) == 1 else "")
     csv_bytes = _csv(prepared)
     context = {
         "subject": subject,
+        "title": title,
         "period_from": local.time(prepared.period_from),
         "period_to": local.time(prepared.period_to),
         "created": local.time(now),

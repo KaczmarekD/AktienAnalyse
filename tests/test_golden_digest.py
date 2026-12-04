@@ -214,6 +214,19 @@ def test_one_depot_is_named_in_the_subject():
     assert mail.subject == "Depotbericht 07.12.2026 \u2013 DKB <Hauptdepot>"
 
 
+def test_an_alert_is_called_so():
+    """D7.7 (BER-10): Betreff, Ueberschrift und Klartext einer Sofortmeldung sagen, was sie ist;
+    sonst ist sie ein Depotbericht mit Hinweisen und News."""
+    only = prepared().depots[:1]
+    alert = prepared(kind="alert", modules=["hints", "news"], depots=only, market=None)
+    mail = render_digest(alert, now=NOW, version="test")
+    assert mail.subject == "Sofortmeldung 07.12.2026 \u2013 DKB <Hauptdepot>"
+    assert "<h1>Sofortmeldung</h1>" in mail.html
+    assert "<title>Sofortmeldung 07.12.2026" in mail.html
+    assert mail.text.startswith("Sofortmeldung 07.12.2026")
+    assert "Depotbericht" not in mail.html
+
+
 def test_without_positions_no_csv():
     watchlist = prepared().depots[1:]
     mail = render_digest(prepared(depots=watchlist, market=None), now=NOW, version="test")

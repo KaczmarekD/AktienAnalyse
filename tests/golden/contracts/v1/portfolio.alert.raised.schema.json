@@ -1,0 +1,39 @@
+{
+  "description": "portfolio -> web-api (D7.7, BER-10): ein Lauf der Analyse mit einem Anlass fuer eine\nSofortmeldung.\n\n``critical``: kritische Hinweise, die neu sind oder es geworden sind; ``adhoc``: neue Ad-hoc-\nHinweise (HIN-N01). Nur IDs und Zahlen wie ``portfolio.analysis.completed``. Das web-api legt\nje Abo mit Sofortmeldung hoechstens einen Slot am Tag an.",
+  "properties": {
+    "adhoc": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Adhoc",
+      "type": "integer"
+    },
+    "analysis_run_id": {
+      "minimum": 1,
+      "title": "Analysis Run Id",
+      "type": "integer"
+    },
+    "critical": {
+      "default": 0,
+      "minimum": 0,
+      "title": "Critical",
+      "type": "integer"
+    },
+    "depot_id": {
+      "minimum": 1,
+      "title": "Depot Id",
+      "type": "integer"
+    },
+    "owner_user_id": {
+      "minimum": 1,
+      "title": "Owner User Id",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "depot_id",
+    "owner_user_id",
+    "analysis_run_id"
+  ],
+  "title": "AlertRaisedV1",
+  "type": "object"
+}

@@ -36,10 +36,12 @@ from typing import TYPE_CHECKING, Any, Protocol
 
 from va_contracts import new_envelope
 from va_contracts.events.v1 import (
+    ALERT_RAISED,
     ANALYSIS_COMPLETED,
     COVERAGE_CHANGED,
     DEPOT_CHANGED,
     NEWS_MATCHED,
+    AlertRaisedV1,
     AnalysisCompletedV1,
     CoverageChangedV1,
     DepotChange,
@@ -64,9 +66,11 @@ from ..domain.depots import (
 )
 from ..domain.hints import (
     NEWS_KINDS,
+    AlertReasons,
     Hint,
     HintInput,
     TrackedHint,
+    alert_reasons,
     evaluate,
     news_window,
     still_acknowledged,
@@ -236,9 +240,9 @@ class DepotStore(Protocol):
         result: dict[str, Any],
         hints: Sequence[TrackedHint],
         at: datetime,
-        event: Callable[[int], Envelope[Any]],
+        events: Callable[[int], Sequence[Envelope[Any]]],
     ) -> int:
-        """Lauf, Hinweise und Event (mit der ID des Laufs) in einer Transaktion."""
+        """Lauf, Hinweise und Events (mit der ID des Laufs) in einer Transaktion."""
         ...
 
     # --- D6.4: Marke "gelesen bis" der News ---
@@ -327,6 +331,23 @@ def _analysis_completed(depot: Depot, run_id: int, tracked: Sequence[TrackedHint
         ),
         source=SOURCE,
     )
+
+
+def _run_events(
+    depot: Depot, run_id: int, tracked: Sequence[TrackedHint], reasons: AlertReasons
+) -> list[Envelope[Any]]:
+    """D5.2 das Ergebnis des Laufs, D7.7 (BER-10) dazu der Anlass einer Sofortmeldung."""
+    events = [_analysis_completed(depot, run_id, tracked)]
+    if reasons:
+        alert = AlertRaisedV1(
+            depot_id=depot.id,
+            owner_user_id=depot.owner_user_id,
+            analysis_run_id=run_id,
+            critical=reasons.critical,
+            adhoc=reasons.adhoc,
+        )
+        events.append(new_envelope(ALERT_RAISED, alert, source=SOURCE))
+    return events
 
 
 def _utcnow() -> datetime:
@@ -887,7 +908,9 @@ class DepotService:
         previous = self._store.latest_run(depot.id)
         if previous is not None and previous.fingerprint == fingerprint:
             return None
-        tracked = track(previous.hints if previous else [], evaluated.hints)
+        before = previous.hints if previous else []
+        tracked = track(before, evaluated.hints)
+        reasons = alert_reasons(before, tracked)
         return self._store.save_run(
             depot.id,
             version=evaluated.version,
@@ -896,7 +919,7 @@ class DepotService:
             result=result,
             hints=tracked,
             at=self._clock(),
-            event=lambda run_id: _analysis_completed(depot, run_id, tracked),
+            events=lambda run_id: _run_events(depot, run_id, tracked, reasons),
         )
 
     def _evaluate(self, depot: Depot) -> Evaluated | None:

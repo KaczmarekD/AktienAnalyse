@@ -10,7 +10,7 @@ from .slots import Slot, SlotStatus
 from .subscriptions import Subscription, SubscriptionVersion, VersionTaken
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable, Collection, Iterable
     from datetime import datetime
 
     from va_contracts import Envelope
@@ -91,21 +91,36 @@ class MemorySlotStore:
             if subscription_id is None or t.subscription_id == subscription_id
         ]
 
-    def last_sent(self, subscription_id: int, *, before: datetime) -> datetime | None:
+    def last_sent(
+        self,
+        subscription_id: int,
+        *,
+        before: datetime,
+        kinds: Collection[SlotKind] | None = None,
+    ) -> datetime | None:
         ends = [
             slot.period_to
             for slot in self.slots.values()
             if slot.subscription_id == subscription_id
+            and (kinds is None or slot.kind in kinds)
             and slot.period_to <= before
             and any(e.state == "sent" for e in self.events[slot.id])
         ]
         return max(ends, default=None)
 
-    def first_start(self, subscription_id: int, *, before: datetime) -> datetime | None:
+    def first_start(
+        self,
+        subscription_id: int,
+        *,
+        before: datetime,
+        kinds: Collection[SlotKind] | None = None,
+    ) -> datetime | None:
         starts = [
             slot.period_from
             for slot in self.slots.values()
-            if slot.subscription_id == subscription_id and slot.due_at < before
+            if slot.subscription_id == subscription_id
+            and (kinds is None or slot.kind in kinds)
+            and slot.due_at < before
         ]
         return min(starts, default=None)
 

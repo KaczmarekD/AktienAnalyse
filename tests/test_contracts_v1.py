@@ -23,6 +23,7 @@ from pydantic import BaseModel, ValidationError
 
 from va_contracts import Contract, Envelope, UnknownEventError, new_envelope, parse_envelope
 from va_contracts.events.v1 import (
+    ALERT_RAISED,
     ANALYSIS_COMPLETED,
     COVERAGE_CHANGED,
     COVERAGE_FETCHED,
@@ -48,6 +49,7 @@ from va_contracts.events.v1 import (
     SCORING_RUN_COMPLETED,
     SECURITIES_UPDATED,
     SNAPSHOT_COMPLETED,
+    AlertRaisedV1,
     AnalysisCompletedV1,
     CoverageChangedV1,
     CoverageFetchedV1,
@@ -337,6 +339,9 @@ def _examples() -> dict[str, Contract]:
         ANALYSIS_COMPLETED.type: AnalysisCompletedV1(
             depot_id=3, owner_user_id=1, analysis_run_id=17, critical=1, warning=2, info=4, new=2
         ),
+        ALERT_RAISED.type: AlertRaisedV1(
+            depot_id=3, owner_user_id=1, analysis_run_id=17, critical=1, adhoc=2
+        ),
         PLACEMENTS_UPDATED.type: PlacementsUpdatedV1(
             scoring_run_id=3, as_of=date(2026, 11, 27), placements=[_apple_placement()]
         ),
@@ -566,6 +571,7 @@ class TestEventCatalog:
             "digest.run.failed",
             "portfolio.digest.prepared",  # D7.4: die Bausteine, privat
             "notification.digest.sent",  # D7.5: nur IDs
+            "portfolio.alert.raised",  # D7.7: Anlass einer Sofortmeldung, nur IDs und Zahlen
         }
         for event_type, spec in EVENTS.items():
             assert spec.type == event_type
@@ -1212,3 +1218,26 @@ class TestAnalysisCompleted:
     def test_a_day(self):
         assert ANALYSIS_COMPLETED.max_age == timedelta(hours=24)
         assert ANALYSIS_COMPLETED.subject == "va.portfolio.analysis.completed"
+
+
+class TestAlertRaised:
+    """D7.7 (BER-10): Anlass einer Sofortmeldung, nur IDs und Zahlen, oeffentlich und 24 h."""
+
+    def test_only_ids_and_counts(self):
+        assert set(AlertRaisedV1.model_fields) == {
+            "depot_id",
+            "owner_user_id",
+            "analysis_run_id",
+            "critical",
+            "adhoc",
+        }
+
+    def test_needs_a_reason(self):
+        with pytest.raises(ValidationError):
+            AlertRaisedV1(depot_id=3, owner_user_id=1, analysis_run_id=17)
+        assert AlertRaisedV1(depot_id=3, owner_user_id=1, analysis_run_id=17, adhoc=1).adhoc == 1
+
+    def test_a_day_in_the_public_stream(self):
+        assert ALERT_RAISED.max_age == timedelta(hours=24)
+        assert ALERT_RAISED.subject == "va.portfolio.alert.raised"
+        assert not ALERT_RAISED.private

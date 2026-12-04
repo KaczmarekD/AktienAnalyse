@@ -23,7 +23,7 @@ const DIGESTS = '/api/v1/digests';
 
 type Fixture = ComponentFixture<ReportsPage>;
 
-const ACTIVE = subscription({ id: 4, depot_ids: [1, 2] });
+const ACTIVE = subscription({ id: 4, depot_ids: [1, 2], alerts: true });
 const PAUSED = subscription({
   id: 5,
   status: 'paused',
@@ -114,11 +114,13 @@ describe('ReportsPage', () => {
     expect(active).toContain('Überblick, Hinweise, News');
     expect(active).toContain('anna@example.org');
     expect(active).toContain('07.12.2026');
+    expect(query(fixture, '[data-subscription="4"] [data-alerts]')[0].textContent).toContain('an');
     const paused = card(fixture, 5);
     expect(paused).toContain('täglich Mo bis Fr um 06:30');
     expect(paused).toContain('pausiert');
     expect(paused).toContain('alle eigenen');
     expect(paused).toContain('keine Adresse');
+    expect(query(fixture, '[data-subscription="5"] [data-alerts]')[0].textContent).toContain('aus');
     expect(query(fixture, '[data-subscription="5"] [data-next-due]')).toHaveLength(0);
   });
 

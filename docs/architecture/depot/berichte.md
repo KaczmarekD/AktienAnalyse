@@ -9,7 +9,8 @@
 > Bausteine (D7.4, `va_portfolio.application.digest`, `va_contracts.digest`); Rendern und
 > Versand (D7.5, Schema `digest`, Migration 0040, `va_notification.domain.digest`); die
 > Endpunkte für Vorschau, „Jetzt senden“ und Archiv (D7.6a); die Seite „Berichte“ im UI
-> (D7.6b, `frontend/src/app/reports/`, Route `/reports`).
+> (D7.6b, `frontend/src/app/reports/`, Route `/reports`); die Sofortmeldung (D7.7,
+> `va.portfolio.alert.raised`, `ReportScheduler.alert`, ohne Migration).
 
 ## Ausgangslage
 
@@ -76,6 +77,27 @@ Ad-hoc-Mitteilung `va.portfolio.alert.raised` (depot_id, Anzahl, ohne Inhalte). 
 ob ein Abo dieses Depots Sofortmeldungen will und ob heute schon eine kam. Dann legt es einen Slot
 der Art `alert` an (Schlüssel: Abo und Tag) und startet dieselbe Kette mit den Bausteinen Hinweise
 und News.
+
+Umgesetzt in D7.7:
+
+- Anlass ist ein kritischer Hinweis, der im vorigen Lauf fehlte, nicht kritisch oder erledigt
+  war, oder ein neuer Hinweis HIN-N01 (`alert_reasons`). Das Event geht in derselben Transaktion
+  wie Lauf und `portfolio.analysis.completed` in die Outbox.
+- Der Tag ist der Tag, an dem portfolio das Event auslöste, in der Zeitzone des Abos. Der Termin
+  des Slots ist Mitternacht dieses Tages. Ein Abo, das mehrere Depots umfasst, bekommt höchstens
+  eine Sofortmeldung am Tag über alle seine Depots; zwei Abos desselben Depots bekommen je eine.
+- Der Zeitraum beginnt am Ende der letzten Mail des Abos gleich welcher Art. Die regulären
+  Berichte rechnen ihren Zeitraum ohne Sofortmeldungen: Eine Sofortmeldung ersetzt keinen
+  Bericht.
+- Ein Anlass vor der jüngsten Version des Abos zählt nicht. Wiederholt wird ab dem Anlegen des
+  Slots gerechnet (`REPORT_GRACE`) und nur, solange das Abo Sofortmeldungen will.
+- Ein Anlass, der älter als 24 Stunden ist oder vor dem Ende der letzten Mail des Abos liegt,
+  bekommt keine Sofortmeldung: Dann deckt ihn diese Mail oder der nächste Bericht ab. Der
+  Consumer des web-api prüft kein Höchstalter; ohne diese Grenze brächte ein Ausfall des web-api
+  mehrere gleiche Sofortmeldungen auf einmal.
+- Scheitert das Anlegen bei einem Abo, wirft der Handler nach den übrigen Abos. JetStream stellt
+  das Event dann erneut zu, und die schon angelegten Slots bleiben einmalig.
+- Betreff, Titel und Überschrift heißen „Sofortmeldung“ statt „Depotbericht“.
 
 Der Ablauf folgt der Choreografie der Runs ([events.md](../events.md#grundprinzipien)):
 

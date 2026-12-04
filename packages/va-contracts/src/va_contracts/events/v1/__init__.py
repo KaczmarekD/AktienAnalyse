@@ -2,6 +2,7 @@
 
 from ...news import NewsKind, NewsMatchedBy, NewsRelevance
 from .catalog import (
+    ALERT_RAISED,
     ANALYSIS_COMPLETED,
     BY_DATASCHEMA,
     COVERAGE_CHANGED,
@@ -42,6 +43,7 @@ from .fundamentals import (
 )
 from .payloads import (
     REASON_NO_DATA,
+    AlertRaisedV1,
     AnalysisCompletedV1,
     CoverageChangedV1,
     CoverageFetchedV1,
@@ -82,6 +84,7 @@ from .payloads import (
 from .ranking import PlacementReason, PlacementV1, RankingRowV1
 
 __all__ = [
+    "ALERT_RAISED",
     "ANALYSIS_COMPLETED",
     "BY_DATASCHEMA",
     "COVERAGE_CHANGED",
@@ -110,6 +113,7 @@ __all__ = [
     "SCORING_RUN_COMPLETED",
     "SECURITIES_UPDATED",
     "SNAPSHOT_COMPLETED",
+    "AlertRaisedV1",
     "AnalysisCompletedV1",
     "CoverageChangedV1",
     "CoverageFetchedV1",

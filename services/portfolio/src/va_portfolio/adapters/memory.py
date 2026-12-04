@@ -173,14 +173,14 @@ class MemoryDepotStore:
         result: dict[str, Any],
         hints: Sequence[TrackedHint],
         at: datetime,
-        event: Callable[[int], Envelope[Any]],
+        events: Callable[[int], Sequence[Envelope[Any]]],
     ) -> int:
         with self._lock:
             self.triggers.append(trigger)
             run = StoredRun(len(self.runs) + 1, depot_id, version, fingerprint, at, list(hints))
             self.runs.append(run)
             self.results[run.id] = result
-            self.events.append(event(run.id))
+            self.events.extend(events(run.id))
             return run.id
 
     # --- D5.3: Einstellungen und Kenntnisnahme ---

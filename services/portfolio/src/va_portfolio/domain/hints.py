@@ -547,6 +547,33 @@ def track(previous: Sequence[TrackedHint], current: Sequence[Hint]) -> list[Trac
     return tracked
 
 
+@dataclass(frozen=True)
+class AlertReasons:
+    """D7.7 (BER-10): Anlass einer Sofortmeldung; falsch, wenn es keinen gibt."""
+
+    critical: int = 0  # kritische Hinweise, neu oder gerade kritisch geworden
+    adhoc: int = 0  # neue Ad-hoc-Mitteilungen (HIN-N01)
+
+    def __bool__(self) -> bool:
+        return self.critical + self.adhoc > 0
+
+
+ALERT_ADHOC_RULE = "HIN-N01"
+
+
+def alert_reasons(previous: Sequence[TrackedHint], current: Sequence[TrackedHint]) -> AlertReasons:
+    """Was am Lauf ``current`` (Status gegen ``previous``) eine Sofortmeldung wert ist: ein
+    kritischer Hinweis, der vorher nicht bestand oder nicht kritisch war, und jede neue
+    Ad-hoc-Mitteilung. Erledigte Hinweise zaehlen nicht."""
+    before = {t.hint.key: t.hint.severity for t in previous if t.status != "resolved"}
+    active = [t for t in current if t.status != "resolved"]
+    critical = sum(
+        1 for t in active if t.hint.severity == "critical" and before.get(t.hint.key) != "critical"
+    )
+    adhoc = sum(1 for t in active if t.hint.rule == ALERT_ADHOC_RULE and t.status == "new")
+    return AlertReasons(critical=critical, adhoc=adhoc)
+
+
 # Was einen neuen Lauf ausloest (D5.2, ANA-10); "request": erster Abruf ohne Lauf
 # D5.3: "settings" nach neuen Schwellen oder neuer Zielallokation; D6.4: "news" nach neuen News
 TRIGGERS = ("holdings", "prices", "scores", "securities", "request", "settings", "news")

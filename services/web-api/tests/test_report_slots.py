@@ -13,9 +13,11 @@ import pytest
 
 from va_contracts import new_envelope
 from va_contracts.events.v1 import (
+    ALERT_RAISED,
     DIGEST_RUN_FAILED,
     DIGEST_RUN_REQUESTED,
     DIGEST_SENT,
+    AlertRaisedV1,
     DigestRunFailedV1,
     DigestRunRequestedV1,
     DigestSentV1,
@@ -334,3 +336,150 @@ class TestSendNow:
 
     def test_the_period_until_now(self, scheduler, store, clock):
         assert scheduler.period(4, DAILY.schedule) == (MONDAY, clock.now)
+
+
+ALERTING = SubscriptionSettings(
+    depot_ids=(3,),
+    schedule=ReportScheduleV1(kind="daily"),
+    modules=("overview", "hints"),
+    alerts=True,
+)
+MIDNIGHT = MONDAY - timedelta(hours=7)  # Montag 0 Uhr in Berlin
+
+
+def _alert(depot_id: int = 3, user_id: int = 2, *, at: datetime | None = None):
+    data = AlertRaisedV1(depot_id=depot_id, owner_user_id=user_id, analysis_run_id=11, critical=1)
+    envelope = new_envelope(ALERT_RAISED, data, source="va/portfolio")
+    return envelope.model_copy(update={"time": at or MONDAY + timedelta(hours=3)})
+
+
+class TestAlert:
+    """D7.7 (BER-10): ``va.portfolio.alert.raised`` ergibt je Abo mit Sofortmeldung, das das Depot
+    umfasst, hoechstens einen Slot ``alert`` am Tag (Ortszeit des Abos), mit Hinweisen und News."""
+
+    @pytest.fixture
+    def store(self) -> MemorySlotStore:
+        return MemorySlotStore([_target(settings=ALERTING)])
+
+    @pytest.fixture
+    def clock(self) -> Clock:
+        return Clock(MONDAY + timedelta(hours=3, minutes=1))
+
+    def test_an_alert_gets_a_slot_with_hints_and_news(self, scheduler, store, clock):
+        [slot_id] = scheduler.alert(_alert())
+        slot = store.slots[slot_id]
+        assert (slot.subscription_id, slot.kind, slot.due_at) == (4, "alert", MIDNIGHT)
+        assert (slot.period_from, slot.period_to) == (MONDAY, clock.now)  # vom vorigen Termin an
+        [request] = _requests(store)
+        assert (request.kind, request.modules, request.depot_ids) == (
+            "alert",
+            ["hints", "news"],
+            [3],
+        )
+
+    def test_at_most_one_alert_a_day(self, scheduler, store, clock):
+        assert len(scheduler.alert(_alert())) == 1
+        clock.now += timedelta(hours=8)
+        assert scheduler.alert(_alert(at=clock.now)) == []
+        clock.now += DAY
+        [tuesday] = scheduler.alert(_alert(at=clock.now))
+        assert store.slots[tuesday].due_at == MIDNIGHT + DAY
+
+    def test_the_day_of_the_alert_in_the_time_zone_of_the_subscription(self, scheduler, store):
+        """Kurz vor Mitternacht ausgeloest, kurz danach verarbeitet: zaehlt fuer den Montag."""
+        late = MIDNIGHT + DAY - timedelta(minutes=10)
+        [slot_id] = scheduler.alert(_alert(at=late))
+        assert store.slots[slot_id].due_at == MIDNIGHT
+
+    def test_only_subscriptions_that_want_alerts(self, scheduler, store):
+        store.target_list = [_target(settings=DAILY)]
+        assert scheduler.alert(_alert()) == []
+
+    def test_only_the_owner_and_the_depots_of_the_subscription(self, scheduler, store):
+        assert scheduler.alert(_alert(user_id=5)) == []
+        assert scheduler.alert(_alert(depot_id=8)) == []
+        all_depots = SubscriptionSettings(
+            depot_ids=(), schedule=ALERTING.schedule, modules=ALERTING.modules, alerts=True
+        )
+        store.target_list = [_target(settings=all_depots)]
+        assert len(scheduler.alert(_alert(depot_id=8))) == 1
+        assert _requests(store)[0].depot_ids == []
+
+    def test_each_subscription_of_the_depot(self, scheduler, store):
+        store.target_list = [_target(4, settings=ALERTING), _target(6, settings=ALERTING)]
+        assert len(scheduler.alert(_alert())) == 2
+        assert {s.subscription_id for s in store.slots.values()} == {4, 6}
+
+    def test_an_alert_does_not_move_the_period_of_the_regular_reports(
+        self, scheduler, store, clock
+    ):
+        [alert] = scheduler.alert(_alert())
+        assert store.add_event(alert, "sent", 1, clock.now)
+        clock.now = MONDAY + DAY + timedelta(minutes=30)
+        [tuesday] = scheduler.tick()
+        assert store.slots[tuesday].period_from == MONDAY  # nicht ab der Sofortmeldung
+        assert scheduler.period(4, DAILY.schedule) == (MONDAY, clock.now)
+
+    def test_an_alert_covers_the_time_since_the_last_mail_of_any_kind(
+        self, scheduler, store, clock
+    ):
+        [first] = scheduler.alert(_alert())
+        assert store.add_event(first, "sent", 1, clock.now)
+        sent_at = store.slots[first].period_to
+        clock.now += DAY
+        [second] = scheduler.alert(_alert(at=clock.now))
+        assert (store.slots[second].period_from, store.slots[second].period_to) == (
+            sent_at,
+            clock.now,
+        )
+
+    def test_a_retry_keeps_hints_and_news(self, scheduler, store, clock):
+        """Der Termin einer Sofortmeldung ist Mitternacht; wiederholt wird ab dem Anlegen."""
+        [slot_id] = scheduler.alert(_alert())
+        assert scheduler.record(_failed(slot_id, 1))
+        clock.now += RETRY_DELAY
+        assert slot_id in scheduler.tick()  # dazu der regulaere Bericht von Montag
+        [retry] = [r for r in _requests(store) if r.slot_id == slot_id and r.attempt == 2]
+        assert (retry.kind, retry.modules) == ("alert", ["hints", "news"])
+
+    def test_no_retry_once_alerts_are_off(self, scheduler, store, clock):
+        [slot_id] = scheduler.alert(_alert())
+        assert scheduler.record(_failed(slot_id, 1))
+        store.target_list = [_target(settings=DAILY)]
+        clock.now += RETRY_DELAY
+        assert slot_id not in scheduler.tick()
+
+    def test_other_events_are_ignored(self, scheduler, store):
+        assert scheduler.alert(_failed(1, 1)) == []
+        assert store.slots == {}
+
+    def test_an_old_alert_is_dropped(self, scheduler, store, clock):
+        """Nach einem Ausfall des web-api: ein Anlass aelter als ein Tag gilt mit dem naechsten
+        Bericht, sonst kaemen mehrere gleiche Sofortmeldungen auf einmal."""
+        assert scheduler.alert(_alert(at=clock.now - timedelta(hours=25))) == []
+        assert store.slots == {}
+
+    def test_a_mail_since_the_alert_covers_it(self, scheduler, store, clock):
+        [monday] = scheduler.tick()  # der regulaere Bericht von Montag, 7 Uhr
+        assert store.add_event(monday, "sent", 1, clock.now)
+        assert scheduler.alert(_alert(at=MONDAY - timedelta(hours=1))) == []  # davor ausgeloest
+        assert len(scheduler.alert(_alert(at=MONDAY + timedelta(hours=3)))) == 1
+
+    def test_a_failure_is_redelivered(self, scheduler, store, monkeypatch):
+        """Ein Fehler bei einem Abo laesst das Event erneut zustellen; die anderen Abos haben
+        ihren Slot schon, ein zweites Mal aendert nichts."""
+        store.target_list = [_target(4, settings=ALERTING), _target(6, settings=ALERTING)]
+        open_slot = store.open_slot
+
+        def flaky(subscription_id, *args):
+            if subscription_id == 4:
+                raise RuntimeError("Verbindung verloren")
+            return open_slot(subscription_id, *args)
+
+        monkeypatch.setattr(store, "open_slot", flaky)
+        with pytest.raises(RuntimeError):
+            scheduler.alert(_alert())
+        assert {s.subscription_id for s in store.slots.values()} == {6}
+        monkeypatch.setattr(store, "open_slot", open_slot)
+        assert len(scheduler.alert(_alert())) == 1
+        assert sorted(s.subscription_id for s in store.slots.values()) == [4, 6]

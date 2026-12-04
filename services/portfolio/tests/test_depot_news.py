@@ -21,6 +21,7 @@ import pytest
 
 from va_contracts import new_envelope
 from va_contracts.events.v1 import (
+    ALERT_RAISED,
     ANALYSIS_COMPLETED,
     NEWS_COLLECTED,
     NEWS_MATCHED,
@@ -253,6 +254,18 @@ class TestHints:
         assert len(events) == runs + 1
         assert world.store.latest_run(depot) is not None
         assert world.store.triggers[-1] == "news"
+
+    def test_a_new_adhoc_raises_an_alert(self, world):
+        """D7.7 (BER-10): eine neue Ad-hoc-Mitteilung als Hauptthema ist Anlass einer
+        Sofortmeldung; dieselbe Meldung noch einmal nicht."""
+        depot = world.depot(ANNA, SAP)
+        before = len([e for e in world.store.events if e.type == ALERT_RAISED.type])
+        _collected(world.bus, _item(1, _link(SAP), kind="adhoc"))
+        _collected(world.bus, _item(1, _link(SAP), kind="adhoc"))
+        alerts = [e for e in world.store.events if e.type == ALERT_RAISED.type][before:]
+        assert [(a.data.depot_id, a.data.owner_user_id, a.data.adhoc) for a in alerts] == [
+            (depot, ANNA, 1)
+        ]
 
     def test_a_new_adhoc_is_a_new_hint_even_when_an_old_one_expires(self, world):
         depot = world.depot(ANNA, SAP)

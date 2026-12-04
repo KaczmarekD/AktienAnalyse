@@ -22,9 +22,11 @@ from va_portfolio.domain.funds import Fund, FundHolding
 from va_portfolio.domain.hints import (
     HINT_CATALOG,
     Ack,
+    AlertReasons,
     Hint,
     HintInput,
     TrackedHint,
+    alert_reasons,
     evaluate,
     still_acknowledged,
     track,
@@ -409,6 +411,43 @@ class TestLifecycle:
         previous = [TrackedHint(self.A02, "resolved")]
         assert track(previous, []) == []
         assert [t.status for t in track(previous, [self.A02])] == ["new"]
+
+
+class TestAlertReasons:
+    """D7.7 (BER-10): Anlass einer Sofortmeldung sind neue kritische Hinweise (auch einer, der
+    gerade kritisch wurde) und neue Ad-hoc-Mitteilungen (HIN-N01)."""
+
+    K01_WARNING = Hint("HIN-K01", SAP, "warning", 0.12, 0.10)
+    K01_CRITICAL = Hint("HIN-K01", SAP, "critical", 0.21, 0.20)
+    N01 = Hint("HIN-N01", f"{SAP}@41", "warning", 1.0)
+    A02 = Hint("HIN-A02", "depot", "info", 0.2, 0.1)
+
+    def _reasons(self, previous: list[Hint], current: list[Hint]) -> AlertReasons:
+        before = track([], previous)
+        return alert_reasons(before, track(before, current))
+
+    def test_a_new_critical_hint(self):
+        assert self._reasons([], [self.K01_CRITICAL]) == AlertReasons(critical=1, adhoc=0)
+
+    def test_a_hint_that_became_critical(self):
+        assert self._reasons([self.K01_WARNING], [self.K01_CRITICAL]).critical == 1
+
+    def test_still_critical_is_no_reason(self):
+        assert not self._reasons([self.K01_CRITICAL], [self.K01_CRITICAL, self.A02])
+
+    def test_a_new_adhoc_announcement(self):
+        assert self._reasons([], [self.N01]) == AlertReasons(critical=0, adhoc=1)
+        assert not self._reasons([self.N01], [self.N01])
+
+    def test_warnings_and_infos_are_no_reason(self):
+        assert not self._reasons([], [self.K01_WARNING, self.A02])
+
+    def test_a_resolved_critical_hint_is_no_reason(self):
+        assert not self._reasons([self.K01_CRITICAL], [])
+
+    def test_a_critical_hint_back_after_resolved(self):
+        before = track(track([], [self.K01_CRITICAL]), [])  # erledigt
+        assert alert_reasons(before, track(before, [self.K01_CRITICAL])).critical == 1
 
 
 class TestTargetAllocation:

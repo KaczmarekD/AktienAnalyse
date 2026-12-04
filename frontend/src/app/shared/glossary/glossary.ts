@@ -611,6 +611,11 @@ export const GLOSSARY = {
     label: 'Bausteine',
     tip: 'Die Teile des Berichts: Überblick, Hinweise, Scores, News, Fälligkeiten und Markt.',
   },
+  report_alerts: {
+    group: 'Berichte',
+    label: 'Sofortmeldung',
+    tip: 'Eine Mail mit Hinweisen und News, sobald ein kritischer Hinweis oder eine Ad-hoc-Mitteilung neu ist. Höchstens eine je Abo und Tag.',
+  },
   report_recipient: {
     group: 'Berichte',
     label: 'An',

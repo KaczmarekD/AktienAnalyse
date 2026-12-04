@@ -281,7 +281,7 @@ class PostgresDepotStore:
         result: dict[str, Any],
         hints: Sequence[TrackedHint],
         at: datetime,
-        event: Callable[[int], Envelope[Any]],
+        events: Callable[[int], Sequence[Envelope[Any]]],
     ) -> int:
         with session_scope(self._engine) as session:
             run_id = session.execute(
@@ -314,7 +314,8 @@ class PostgresDepotStore:
                         for t in hints
                     ],
                 )
-            self._outbox.add(session, event(run_id))
+            for event in events(run_id):
+                self._outbox.add(session, event)
         return run_id
 
     # --- D5.3: Einstellungen und Kenntnisnahme ---

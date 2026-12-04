@@ -25,7 +25,7 @@ const MONTH_DAYS = Array.from({ length: 28 }, (_, i) => i + 1);
 
 /**
  * Dialog „Neues Abo“ und „Abo ändern“ (D7.6b, BER-01, 02, 03): Termin (Art, Tag, Uhrzeit), Depots
- * (keins gewählt: alle eigenen) und Bausteine. Natives ``select`` statt ``mat-select``, damit
+ * (keins gewählt: alle eigenen), Bausteine und seit D7.7 die Sofortmeldung (BER-10). Natives ``select`` statt ``mat-select``, damit
  * Overlay-Module nicht ins Start-Bundle wandern; die Auswahl setzt ``[selected]`` je Option, denn
  * ``[value]`` am ``select`` greift, bevor die Optionen stehen. Er speichert selbst und schließt
  * sich mit dem Abo; scheitert es, bleibt er offen und nennt den Grund.
@@ -124,6 +124,16 @@ const MONTH_DAYS = Array.from({ length: 28 }, (_, i) => i + 1);
             >{{ moduleInfo[key].label }}</mat-checkbox
           >
         }
+      </fieldset>
+      <fieldset>
+        <legend>Sofortmeldung</legend>
+        <mat-checkbox
+          data-field="alerts"
+          [checked]="alerts()"
+          [matTooltip]="controls.alerts"
+          (change)="alerts.set($event.checked)"
+          >Bei neuem kritischem Hinweis oder neuer Ad-hoc-Mitteilung</mat-checkbox
+        >
       </fieldset>
       <fieldset>
         <legend>Depots</legend>
@@ -238,13 +248,14 @@ export class SubscriptionDialog {
     this.subscription ? [...this.subscription.modules] : ['overview', 'hints', 'news'],
   );
   protected readonly depotIds = signal<number[]>([...(this.subscription?.depot_ids ?? [])]);
+  protected readonly alerts = signal(this.subscription?.alerts ?? false);
   protected readonly busy = signal(false);
   protected readonly notice = signal<Notice | undefined>(undefined);
 
   protected readonly body = computed(() => ({
     depot_ids: this.depotIds(),
     modules: MODULE_KEYS.filter((key) => this.modules().includes(key)),
-    alerts: this.subscription?.alerts ?? false,
+    alerts: this.alerts(),
     schedule: this.scheduleBody(),
   }));
 

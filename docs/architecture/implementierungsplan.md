@@ -4885,5 +4885,33 @@ Pakete; D7.7 (Sofortmeldung, BER-10) ist Soll, BER-12 und BER-13 (Kann) sind nic
   und Ad-hoc-Mitteilungen, ohne Inhalte); das web-api legt für Abos mit Sofortmeldung höchstens
   einen Slot der Art `alert` je Depot und Tag an, mit den Bausteinen Hinweise und News.
 - **Review:** `/code-review high`.
+- **Umgesetzt D7.7 (04.12.2026):** wie geschnitten, ohne Migration (die Art `alert` steht seit
+  D7.3 in `identity.report_slot`), dazu:
+  - Contract `AlertRaisedV1` (`portfolio.alert.raised`, 24 h, öffentlich, nur IDs und Zahlen,
+    mindestens ein Anlass); NATS-Rechte unverändert (`va.portfolio.>`).
+  - portfolio: `alert_reasons` (kritisch neu oder kritisch geworden, neues HIN-N01), Event mit
+    dem Lauf in einer Transaktion (`save_run(events=…)`).
+  - web-api: `ReportScheduler.alert` am Event-Consumer; Termin Mitternacht in der Zeitzone des
+    Abos, Bausteine Hinweise und News, Zeitraum ab der letzten Mail gleich welcher Art; die
+    Store-Abfragen `last_sent`/`first_start` mit `kinds`, die regulären Berichte ohne
+    Sofortmeldungen. Wiederholung ab dem Anlegen und nur mit eingeschalteter Sofortmeldung.
+  - notification: Betreff, Titel und Überschrift „Sofortmeldung“; der Golden-Master des
+    Depotberichts bleibt byte-gleich.
+  - UI: Schalter „Sofortmeldung“ im `SubscriptionDialog`, Zeile auf der Karte, Glossar
+    `report_alerts`.
+  - **Review (`/code-review high`):** zwei Befunde behoben:
+    - Der Consumer des web-api prüft kein Höchstalter. Nach einem Ausfall kämen deshalb alte
+      Anlässe als mehrere gleiche Sofortmeldungen. Jetzt verfällt ein Anlass nach 24 h
+      (`ALERT_MAX_AGE`), und einen Anlass vor dem Ende der letzten Mail deckt diese ab.
+    - Ein Fehler bei einem Abo wurde nur geloggt, das Event galt trotzdem als verarbeitet. Jetzt
+      wirft `alert` nach den übrigen Abos, und JetStream stellt erneut zu.
+
+    Bewusst so gelassen: Der Schlüssel ist Abo und Tag, wie die Spezifikation es vorgibt, nicht
+    Depot und Tag.
+  - Tests: `test_contracts_v1.py`, `services/portfolio/tests/test_hints.py`
+    (`TestAlertReasons`), `test_hint_runs.py` (`TestAlerts`), `test_depot_news.py`,
+    `services/web-api/tests/test_report_slots.py` (`TestAlert`),
+    `tests/db/web_api/test_report_slots.py` (Arten), `tests/test_golden_digest.py`,
+    `reports/*.spec.ts`.
 
 **Fertig, wenn:** ein Bericht im gewählten Intervall in Mailpit ankommt (mit D7.6).

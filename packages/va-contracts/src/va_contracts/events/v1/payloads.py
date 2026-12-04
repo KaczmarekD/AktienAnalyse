@@ -310,6 +310,28 @@ class AnalysisCompletedV1(Contract):
     new: int = Field(default=0, ge=0)  # davon neu gegen den vorherigen Lauf
 
 
+class AlertRaisedV1(Contract):
+    """portfolio -> web-api (D7.7, BER-10): ein Lauf der Analyse mit einem Anlass fuer eine
+    Sofortmeldung.
+
+    ``critical``: kritische Hinweise, die neu sind oder es geworden sind; ``adhoc``: neue Ad-hoc-
+    Hinweise (HIN-N01). Nur IDs und Zahlen wie ``portfolio.analysis.completed``. Das web-api legt
+    je Abo mit Sofortmeldung hoechstens einen Slot am Tag an.
+    """
+
+    depot_id: PositiveId
+    owner_user_id: PositiveId
+    analysis_run_id: PositiveId
+    critical: int = Field(default=0, ge=0)
+    adhoc: int = Field(default=0, ge=0)
+
+    @model_validator(mode="after")
+    def _needs_a_reason(self) -> Self:
+        if self.critical + self.adhoc == 0:
+            raise ValueError("eine Sofortmeldung braucht einen kritischen oder Ad-hoc-Hinweis")
+        return self
+
+
 class PlacementsUpdatedV1(Contract):
     """scoring -> portfolio (D4.6): Aktien, sofort eingeordnet gegen den letzten Bewertungslauf.
 

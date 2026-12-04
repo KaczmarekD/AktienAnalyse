@@ -16,8 +16,10 @@ from decimal import Decimal
 
 from va_contracts import new_envelope
 from va_contracts.events.v1 import (
+    ALERT_RAISED,
     ANALYSIS_COMPLETED,
     PRICES_COMPLETED,
+    AlertRaisedV1,
     DailyCloseV1,
     PricesCompletedV1,
 )
@@ -59,6 +61,10 @@ def _depot(service: DepotService, quantity: int = 30, cash: int = 7000) -> int:
 
 def _analysis_events(store: MemoryDepotStore):
     return [e for e in store.events if e.type == ANALYSIS_COMPLETED.type]
+
+
+def _alert_events(store: MemoryDepotStore):
+    return [e for e in store.events if e.type == ALERT_RAISED.type]
 
 
 def _price(bus: InProcessBus, close: float) -> None:
@@ -140,6 +146,36 @@ class TestRuns:
         depot_id = _depot(service)
         assert store.latest_run(depot_id) is None
         assert service.hints(ANNA, depot_id) is None
+
+
+class TestAlerts:
+    """D7.7 (BER-10): Mit dem Lauf geht ``portfolio.alert.raised``, wenn ein kritischer Hinweis
+    neu ist; nur IDs und Zahlen, in derselben Transaktion wie Lauf und Analyse-Event."""
+
+    def test_a_new_critical_hint_raises_an_alert(self):
+        _, _, store, service = _setup()
+        depot_id = _depot(service)  # SAP 30 %: HIN-K01 kritisch
+        run = store.latest_run(depot_id)
+        assert run is not None
+        [alert] = _alert_events(store)
+        assert alert.data == AlertRaisedV1(
+            depot_id=depot_id, owner_user_id=ANNA, analysis_run_id=run.id, critical=1, adhoc=0
+        )
+        assert len(_analysis_events(store)) == 1
+
+    def test_no_alert_without_a_new_critical_hint(self):
+        bus, _, store, service = _setup()
+        _depot(service)
+        _price(bus, 20.0)  # K01 erledigt, ein neuer Lauf
+        assert len(_analysis_events(store)) == 2
+        assert len(_alert_events(store)) == 1  # nur der erste Lauf
+
+    def test_a_critical_hint_that_comes_back_raises_again(self):
+        bus, _, store, service = _setup()
+        _depot(service)
+        _price(bus, 20.0)
+        _price(bus, 100.0)
+        assert [e.data.critical for e in _alert_events(store)] == [1, 1]
 
 
 class TestOverRpc:

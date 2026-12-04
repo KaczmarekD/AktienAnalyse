@@ -8,6 +8,7 @@ from typing import Any
 
 from ...base import Contract
 from .payloads import (
+    AlertRaisedV1,
     AnalysisCompletedV1,
     CoverageChangedV1,
     CoverageFetchedV1,
@@ -109,6 +110,8 @@ PLACEMENTS_UPDATED = EventSpec(
 ANALYSIS_COMPLETED = EventSpec(
     "portfolio.analysis.completed", AnalysisCompletedV1, max_age=timedelta(hours=24)
 )
+# D7.7: Anlass fuer eine Sofortmeldung; nach einem Tag gilt der naechste Bericht
+ALERT_RAISED = EventSpec("portfolio.alert.raised", AlertRaisedV1, max_age=timedelta(hours=24))
 
 # D6.3: News im Takt von vier Stunden; ein alter Termin ist mit dem naechsten ueberholt
 NEWS_REQUESTED = EventSpec("marketdata.news.requested", NewsRequestedV1, max_age=timedelta(hours=4))
@@ -149,6 +152,7 @@ EVENTS: dict[str, EventSpec[Any]] = {
         COVERAGE_FETCHED,
         PLACEMENTS_UPDATED,
         ANALYSIS_COMPLETED,
+        ALERT_RAISED,
         NEWS_REQUESTED,
         NEWS_COLLECTED,
         NEWS_MATCHED,

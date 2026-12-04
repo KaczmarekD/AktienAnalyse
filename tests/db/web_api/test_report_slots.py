@@ -14,7 +14,7 @@ Mit der Rolle ``va_identity``:
 from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import pytest
 from sqlalchemy import Engine, text
@@ -26,6 +26,9 @@ from va_web_api.adapters.postgres.report_store import PostgresSubscriptionStore
 from va_web_api.adapters.postgres.slot_store import PostgresSlotStore
 from va_web_api.reports.slots import ReportScheduler, request_envelope
 from va_web_api.reports.subscriptions import SubscriptionSettings
+
+if TYPE_CHECKING:
+    from va_contracts.reports import SlotKind
 
 MONDAY = datetime(2026, 12, 7, 6, 0, tzinfo=UTC)  # 7 Uhr in Berlin
 T0 = datetime(2026, 12, 1, 10, 0, tzinfo=UTC)
@@ -63,16 +66,18 @@ def anna_sub(identity, subscriptions) -> int:
     return subscriptions.create(anna, DAILY, "active", T0).id
 
 
-def _open(store: PostgresSlotStore, sub_id: int, due: datetime = MONDAY) -> Any:
+def _open(
+    store: PostgresSlotStore, sub_id: int, due: datetime = MONDAY, kind: SlotKind = "scheduled"
+) -> Any:
     [target] = store.targets(sub_id)
     period = (due - timedelta(days=3), due)
     return store.open_slot(
         sub_id,
-        "scheduled",
+        kind,
         due,
         period,
         due + timedelta(minutes=30),
-        lambda slot_id: request_envelope(target, "scheduled", period, 1, slot_id),
+        lambda slot_id: request_envelope(target, kind, period, 1, slot_id),
     )
 
 
@@ -216,6 +221,21 @@ class TestEvents:
         waiting = store.waiting(before=MONDAY + timedelta(days=2))
         assert [s.slot.id for s in waiting] == [tuesday.id]
         assert store.waiting(before=MONDAY) == []
+
+    def test_last_sent_and_first_start_by_kind(self, store, anna_sub):
+        """D7.7: Eine Sofortmeldung verschiebt den Zeitraum der regulaeren Berichte nicht."""
+        regular = ("scheduled", "manual")
+        alert = _open(store, anna_sub, MONDAY - timedelta(days=1), "alert")
+        monday = _open(store, anna_sub)
+        store.add_event(alert.id, "sent", 1, MONDAY)
+        later = MONDAY + timedelta(days=2)
+        assert store.last_sent(anna_sub, before=later) == MONDAY - timedelta(days=1)
+        assert store.last_sent(anna_sub, before=later, kinds=regular) is None
+        assert store.first_start(anna_sub, before=later) == alert.period_from
+        assert store.first_start(anna_sub, before=later, kinds=regular) == monday.period_from
+        store.add_event(monday.id, "sent", 1, MONDAY + timedelta(hours=1))
+        assert store.last_sent(anna_sub, before=later, kinds=regular) == MONDAY
+        assert store.last_sent(anna_sub, before=later, kinds=("alert",)) == alert.period_to
 
     def test_only_appending(self, engine, store, anna_sub):
         _open(store, anna_sub)

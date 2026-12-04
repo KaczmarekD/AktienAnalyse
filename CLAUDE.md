@@ -162,7 +162,15 @@ Jeder Service hängt über einen `ReliableBus` am Bus. Er verarbeitet ein Event 
   Minute, `ReportScheduler.request_now`, 429 in derselben Minute), `GET /digests` und
   `GET /digests/{id}` (Router `api/digests.py`); `digest.sent` an `user:<id>`. Seit D7.6b
   leert „Jetzt senden“ die Outbox in `identity` gleich nach der Antwort
-  (`api.account.publish_identity_outbox`).
+  (`api.account.publish_identity_outbox`). Seit D7.7 die Sofortmeldung (BER-10): portfolio
+  schickt mit einem Lauf der Analyse `va.portfolio.alert.raised` (nur IDs und Zahlen), wenn ein
+  kritischer Hinweis neu ist oder es wurde oder eine Ad-hoc-Mitteilung (HIN-N01) neu ist
+  (`va_portfolio.domain.hints.alert_reasons`). `ReportScheduler.alert` (`handlers` am
+  Event-Consumer) legt je aktivem Abo des Besitzers mit `alerts`, das das Depot umfasst, einen
+  Slot `alert` an: Termin Mitternacht des Tages in der Zeitzone des Abos (höchstens einer je Abo
+  und Tag), Bausteine Hinweise und News, Zeitraum ab der letzten Mail gleich welcher Art. Die
+  regulären Berichte rechnen ihren Zeitraum ohne Sofortmeldungen (`REGULAR_KINDS`). Betreff
+  und Überschrift „Sofortmeldung“.
 - Rollen `va_read` (schreibgeschützte Verbindung), `va_web` und seit D1.1 `va_identity`. Die
   Zugangsdaten der Services bekommt es nie.
 - Anmeldung (D1.1, ADR-0012, `va_web_api.identity`): `POST /api/v1/auth/login` setzt ein
@@ -356,7 +364,7 @@ Depots im UI (D3.6) unter `frontend/src/app/depots/`:
 
 Berichte im UI (D7.6b) unter `frontend/src/app/reports/`: `/reports` nur mit echter Sitzung
 (`ownerGuard`), je Abo eine Karte, Dialog `SubscriptionDialog` (Termin, Bausteine, Depots,
-`If-Match`), Vorschau und Archiv im `DigestViewDialog` (Mail im `iframe` mit leerem `sandbox`,
+seit D7.7 Sofortmeldung, `If-Match`), Vorschau und Archiv im `DigestViewDialog` (Mail im `iframe` mit leerem `sandbox`,
 Muster-Klasse `.mail-frame`). Texte in `reports/controls.ts`, Begriffe in der Glossar-Gruppe
 „Berichte“.
 

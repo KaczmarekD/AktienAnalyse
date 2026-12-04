@@ -19,6 +19,8 @@ export const REPORT_CONTROLS = {
   save: 'Das Abo speichern.',
   cancel: 'Schließen, ohne zu speichern.',
   allDepots: 'Alle eigenen Depots und Beobachtungslisten, auch neue.',
+  alerts:
+    'Zusätzlich eine Mail bei einem neuen kritischen Hinweis oder einer neuen Ad-hoc-Mitteilung, höchstens eine am Tag.',
 } as const;
 
 export const STATUS: Record<ReportSubscription['status'], string> = {

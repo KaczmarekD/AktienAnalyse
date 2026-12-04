@@ -303,7 +303,7 @@ class TestRuns:
             result={"value_eur": "10.00"},
             hints=hints,
             at=T0,
-            event=event,
+            events=lambda run_id: [event(run_id)],
         )
         run = store.latest_run(depot.id)
         assert run is not None
@@ -424,7 +424,7 @@ def _run(store, depot_id: int, hints, trigger: str = "holdings") -> int:
             for rule, subject, status in hints
         ],
         at=T0,
-        event=event,
+        events=lambda run_id: [event(run_id)],
     )
 
 

@@ -22,7 +22,7 @@ from ...reports.subscriptions import SubscriptionSettings
 from .identity_models import IdentityOutbox, ReportSlot, ReportSlotEvent
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Collection
     from datetime import datetime
 
     from sqlalchemy import Engine
@@ -59,6 +59,7 @@ ORDER BY s.id
 _LAST_SENT = """
 SELECT max(sl.period_to) FROM identity.report_slot sl
 WHERE sl.subscription_id = :subscription_id AND sl.period_to <= :before
+  AND (CAST(:kinds AS text[]) IS NULL OR sl.kind = ANY(CAST(:kinds AS text[])))
   AND EXISTS (SELECT 1 FROM identity.report_slot_event e
               WHERE e.slot_id = sl.id AND e.state = 'sent')
 """
@@ -131,19 +132,35 @@ class PostgresSlotStore:
             rows = conn.execute(text(_TARGETS), {"subscription_id": subscription_id}).all()
         return [_target(row) for row in rows]
 
-    def last_sent(self, subscription_id: int, *, before: datetime) -> datetime | None:
+    def last_sent(
+        self,
+        subscription_id: int,
+        *,
+        before: datetime,
+        kinds: Collection[SlotKind] | None = None,
+    ) -> datetime | None:
+        params = {
+            "subscription_id": subscription_id,
+            "before": before,
+            "kinds": None if kinds is None else list(kinds),
+        }
         with self._engine.connect() as conn:
-            return conn.execute(
-                text(_LAST_SENT), {"subscription_id": subscription_id, "before": before}
-            ).scalar()
+            return conn.execute(text(_LAST_SENT), params).scalar()
 
-    def first_start(self, subscription_id: int, *, before: datetime) -> datetime | None:
+    def first_start(
+        self,
+        subscription_id: int,
+        *,
+        before: datetime,
+        kinds: Collection[SlotKind] | None = None,
+    ) -> datetime | None:
+        query = select(func.min(ReportSlot.period_from)).where(
+            ReportSlot.subscription_id == subscription_id, ReportSlot.due_at < before
+        )
+        if kinds is not None:
+            query = query.where(ReportSlot.kind.in_(list(kinds)))
         with self._engine.connect() as conn:
-            return conn.execute(
-                select(func.min(ReportSlot.period_from)).where(
-                    ReportSlot.subscription_id == subscription_id, ReportSlot.due_at < before
-                )
-            ).scalar()
+            return conn.execute(query).scalar()
 
     def open_slot(
         self,

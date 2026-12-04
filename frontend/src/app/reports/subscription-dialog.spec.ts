@@ -122,6 +122,21 @@ describe('SubscriptionDialog', () => {
     expect(request.request.body.modules).toEqual(['overview']);
   });
 
+  it('switches on the alert (D7.7)', async () => {
+    open();
+    expect(el<HTMLInputElement>('[data-field="alerts"] input').checked).toBe(false);
+    el('[data-field="alerts"] input').click();
+    TestBed.tick();
+    el('button[data-action="save"]').click();
+    await settle();
+    expect(TestBed.inject(HttpTestingController).expectOne(URL).request.body.alerts).toBe(true);
+  });
+
+  it('keeps the alert of a subscription', () => {
+    open({ subscription: subscription({ id: 4, alerts: true }) });
+    expect(el<HTMLInputElement>('[data-field="alerts"] input').checked).toBe(true);
+  });
+
   it('needs a time', () => {
     open();
     type('[data-field="at"]', '');
