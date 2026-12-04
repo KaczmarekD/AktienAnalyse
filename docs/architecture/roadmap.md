@@ -254,8 +254,8 @@ Details: [ui-neugestaltung.md](ui-neugestaltung.md)
 - [x] G8 Abschluss: Barrierefreiheit, hell und dunkel, schmale Bildschirme, Doku (`79a4189`,
       `642ff85`)
 - [x] Abnahme über den ganzen Stack (du, 06.11.2026)
-- [ ] G9 Start-Bundle entlasten: Hülle und Tooltip-Voreinstellungen laden nach dem Start (398 statt
-      498 kB)
+- [x] G9 Start-Bundle entlasten: Hülle und Tooltip-Voreinstellungen laden nach dem Start (398 statt
+      498 kB, `b4e763e`)
 - [ ] NAS (du): kommt mit dem nächsten Deployment (`make pull`, `make up`); die Migration `0016`
       und ihr Backfill laufen beim Start
 
