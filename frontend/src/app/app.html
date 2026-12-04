@@ -1,89 +1,98 @@
-<header class="appbar">
-  <a
-    class="brand"
-    data-brand
-    routerLink="/ranking"
-    aria-label="Value-Analyzer, zum Ranking"
-    [matTooltip]="controls.brand"
-  >
-    <svg class="brand-mark" viewBox="0 0 28 28" aria-hidden="true" focusable="false">
-      <rect x="1" y="1" width="26" height="26" rx="5" />
-      <path d="M8.5 19v-4M14 19V9M19.5 19v-7" />
-    </svg>
-    <span>Value-Analyzer</span>
-  </a>
-  <nav aria-label="Hauptnavigation">
-    @for (item of nav(); track item.path) {
+<!-- G9: Die Leiste und die Ansicht laden nach dem Start, mit ihnen Tooltip, Overlay und die
+     Voreinstellungen (shell-scope.ts); bis dahin steht die leere Leiste in derselben Höhe. -->
+@defer (on immediate) {
+  <app-shell-scope>
+    <header class="appbar">
       <a
-        [routerLink]="item.path"
-        [class.active]="section() === item.path"
-        [attr.aria-current]="section() === item.path ? 'page' : null"
-        [attr.aria-label]="item.label"
-        [matTooltip]="item.tip"
+        class="brand"
+        data-brand
+        routerLink="/ranking"
+        aria-label="Value-Analyzer, zum Ranking"
+        [matTooltip]="controls.brand"
       >
-        <app-icon [name]="item.icon" />
-        <span>{{ item.label }}</span>
+        <svg class="brand-mark" viewBox="0 0 28 28" aria-hidden="true" focusable="false">
+          <rect x="1" y="1" width="26" height="26" rx="5" />
+          <path d="M8.5 19v-4M14 19V9M19.5 19v-7" />
+        </svg>
+        <span>Value-Analyzer</span>
       </a>
-    }
-  </nav>
-  <span class="spacer"></span>
-  <span class="realtime" [attr.data-realtime]="realtime.status()">
-    @if (realtime.status() === 'offline') {
-      <span class="badge badge--muted" tabindex="0" [matTooltip]="controls.offline">
-        <app-icon name="cloud_off" />
-        offline
+      <nav aria-label="Hauptnavigation">
+        @for (item of nav(); track item.path) {
+          <a
+            [routerLink]="item.path"
+            [class.active]="section() === item.path"
+            [attr.aria-current]="section() === item.path ? 'page' : null"
+            [attr.aria-label]="item.label"
+            [matTooltip]="item.tip"
+          >
+            <app-icon [name]="item.icon" />
+            <span>{{ item.label }}</span>
+          </a>
+        }
+      </nav>
+      <span class="spacer"></span>
+      <span class="realtime" [attr.data-realtime]="realtime.status()">
+        @if (realtime.status() === 'offline') {
+          <span class="badge badge--muted" tabindex="0" [matTooltip]="controls.offline">
+            <app-icon name="cloud_off" />
+            offline
+          </span>
+        }
       </span>
-    }
-  </span>
-  @if (auth.user(); as user) {
-    <a
-      class="pill"
-      data-account
-      routerLink="/account"
-      [class.active]="onAccount()"
-      [attr.aria-current]="onAccount() ? 'page' : null"
-      [attr.aria-label]="'Konto von ' + name(user)"
-      [matTooltip]="controls['nav.account']"
-    >
-      <app-icon name="person" />
-      <span>{{ name(user) }}</span>
-    </a>
-    <button
-      class="round"
-      type="button"
-      data-action="logout"
-      aria-label="Abmelden"
-      [matTooltip]="controls['nav.logout']"
-      (click)="logout()"
-    >
-      <app-icon name="logout" size="md" />
-    </button>
-  } @else if (auth.ready() && !auth.required() && !onLogin()) {
-    <a
-      class="pill"
-      data-login
-      routerLink="/login"
-      aria-label="Anmelden"
-      [matTooltip]="controls['nav.login']"
-    >
-      <app-icon name="login" />
-      <span>Anmelden</span>
-    </a>
-  }
-  <a
-    class="help round"
-    routerLink="/glossary"
-    aria-label="Begriffe"
-    [attr.aria-current]="onGlossary() ? 'page' : null"
-    [class.active]="onGlossary()"
-    [matTooltip]="controls['nav.glossary']"
-  >
-    <app-icon name="help" size="md" />
-  </a>
-</header>
-<main>
-  <router-outlet />
-</main>
+      @if (auth.user(); as user) {
+        <a
+          class="pill"
+          data-account
+          routerLink="/account"
+          [class.active]="onAccount()"
+          [attr.aria-current]="onAccount() ? 'page' : null"
+          [attr.aria-label]="'Konto von ' + name(user)"
+          [matTooltip]="controls['nav.account']"
+        >
+          <app-icon name="person" />
+          <span>{{ name(user) }}</span>
+        </a>
+        <button
+          class="round"
+          type="button"
+          data-action="logout"
+          aria-label="Abmelden"
+          [matTooltip]="controls['nav.logout']"
+          (click)="logout()"
+        >
+          <app-icon name="logout" size="md" />
+        </button>
+      } @else if (auth.ready() && !auth.required() && !onLogin()) {
+        <a
+          class="pill"
+          data-login
+          routerLink="/login"
+          aria-label="Anmelden"
+          [matTooltip]="controls['nav.login']"
+        >
+          <app-icon name="login" />
+          <span>Anmelden</span>
+        </a>
+      }
+      <a
+        class="help round"
+        routerLink="/glossary"
+        aria-label="Begriffe"
+        [attr.aria-current]="onGlossary() ? 'page' : null"
+        [class.active]="onGlossary()"
+        [matTooltip]="controls['nav.glossary']"
+      >
+        <app-icon name="help" size="md" />
+      </a>
+    </header>
+    <main>
+      <router-outlet />
+    </main>
+  </app-shell-scope>
+} @placeholder {
+  <header class="appbar"></header>
+  <main></main>
+}
 <footer>
   <span>Quantitative Vorauswahl, keine Anlageempfehlung.</span>
   @if (version(); as version) {

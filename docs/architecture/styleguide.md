@@ -32,6 +32,8 @@
    ohne Teständerung möglich.
 7. **Das Start-Bundle bleibt unter 500 kB**, darüber bricht der Build. Was nur eine Ansicht
    braucht, importiert die Ansicht, nicht `app.config.ts` (Beispiel: `FORM_FIELD_DEFAULTS`).
+   `app.config.ts` und `app.ts` importieren nichts aus `@angular/material` außerhalb des
+   `@defer`-Blocks der Hülle (G9): Schon ein Token holt die ganze Datei mit Overlay und A11y.
 
 ## Dateien
 
@@ -180,7 +182,7 @@ deren Text das Ziel nennt, bekommen keinen.
   `TipParams` und kommen ohne die Werte allgemein aus.
 - **Texte:** höchstens zwei Sätze (200 Zeichen), erst „Was ist das?“, dann „Wie lesen?“, dann die
   Rolle im Score. Eine Abkürzung wird zuerst ausgeschrieben. Wichtiges steht nie nur im Tooltip.
-- **Technik:** `matTooltip` mit den Voreinstellungen aus `app.config.ts`; gesperrte Buttons mit
+- **Technik:** `matTooltip` mit den Voreinstellungen aus `shell-scope.ts`; gesperrte Buttons mit
   `disabledInteractive`, damit der Tooltip den Grund zeigt; keine nativen `title`.
 - **Seite „Begriffe“** (`/glossary`, Icon in der App-Leiste): alle Einträge nach Gruppen, mit Anker
   je Begriff (`/glossary#roic`) und Suche.
@@ -423,9 +425,13 @@ Braucht die Box eine eigene Schaltfläche (Konflikt mit „Neu laden“), wird s
 
 ### Voreinstellungen
 
-- **Tooltips:** `MAT_TOOLTIP_DEFAULT_OPTIONS` in `app.config.ts`: `showDelay` 400 ms,
-  `hideDelay` 0 ms, `touchendHideDelay` 2500 ms, Position oben. Aussehen über die Palette,
-  mehrzeilig und höchstens `--va-tooltip-max` breit.
+- **Tooltips:** `TOOLTIP_DEFAULTS` in `shell-scope.ts` (seit G9, vorher `app.config.ts`):
+  `showDelay` 400 ms, `hideDelay` 0 ms, `touchendHideDelay` 2500 ms, Position oben. Aussehen über
+  die Palette, mehrzeilig und höchstens `--va-tooltip-max` breit. `ShellScope` lädt mit der
+  App-Leiste nach dem Start und gilt für Leiste, Ansichten und Dialoge.
+- **Dialoge** öffnet eine Komponente unter der Hülle mit `inject(MatDialog)`. `ShellScope` stellt
+  `MatDialog` bereit, der Dialog hängt dann an der Hülle und bekommt die Voreinstellungen der
+  Tooltips. Ein Dienst in `root` öffnet keine Dialoge, dort fehlen sie.
 - **Formularfelder mit Rand:** Ansichten mit `mat-form-field` nehmen `FORM_FIELD_DEFAULTS` aus
   `shared/ui/form-field.ts` in ihre `providers`. In `app.config.ts` stünde es auch richtig, käme
   dann aber mit Angular Forms ins Start-Bundle.
@@ -436,9 +442,10 @@ Braucht die Box eine eigene Schaltfläche (Konflikt mit „Neu laden“), wird s
   der Einheit des Felds, mit Icon `error`.
 - **Selten geänderte Felder** liegen in einem geschlossenen `mat-expansion-panel` „Erweitert“.
 - **Auswahl aus wenigen Werten** (D3.6, Einheit im Depot): natives `select` mit
-  `matNativeControl` im `mat-form-field`, kein `mat-select`. `mat-select` zieht Teile von Overlay
-  und A11y in das Start-Bundle, auch wenn nur eine nachgeladene Ansicht es nutzt; beim
-  Depot-Editor waren das 9 kB.
+  `matNativeControl` im `mat-form-field`, kein `mat-select`. `mat-select` zog Teile von Overlay
+  und A11y in das Start-Bundle, auch wenn nur eine nachgeladene Ansicht es nutzte; beim
+  Depot-Editor waren das 9 kB. Seit G9 liegen Overlay und A11y nicht mehr im Start-Bundle, der
+  Grund entfällt. Die Regel bleibt, bis sie jemand bewusst ändert.
 - **Feldfehler ohne Angular Forms** (Felder mit eigenem Signal, etwa im Depot-Editor): ein
   `span.field-error` unter dem Feld. `mat-error` erscheint dort nicht, es braucht ein
   Formular-Control im Fehlerzustand.

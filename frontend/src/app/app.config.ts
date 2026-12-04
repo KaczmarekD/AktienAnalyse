@@ -6,7 +6,6 @@ import {
   provideAppInitializer,
   provideBrowserGlobalErrorListeners,
 } from '@angular/core';
-import { MAT_TOOLTIP_DEFAULT_OPTIONS, MatTooltipDefaultOptions } from '@angular/material/tooltip';
 import { provideRouter, withComponentInputBinding, withInMemoryScrolling } from '@angular/router';
 
 import { client } from './api/client.gen';
@@ -16,16 +15,9 @@ import { authInterceptor, jsonWritesInterceptor } from './shared/auth/auth.inter
 import { AuthStore } from './shared/auth/auth.store';
 import './locale';
 
-// Tooltips (Spec, Tooltips und Begriffe): erscheinen bei Hover, Fokus und langem Drücken
-const TOOLTIPS: MatTooltipDefaultOptions = {
-  showDelay: 400,
-  hideDelay: 0,
-  touchendHideDelay: 2500,
-  position: 'above',
-};
-
-// Formularfelder mit Rand setzen die Ansichten selbst (shared/ui/form-field.ts), damit das
-// Formularfeld nicht ins Start-Bundle kommt.
+// Nichts aus @angular/material: Formularfelder mit Rand setzen die Ansichten selbst
+// (shared/ui/form-field.ts), die Voreinstellungen der Tooltips und Dialoge die Hülle
+// (shell-scope.ts, G9). Hier holte schon ein Token Overlay und A11y ins Start-Bundle.
 
 export const appConfig: ApplicationConfig = {
   providers: [
@@ -45,6 +37,5 @@ export const appConfig: ApplicationConfig = {
     { provide: LOCALE_ID, useValue: 'de-DE' },
     // D1.4: fragt beim Start, wer angemeldet ist; startet den WebSocket (P4.6), sobald er darf
     provideAppInitializer(() => void inject(AuthStore)),
-    { provide: MAT_TOOLTIP_DEFAULT_OPTIONS, useValue: TOOLTIPS },
   ],
 };

@@ -1,9 +1,17 @@
 // App-Hülle (G1, docs/architecture/ui-neugestaltung.md, App-Hülle): App-Leiste mit Marke,
 // Navigation und Verbindungs-Chip, Fußzeile mit Hinweis und Version, dazu die Standardwerte
-// für Tooltips und Formularfelder.
+// für Tooltips und Formularfelder. Seit G9 laden Leiste und Ansicht nach dem Start, mit den
+// Voreinstellungen für Tooltips und Dialoge.
 import { HttpClient } from '@angular/common/http';
 import { HttpTestingController, provideHttpClientTesting } from '@angular/common/http/testing';
-import { ComponentFixture, TestBed } from '@angular/core/testing';
+import { ChangeDetectionStrategy, Component, inject } from '@angular/core';
+import {
+  ComponentFixture,
+  DeferBlockBehavior,
+  DeferBlockState,
+  TestBed,
+} from '@angular/core/testing';
+import { MatDialog } from '@angular/material/dialog';
 import { MAT_TOOLTIP_DEFAULT_OPTIONS, MatTooltip } from '@angular/material/tooltip';
 import { By } from '@angular/platform-browser';
 import { Router } from '@angular/router';
@@ -16,6 +24,7 @@ import { appConfig } from './app.config';
 import { routes } from './app.routes';
 import { AuthStore } from './shared/auth/auth.store';
 import { RealtimeService } from './shared/realtime/realtime.service';
+import { TOOLTIP_DEFAULTS } from './shell-scope';
 import { ADMIN, me } from './testing/auth';
 import { FakeWebSocket, realtimeTestingProviders } from './testing/realtime';
 import { abbreviationsWithoutExplanation, controlsWithoutTooltip } from './testing/tooltips';
@@ -49,12 +58,30 @@ async function answerStart(options: { required?: boolean; user?: Me } = {}): Pro
   await TestBed.inject(AuthStore).whenReady();
 }
 
+/** Ein Dialog mit Tooltip; er zeigt, welche Voreinstellungen seine Tooltips bekommen. */
+@Component({
+  template: '<button type="button" matTooltip="Schließt den Dialog.">Schließen</button>',
+  imports: [MatTooltip],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+class TipDialog {
+  readonly defaults = inject(MAT_TOOLTIP_DEFAULT_OPTIONS);
+}
+
+/** Lädt Leiste und Ansicht nach (G9), wie es der Browser gleich nach dem Start tut. */
+async function showShell(fixture: ComponentFixture<App>): Promise<void> {
+  for (const block of await fixture.getDeferBlocks()) {
+    await block.render(DeferBlockState.Complete);
+  }
+}
+
 /** Zeichnet die Hülle und beantwortet die Fragen beim Start, ohne auf whenStable zu warten. */
 async function render(
   options: { required?: boolean; user?: Me } = {},
 ): Promise<ComponentFixture<App>> {
   const fixture = TestBed.createComponent(App);
   fixture.detectChanges();
+  await showShell(fixture);
   TestBed.tick();
   await answerStart(options);
   await settle(fixture);
@@ -181,13 +208,42 @@ describe('App', () => {
     expect(typeof listRunsResource).toBe('function');
   });
 
-  it('sets the defaults for tooltips once', () => {
-    expect(TestBed.inject(MAT_TOOLTIP_DEFAULT_OPTIONS)).toEqual({
+  it('shows an empty bar until the shell has loaded (G9)', async () => {
+    // Von Hand: Im Test liegen Leiste und Ansicht sonst schon beim ersten Zeichnen vor
+    TestBed.configureTestingModule({ deferBlockBehavior: DeferBlockBehavior.Manual });
+    const fixture = TestBed.createComponent(App);
+    fixture.detectChanges();
+    expect(element(fixture).querySelector('header')).not.toBeNull();
+    expect(element(fixture).querySelector('header a, header button')).toBeNull();
+    expect(element(fixture).querySelector('router-outlet')).toBeNull();
+  });
+
+  it('sets the defaults for tooltips in the bar, in the views and in their dialogs (G9)', async () => {
+    expect(TOOLTIP_DEFAULTS).toEqual({
       showDelay: 400,
       hideDelay: 0,
       touchendHideDelay: 2500,
       position: 'above',
     });
+    const fixture = await render();
+    const brand = fixture.debugElement.query(By.css('header a[data-brand]'));
+    const tooltip = brand.injector.get(MatTooltip);
+    expect([tooltip.showDelay, tooltip.hideDelay, tooltip.position]).toEqual([400, 0, 'above']);
+
+    await TestBed.inject(Router).navigateByUrl('/glossary');
+    await settle(fixture);
+    const view = fixture.debugElement.query(By.css('main router-outlet + *'));
+    expect(view.injector.get(MAT_TOOLTIP_DEFAULT_OPTIONS)).toBe(TOOLTIP_DEFAULTS);
+
+    const dialog = view.injector.get(MatDialog).open(TipDialog);
+    expect(dialog.componentInstance.defaults).toBe(TOOLTIP_DEFAULTS);
+    dialog.close();
+  });
+
+  it('gives no defaults to dialogs opened from the root, so no root service opens one', () => {
+    const dialog = TestBed.inject(MatDialog).open(TipDialog);
+    expect(dialog.componentInstance.defaults.showDelay).toBe(0);
+    dialog.close();
   });
 
   it('connects the realtime service at start', async () => {
@@ -200,6 +256,7 @@ describe('App', () => {
     try {
       const fixture = TestBed.createComponent(App);
       fixture.detectChanges();
+      await showShell(fixture);
       await answerStart();
       TestBed.tick();
       const status = () => element(fixture).querySelector('[data-realtime]');
