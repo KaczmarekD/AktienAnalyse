@@ -3263,6 +3263,44 @@ ihnen brauchen (Muster-Klassen, Tabellen, Formularfelder), legt deshalb schon G1
   Screenshots hell und dunkel bei 1366 × 768 und 375 px für die Abnahme; Start-Bundle 489 kB.
 - **NAS (du):** nichts Eigenes; mit dem nächsten Deployment kommen alle G-Pakete zusammen.
 
+#### G9 Start-Bundle entlasten
+
+- **Anlass:** 498,47 von 500 kB (04.12.2026, nach F3.2b und D7.6b). Das nächste Paket mit einer
+  Zeile in der Hülle hätte den Build gebrochen.
+- **Befund:** Rund 100 kB des Start-Bundles sind Tooltip, Overlay und A11y. Sie kommen nur über
+  `MAT_TOOLTIP_DEFAULT_OPTIONS` in `app.config.ts` und `matTooltip` in der App-Leiste. esbuild teilt
+  nach Dateien: Wer nur den Token importiert, holt die ganze Datei des Tooltips mit dem Overlay ins
+  Start-Bundle. Der Rest ist Angular selbst (Core, Common, Router) und die Anmeldung.
+- **Vorgehen:**
+  - Die App-Leiste und `main` mit dem Router-Outlet laden nach dem Start
+    (`@defer (on immediate)`). Der Platzhalter ist die leere Leiste in derselben Höhe, die
+    Fußzeile bleibt.
+  - `ShellScope` (`src/app/shell-scope.ts`, lädt mit der Leiste) umschließt beide. Er stellt
+    `MAT_TOOLTIP_DEFAULT_OPTIONS` bereit, dazu `MatDialog` und `Dialog` aus dem CDK. Damit hängen
+    die Dialoge, die eine Ansicht öffnet, an der Hülle statt an der Wurzel und bekommen dieselben
+    Voreinstellungen. `app.config.ts` importiert nichts mehr aus `@angular/material`.
+  - Verworfen:
+    - Die Voreinstellungen vor dem Start laden (`await import` in `main.ts`). Das Budget zählte
+      sie nicht mehr, der Browser müsste sie aber trotzdem vor dem ersten Bild laden.
+    - Voreinstellungen in jedem Dialog: sieben Dateien, und jeder neue Dialog müsste daran denken.
+- **Test:**
+  - Vitest (`app.spec.ts`): Die Hülle zeichnet nach dem Nachladen wie bisher (Tests 1 und 2). Die
+    Voreinstellungen gelten in der Leiste, in einer Ansicht und in einem Dialog, den eine Ansicht
+    öffnet. Ein Dialog über die Wurzel bekommt sie nicht, deshalb öffnet kein Dienst in `root`
+    einen Dialog (Styleguide).
+  - Build: Das Budget `initial` bleibt bei 500 kB.
+- **Ergebnis:**
+  - Start-Bundle 398 kB statt 498 kB.
+  - Beim ersten Aufruf lädt der Browser insgesamt etwas mehr: rund 9 kB für `@defer`, auf Seiten
+    ohne Dialog (Ranking, Anmelden) dazu rund 30 kB Dialog-Code. Danach liegt alles im Cache.
+  - Overlay und A11y liegen nicht mehr im Start-Bundle. Ein `mat-select` in einer nachgeladenen
+    Ansicht kostet dort also nichts mehr.
+  - Im Start-Bundle bleibt, was `app.ts`, `app.config.ts` und ihre Importe brauchen: `AuthStore`,
+    `RealtimeService`, `shared/glossary/controls.ts` und `api/@angular/common.gen.ts`.
+- **Review:** `make ui-check`, Hülle hell und dunkel, ein Dialog mit Tooltip im Browser, E2E in
+  der CI.
+- **NAS (du):** nichts Eigenes.
+
 ### Track D – Depots, mehrere Nutzer und Bankanbindung
 
 Spezifikation: [depot/README.md](depot/README.md), Entscheidungen

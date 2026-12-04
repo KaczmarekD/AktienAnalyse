@@ -299,8 +299,10 @@ Ein Tooltip, der nur das Label wiederholt, ist Rauschen.
 
 - `matTooltip` aus Angular Material: erscheint bei Hover, bei Tastaturfokus und bei langem Drücken
   auf Touch-Geräten. Es setzt `aria-describedby` selbst.
-- Die Standardwerte stehen einmal in `app.config.ts` über `MAT_TOOLTIP_DEFAULT_OPTIONS`:
-  `showDelay` 400 ms, `hideDelay` 0 ms, `touchendHideDelay` 2500 ms, Position oben.
+- Die Standardwerte stehen einmal über `MAT_TOOLTIP_DEFAULT_OPTIONS` fest:
+  `showDelay` 400 ms, `hideDelay` 0 ms, `touchendHideDelay` 2500 ms, Position oben. Bis G9 in
+  `app.config.ts`, seit G9 in `shell-scope.ts`, damit Tooltip und Overlay nicht ins Start-Bundle
+  kommen ([G9](implementierungsplan.md#g9-start-bundle-entlasten)).
 - Das Aussehen regelt `mat.tooltip-overrides` in `styles.scss` mit Tokens. Tooltips sind
   mehrzeilig (`white-space: pre-line`) und höchstens `--va-tooltip-max` breit.
 - Gesperrte Buttons bekommen `disabledInteractive`, damit Hover und Fokus den Grund zeigen.
