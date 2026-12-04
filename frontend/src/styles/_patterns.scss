@@ -272,6 +272,16 @@ table {
   }
 }
 
+// Eine Mail im abgeschotteten iframe (sandbox=""): Sie bleibt weiß, ein eigenes Dokument, als
+// Blatt im Blatt (Spec, Flächen und Linien). Lauf-Detail und Depotberichte (D7.6b).
+.mail-frame {
+  display: block;
+  width: 100%;
+  height: 70vh;
+  border: var(--va-divider);
+  background-color: white;
+}
+
 // Tooltips: mehrzeilig, höchstens --va-tooltip-max breit (Overlay außerhalb der Komponenten)
 .mat-mdc-tooltip .mdc-tooltip__surface {
   max-width: var(--va-tooltip-max);

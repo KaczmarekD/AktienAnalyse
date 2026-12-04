@@ -96,6 +96,8 @@ async function pages(request: APIRequestContext): Promise<string[]> {
   return [
     '/depots',
     `/depots/${depots[0].id}`,
+    // D7.6b: die Berichte des Admins, ohne Abo der leere Zustand
+    '/reports',
     '/ranking',
     `/instruments/${encodeURIComponent(symbol)}`,
     '/runs',

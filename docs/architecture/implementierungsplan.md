@@ -4852,6 +4852,33 @@ Pakete; D7.7 (Sofortmeldung, BER-10) ist Soll, BER-12 und BER-13 (Kann) sind nic
     - Ohne Scheduler antworten Vorschau und „Jetzt senden“ mit 503 vor der Prüfung des Besitzes.
   - **Review (`/security-review`):** ohne Befund (Sitzung, Besitz vor jedem RPC, Nutzer immer aus
     der Sitzung, Empfänger nur aus dem Konto, Topic nur des Besitzers).
+- **Umgesetzt D7.6b (04.12.2026):** wie geschnitten, dazu:
+  - Seite `/reports` (`ReportsPage`, `ownerGuard`, in der Navigation „Berichte“ nur angemeldet):
+    je Abo eine Karte mit Termin als Satz (`describeSchedule`), Status, Depots, Bausteinen,
+    Adresse und nächstem Termin. Aktionen nach Status: Vorschau, „Jetzt senden“ (nur aktiv),
+    Bearbeiten, Pausieren oder Fortsetzen, Beenden mit Rückfrage; ein beendetes Abo hat keine.
+  - Dialog „Neues Abo“/„Abo ändern“ (`SubscriptionDialog`): Intervall, Wochentag oder Tag im
+    Monat (auch letzter Handelstag), Uhrzeit, alle N Tage ab Datum, Bausteine, Depots (keins:
+    alle eigenen). Ändern mit `If-Match`.
+  - Vorschau und Archiv im Dialog `DigestViewDialog`: die Mail im `iframe` mit leerem
+    `sandbox`, wie im Lauf-Detail. Muster-Klasse `.mail-frame` für beide (Styleguide).
+  - „Jetzt senden“ leert die Outbox in `identity` gleich nach der Antwort
+    (`publish_identity_outbox`, wie die Bestätigungsmail), nicht erst mit dem Takt von 30 s.
+  - Glossar-Gruppe „Berichte“, Icons `mail`, `send`, `pause`, `refresh`.
+  - Tests:
+    - `reports/*.spec.ts` (Karten, Aktionen je Status, Vorschau im `sandbox`, 409, 429,
+      Rückfrage beim Beenden, Archiv, Tooltips)
+    - `tests/test_digests_api.py` (Outbox gleich nach „Jetzt senden“)
+    - `frontend/e2e/reports.spec.ts`: Nutzer mit Adresse, Abo im UI, Vorschau, „Jetzt senden“,
+      Mail in Mailpit, Archiv, axe hell und dunkel; `/reports` auch in `design.spec.ts`.
+  - Gefunden beim Testen: `[value]` am nativen `select` greift, bevor die Optionen stehen; der
+    Dialog setzt `[selected]` je Option.
+  - **Review (`/code-review high`):** drei Kleinigkeiten behoben: Startdatum „alle N Tage“ in
+    Ortszeit statt UTC, ohne Uhrzeit kein Speichern (statt still 07:00), bei 503 der Grund vom
+    web-api statt „Ist der Server erreichbar?“.
+  - **Review (`/security-review`):** ohne Befund (HTML nur im `iframe` mit leerem `sandbox` und
+    der CSP der App, im Template mit Autoescape und nur `http(s)`-Links; Besitz und Nutzer aus
+    der Sitzung vor jedem Zugriff; die Outbox leert nur, was schon darin steht).
 
 **D7.7 Sofortmeldung** (BER-10, Soll)
 - **Test:** portfolio meldet `va.portfolio.alert.raised` (Depot, Zahl neuer kritischer Hinweise

@@ -15,6 +15,7 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 from typing import Any
 
 import pytest
@@ -173,6 +174,21 @@ class TestSendNow:
         [request] = world["slots"].outbox
         assert (request.data.kind, request.data.recipient) == ("manual", "a@x.de")
         assert _post(anna, f"{SUBS}/{sub}/send-now").status_code == 429
+
+    def test_the_request_leaves_the_outbox_at_once(self, anna, world, monkeypatch):
+        # D7.6b: nicht erst mit dem Takt der Outbox (30 s), wie die Bestaetigungsmail
+        sub = _subscription(anna, world, user_id=1)
+        state = anna.app.state  # type: ignore[attr-defined]
+        published: list[object] = []
+        monkeypatch.setattr(state.identity, "publish_pending", published.append)
+        state.events = SimpleNamespace(publish=lambda envelope: None)
+        try:
+            assert _post(anna, f"{SUBS}/{sub}/send-now").status_code == 202
+            assert published == [state.events.publish]
+            assert _post(anna, f"{SUBS}/{sub}/send-now").status_code == 429
+            assert len(published) == 1  # abgelehnt: nichts zu schicken
+        finally:
+            state.events = None
 
     def test_not_active_409(self, anna, world):
         sub = _subscription(anna, world, user_id=1)

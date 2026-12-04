@@ -1,0 +1,189 @@
+<app-page-header>
+  Berichte
+  <button
+    pageAction
+    matButton="filled"
+    type="button"
+    data-action="create"
+    [matTooltip]="controls.create"
+    (click)="create()"
+  >
+    <app-icon name="add" />
+    Neues Abo
+  </button>
+</app-page-header>
+<p class="intro">
+  Depotberichte per Mail: welche Depots, wann und welche Bausteine. Die Mail geht an die Adresse
+  deines Kontos. Ein Bericht beschreibt, er empfiehlt keinen Kauf und keinen Verkauf.
+</p>
+<app-notice [notice]="notice()" />
+
+@if (subscriptions(); as subscriptions) {
+  @if (subscriptions.length === 0) {
+    <app-state empty="Noch kein Abo. Lege mit „Neues Abo“ das erste an." emptyIcon="mail" />
+  } @else {
+    <div class="card-grid">
+      @for (sub of subscriptions; track sub.id) {
+        <app-section [heading]="schedule(sub)" [attr.data-subscription]="sub.id">
+          <p class="badges">
+            <span
+              class="badge"
+              [class.badge--muted]="sub.status !== 'active'"
+              data-status
+              tabindex="0"
+              [matTooltip]="statusTip[sub.status]"
+              >{{ status[sub.status] }}</span
+            >
+          </p>
+          <dl class="kv-list">
+            <dt><app-term key="report_depots" /></dt>
+            <dd data-depots>{{ depotNames(sub) }}</dd>
+            <dt><app-term key="report_modules" /></dt>
+            <dd data-modules>{{ modules(sub) }}</dd>
+            <dt><app-term key="report_recipient" /></dt>
+            <dd data-recipient>
+              @if (sub.recipient) {
+                {{ sub.recipient }}
+              } @else {
+                <a routerLink="/account" [matTooltip]="controls.account">keine Adresse</a>
+              }
+            </dd>
+            @if (sub.next_due) {
+              <dt><app-term key="next_report" /></dt>
+              <dd data-next-due>{{ sub.next_due | dayTime }}</dd>
+            }
+          </dl>
+          @if (sub.status !== 'ended') {
+            <div class="cluster actions">
+              <button
+                matButton="outlined"
+                type="button"
+                data-action="preview"
+                [disabled]="busy() === sub.id"
+                [matTooltip]="controls.preview"
+                (click)="preview(sub)"
+              >
+                Vorschau
+              </button>
+              @if (sub.status === 'active') {
+                <button
+                  matButton="outlined"
+                  type="button"
+                  data-action="send-now"
+                  [disabled]="busy() === sub.id"
+                  [matTooltip]="controls.sendNow"
+                  (click)="sendNow(sub)"
+                >
+                  <app-icon name="send" />
+                  Jetzt senden
+                </button>
+              }
+              <button
+                matButton
+                type="button"
+                data-action="edit"
+                [disabled]="busy() === sub.id"
+                [matTooltip]="controls.edit"
+                (click)="edit(sub)"
+              >
+                <app-icon name="edit" />
+                Bearbeiten
+              </button>
+              @if (sub.status === 'active') {
+                <button
+                  matButton
+                  type="button"
+                  data-action="pause"
+                  [disabled]="busy() === sub.id"
+                  [matTooltip]="controls.pause"
+                  (click)="pause(sub)"
+                >
+                  <app-icon name="pause" />
+                  Pausieren
+                </button>
+              } @else {
+                <button
+                  matButton
+                  type="button"
+                  data-action="resume"
+                  [disabled]="busy() === sub.id"
+                  [matTooltip]="controls.resume"
+                  (click)="resume(sub)"
+                >
+                  <app-icon name="play_arrow" />
+                  Fortsetzen
+                </button>
+              }
+              <button
+                matButton
+                type="button"
+                data-action="end"
+                [disabled]="busy() === sub.id"
+                [matTooltip]="controls.end"
+                (click)="end(sub)"
+              >
+                Beenden
+              </button>
+            </div>
+          }
+        </app-section>
+      }
+    </div>
+  }
+} @else {
+  <app-state [error]="subscriptionsError()" loading="Lade die Abos …" />
+}
+
+<app-section heading="Archiv" class="archive" data-archive>
+  <button
+    sectionActions
+    matButton
+    type="button"
+    data-action="refresh-archive"
+    [matTooltip]="controls.refreshArchive"
+    (click)="reloadArchive()"
+  >
+    <app-icon name="refresh" />
+    Aktualisieren
+  </button>
+  @if (digests(); as digests) {
+    @if (digests.length === 0) {
+      <app-state empty="Noch kein Bericht verschickt." emptyIcon="mail" />
+    } @else {
+      <div class="table-sheet">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th scope="col"><app-term key="report_created" /></th>
+              <th scope="col"><app-term key="report_subject" /></th>
+              <th scope="col"><app-term key="report_period" /></th>
+              <th scope="col"><app-term key="delivered" /></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (digest of digests; track digest.id) {
+              <tr [attr.data-digest]="digest.id">
+                <td>{{ digest.created_at | dayTime }}</td>
+                <td>
+                  <button
+                    matButton
+                    type="button"
+                    data-action="open-digest"
+                    [matTooltip]="controls.openDigest"
+                    (click)="open(digest)"
+                  >
+                    {{ digest.subject }}
+                  </button>
+                </td>
+                <td>{{ digest.period_from | dayTime }} bis {{ digest.period_to | dayTime }}</td>
+                <td data-delivered>{{ digest.delivered ? 'ja' : 'nein' }}</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+  } @else {
+    <app-state [error]="digestsError()" loading="Lade das Archiv …" />
+  }
+</app-section>

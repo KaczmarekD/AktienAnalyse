@@ -17,7 +17,7 @@ SRC = FRONTEND / "src"
 PAPER = SRC / "styles" / "_paper.scss"
 
 # Einzige Ausnahme außerhalb der Palette: Die Mail bringt ihr eigenes helles Layout mit
-ALLOWED = {("app/runs/run-detail-page.scss", "background-color: white;")}
+ALLOWED = {("styles/_patterns.scss", "background-color: white;")}
 
 HEX = re.compile(r"#(?:[0-9a-fA-F]{8}|[0-9a-fA-F]{6}|[0-9a-fA-F]{3,4})\b")
 FUNCTION = re.compile(r"\b(?:rgba?|hsla?|hwb|lab|lch|oklab|oklch|color)\(")

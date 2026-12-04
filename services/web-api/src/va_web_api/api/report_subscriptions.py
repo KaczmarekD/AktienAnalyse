@@ -9,7 +9,8 @@
 - Aktiv nur mit Mail-Adresse am Konto (409), ein beendetes Abo aendert sich nicht mehr (409).
 - Seit D7.6 ``…/preview`` (der Bericht bis jetzt, ohne Versand; ohne eigene aktive Depots 409)
   und ``…/send-now`` (ein Slot der Art ``manual``: ohne aktives Abo mit Adresse 409, ein zweiter
-  in derselben Minute 429). Ohne Scheduler, portfolio oder notification 503.
+  in derselben Minute 429; die Anfrage geht gleich nach der Antwort aus der Outbox). Ohne
+  Scheduler, portfolio oder notification 503.
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, Depends, Header, HTTPException, Request, Response
 
 from ..identity.service import User
 from ..models import ReportPreview, ReportSendNow, ReportSubscription, SaveReportSubscription
@@ -34,6 +35,7 @@ from ..reports.subscriptions import (
     SubscriptionSettings,
 )
 from ..rpc import NoDepots
+from .account import publish_identity_outbox
 from .auth import DepotOwner
 from .deps import NOT_FOUND, etag, if_match_version, not_found
 
@@ -262,9 +264,15 @@ def preview_report(
     },
 )
 def send_report_now(
-    user: DepotOwner, service: Service, scheduler: Scheduler, subscription_id: int
+    request: Request,
+    background: BackgroundTasks,
+    user: DepotOwner,
+    service: Service,
+    scheduler: Scheduler,
+    subscription_id: int,
 ) -> ReportSendNow:
-    """D7.6 (BER-07): den Bericht jetzt anfordern; die Mail folgt wie zu einem Termin."""
+    """D7.6 (BER-07): den Bericht jetzt anfordern; die Mail folgt wie zu einem Termin. Die
+    Anfrage geht nach der Antwort gleich aus der Outbox (D7.6b), nicht erst mit dem Takt."""
     sub = _guarded(lambda: service.get(user, subscription_id))
     try:
         slot = scheduler.request_now(sub.id)
@@ -274,6 +282,7 @@ def send_report_now(
     except TooSoon as e:
         detail = "Höchstens einmal je Minute"
         raise HTTPException(status_code=429, detail=detail) from e
+    background.add_task(publish_identity_outbox, request.app)
     return ReportSendNow(
         slot_id=slot.id,
         due_at=slot.due_at,

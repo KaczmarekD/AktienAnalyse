@@ -9529,7 +9529,7 @@
     },
     "/api/v1/report-subscriptions/{subscription_id}/send-now": {
       "post": {
-        "description": "D7.6 (BER-07): den Bericht jetzt anfordern; die Mail folgt wie zu einem Termin.",
+        "description": "D7.6 (BER-07): den Bericht jetzt anfordern; die Mail folgt wie zu einem Termin. Die\nAnfrage geht nach der Antwort gleich aus der Outbox (D7.6b), nicht erst mit dem Takt.",
         "operationId": "send_report_now",
         "parameters": [
           {

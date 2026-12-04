@@ -1,0 +1,29 @@
+// Berichte (D7.6b): nur Einmaliges, der Rest kommt aus den Mustern
+
+// Zeilenlänge des Einleitungssatzes, nur hier (wie bei den Depots)
+.intro {
+  max-width: 70ch;
+  margin: 0 0 var(--va-space-md);
+  color: var(--mat-sys-on-surface-variant);
+}
+
+app-notice {
+  display: block;
+  margin-bottom: var(--va-space-md);
+}
+
+.badges {
+  margin: 0 0 var(--va-space-sm);
+
+  .badge {
+    margin-left: 0;
+  }
+}
+
+.actions {
+  margin-top: var(--va-space-md);
+}
+
+.archive {
+  margin-top: var(--va-space-lg);
+}

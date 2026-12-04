@@ -41,6 +41,15 @@ const DEPOTS: NavItem = {
   also: [],
 };
 
+/** D7.6b: nur mit echter Sitzung; Abos gehören einer Person */
+const REPORTS: NavItem = {
+  path: '/reports',
+  label: 'Berichte',
+  icon: 'mail',
+  tip: CONTROLS['nav.reports'],
+  also: [],
+};
+
 /** D1.4: nur für Admins mit echter Sitzung */
 const USERS: NavItem = {
   path: '/admin/users',
@@ -76,15 +85,15 @@ export class App {
   protected readonly auth = inject(AuthStore);
   protected readonly controls = CONTROLS;
   /**
-   * Navigation: mit Sitzungspflicht erst nach der Anmeldung, „Depots“ nur angemeldet (D3.6),
-   * „Nutzer“ nur für Admins.
+   * Navigation: mit Sitzungspflicht erst nach der Anmeldung, „Depots“ (D3.6) und „Berichte“
+   * (D7.6b) nur angemeldet, „Nutzer“ nur für Admins.
    */
   protected readonly nav = computed(() => {
     const auth = this.auth;
     if (!auth.ready() || (auth.required() && !auth.user())) {
       return [];
     }
-    const items = auth.user() ? [DEPOTS, ...NAV] : [...NAV];
+    const items = auth.user() ? [DEPOTS, REPORTS, ...NAV] : [...NAV];
     return auth.canManageUsers() ? [...items, USERS] : items;
   });
 
@@ -102,7 +111,7 @@ export class App {
   /** Der Bereich der aktuellen Route; er ist in der Navigation markiert. */
   protected readonly section = computed(() => {
     const url = this.url();
-    return [DEPOTS, ...NAV, USERS].find((item) =>
+    return [DEPOTS, REPORTS, ...NAV, USERS].find((item) =>
       [item.path, ...item.also].some((path) => belongsTo(url, path)),
     )?.path;
   });

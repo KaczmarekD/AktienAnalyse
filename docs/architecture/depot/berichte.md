@@ -8,7 +8,8 @@
 > `identity.report_slot` und `…_event`, Migration 0039, `va_web_api.reports.slots`); die
 > Bausteine (D7.4, `va_portfolio.application.digest`, `va_contracts.digest`); Rendern und
 > Versand (D7.5, Schema `digest`, Migration 0040, `va_notification.domain.digest`); die
-> Endpunkte für Vorschau, „Jetzt senden“ und Archiv (D7.6a).
+> Endpunkte für Vorschau, „Jetzt senden“ und Archiv (D7.6a); die Seite „Berichte“ im UI
+> (D7.6b, `frontend/src/app/reports/`, Route `/reports`).
 
 ## Ausgangslage
 

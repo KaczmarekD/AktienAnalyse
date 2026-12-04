@@ -12,7 +12,8 @@ import {
 // Routenparameter kommen als Inputs in die Seiten (withComponentInputBinding, app.config.ts).
 // D1.4: Die Ansichten schützt authGuard (mit Sitzungspflicht nur angemeldet), das eigene Konto
 // und die Nutzerverwaltung brauchen immer eine echte Sitzung. D3.6: die Depots ebenso
-// (ownerGuard); die Startseite führt Angemeldete zu „Meine Depots“ (startGuard).
+// (ownerGuard); die Startseite führt Angemeldete zu „Meine Depots“ (startGuard). D7.6b: die
+// Berichte ebenso.
 export const routes: Routes = [
   { path: '', pathMatch: 'full', canActivate: [startGuard], children: [] },
   {
@@ -26,6 +27,13 @@ export const routes: Routes = [
     title: 'Depot · Value-Analyzer',
     canActivate: [ownerGuard],
     loadComponent: () => import('./depots/depot-page').then((m) => m.DepotPage),
+  },
+  {
+    // D7.6b: Depotberichte, nur mit echter Sitzung wie die Depots
+    path: 'reports',
+    title: 'Berichte · Value-Analyzer',
+    canActivate: [ownerGuard],
+    loadComponent: () => import('./reports/reports-page').then((m) => m.ReportsPage),
   },
   {
     path: 'ranking',

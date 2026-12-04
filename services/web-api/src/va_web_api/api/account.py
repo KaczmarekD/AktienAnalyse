@@ -126,13 +126,14 @@ def update_profile(
                 headers={"Retry-After": str(e.retry_after_seconds)},
             ) from e
         # Erst nach der Antwort: Ist NATS langsam, wartet die Anfrage nicht darauf
-        background.add_task(publish_confirmations, request.app)
+        background.add_task(publish_identity_outbox, request.app)
     return me_of(identity.set_display_name(user, body.display_name), identity)
 
 
-def publish_confirmations(app: FastAPI) -> None:
-    """Schickt die Bestaetigungsmail gleich los, sobald der Event-Bus laeuft; sonst holt
-    der Takt des web-api sie aus der Outbox (``main._keep_identity_outbox``)."""
+def publish_identity_outbox(app: FastAPI) -> None:
+    """Leert die Outbox in ``identity`` gleich, sobald der Event-Bus laeuft: die
+    Bestaetigungsmail (D1.6) und seit D7.6b „Jetzt senden“. Sonst holt der Takt des web-api sie
+    (``main._keep_identity_outbox``)."""
     events = getattr(app.state, "events", None)
     identity = getattr(app.state, "identity", None)
     if events is None or identity is None:

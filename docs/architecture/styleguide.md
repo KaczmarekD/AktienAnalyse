@@ -148,7 +148,8 @@ Tabellen sind tabellarisch, das setzt `_patterns.scss` für jede Tabelle, `.num`
   `progress_activity`, `play_arrow`, `download`, `content_copy`, `search`, `view_column`,
   `arrow_back`, `arrow_upward`, `arrow_downward`, `cloud_off`, `close`, `expand_more`, `edit`,
   seit D1.4 `person`, `logout`, `login`, `group`, seit D3.6 `account_balance_wallet`, `add`,
-  `delete`, `upload`, `archive`, `unarchive`. Ein neues Icon kommt zuerst in diese Liste.
+  `delete`, `upload`, `archive`, `unarchive`, seit D7.6b `mail`, `send`, `pause`, `refresh`. Ein
+  neues Icon kommt zuerst in diese Liste.
 - Icons sind Schmuck (`aria-hidden`). Steht eins allein in einem Icon-Button, braucht der Button
   `aria-label` und Tooltip mit demselben Text.
 
@@ -467,6 +468,7 @@ Braucht die Box eine eigene Schaltfläche (Konflikt mit „Neu laden“), wird s
 | `.divided-list` | Liste (`ul`) mit Trennlinien | Profile, Versionen |
 | `.table-sheet` | legt eine Tabelle als Blatt auf den Tisch, scrollt unter `$narrow` waagrecht | Ranking |
 | `.data-table` | schlichte HTML-Tabelle ohne `mat-table` | Vorschau im Profil-Editor |
+| `.mail-frame` | eine Mail im `iframe` mit leerem `sandbox`, weiß wie die Mail selbst, 70 % der Fensterhöhe | Mail im Lauf-Detail, Depotbericht (D7.6b) |
 
 Sortierbare Spaltenköpfe tragen den Tooltip am Kopf selbst (Text aus dem Glossar plus „Klick
 sortiert.“), nicht sortierbare ein `app-term`. Zahlenspalten sind `.num`. Klebt der Kopf, beginnt er

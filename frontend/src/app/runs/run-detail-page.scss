@@ -32,12 +32,3 @@ app-notice,
   font: var(--mat-sys-body-small);
   white-space: pre-wrap;
 }
-
-// Die Mail bleibt weiß: ein eigenes Dokument, als Blatt im Blatt (Spec, Flächen und Linien).
-// Die Höhe gilt nur für diese Vorschau.
-iframe {
-  width: 100%;
-  height: 70vh;
-  border: var(--va-divider);
-  background-color: white;
-}

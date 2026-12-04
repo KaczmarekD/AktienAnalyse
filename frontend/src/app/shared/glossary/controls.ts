@@ -8,6 +8,8 @@ export type ControlText = string | ((n: number) => string);
 export const CONTROLS = {
   // D3.6: nur mit Anmeldung
   'nav.depots': 'Deine Depots und Beobachtungslisten mit Wert und Positionen.',
+  // D7.6b: nur mit Anmeldung
+  'nav.reports': 'Depotberichte per Mail abonnieren, ansehen und das Archiv lesen.',
   'nav.ranking': 'Alle Titel nach Composite, mit Filtern und Kennzahlen.',
   'nav.runs': 'Verlauf aller Läufe, neuen Lauf starten, Mails ansehen.',
   'nav.profiles': 'Gewichte und Faktoren des Scorings ansehen und ändern.',

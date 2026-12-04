@@ -13,6 +13,7 @@ export const GROUPS = [
   'Läufe',
   'Profile',
   'Depots',
+  'Berichte',
 ] as const;
 
 export type GlossaryGroup = (typeof GROUPS)[number];
@@ -593,6 +594,52 @@ export const GLOSSARY = {
     group: 'Depots',
     label: 'zur Kenntnis genommen',
     tip: 'Ausgeblendeter Hinweis. Er erscheint wieder, wenn er schwerer wird oder sich der Wert deutlich verschlechtert.',
+  },
+  // D7.6b: Depotberichte
+  report_subscription: {
+    group: 'Berichte',
+    label: 'Abo',
+    tip: 'Ein Depotbericht per Mail zu festen Terminen. Er beschreibt Depots, Hinweise und News und empfiehlt nichts.',
+  },
+  report_depots: {
+    group: 'Berichte',
+    label: 'Depots',
+    tip: 'Welche eigenen Depots der Bericht zusammenfasst. Ohne Auswahl alle eigenen, auch neue.',
+  },
+  report_modules: {
+    group: 'Berichte',
+    label: 'Bausteine',
+    tip: 'Die Teile des Berichts: Überblick, Hinweise, Scores, News, Fälligkeiten und Markt.',
+  },
+  report_recipient: {
+    group: 'Berichte',
+    label: 'An',
+    tip: 'Die bestätigte Mail-Adresse deines Kontos. Ändern lässt sie sich im Konto.',
+  },
+  next_report: {
+    group: 'Berichte',
+    label: 'Nächster Bericht',
+    tip: 'Der nächste Termin, nur solange das Abo aktiv ist. Termine fallen auf Handelstage, Montag bis Freitag.',
+  },
+  report_created: {
+    group: 'Berichte',
+    label: 'Erstellt',
+    tip: 'Wann der Bericht zusammengestellt wurde.',
+  },
+  report_subject: {
+    group: 'Berichte',
+    label: 'Betreff',
+    tip: 'Der Betreff der Mail.',
+  },
+  report_period: {
+    group: 'Berichte',
+    label: 'Zeitraum',
+    tip: 'Vom letzten Bericht bis zu diesem, höchstens 92 Tage. Ohne früheren Bericht ab dem vorigen Termin.',
+  },
+  delivered: {
+    group: 'Berichte',
+    label: 'Zugestellt',
+    tip: 'Ob der Mail-Server die Mail angenommen hat. Scheitert der Versand, versucht der Server es bis zu dreimal.',
   },
 } satisfies Record<string, GlossaryEntry>;
 

@@ -160,7 +160,9 @@ Jeder Service hängt über einen `ReliableBus` am Bus. Er verarbeitet ein Event 
   Seit D7.6a `…/{id}/preview` (RPCs `portfolio.digests.prepare` und
   `notification.digests.render`, `RemoteDigests`), `…/{id}/send-now` (Slot `manual` auf die
   Minute, `ReportScheduler.request_now`, 429 in derselben Minute), `GET /digests` und
-  `GET /digests/{id}` (Router `api/digests.py`); `digest.sent` an `user:<id>`.
+  `GET /digests/{id}` (Router `api/digests.py`); `digest.sent` an `user:<id>`. Seit D7.6b
+  leert „Jetzt senden“ die Outbox in `identity` gleich nach der Antwort
+  (`api.account.publish_identity_outbox`).
 - Rollen `va_read` (schreibgeschützte Verbindung), `va_web` und seit D1.1 `va_identity`. Die
   Zugangsdaten der Services bekommt es nie.
 - Anmeldung (D1.1, ADR-0012, `va_web_api.identity`): `POST /api/v1/auth/login` setzt ein
@@ -351,6 +353,12 @@ Depots im UI (D3.6) unter `frontend/src/app/depots/`:
 - Texte in `depots/controls.ts`, Begriffe in der Glossar-Gruppe „Depots“, Beträge über die
   Pipes `eur` und `dec`.
 - Live-Aktualisierung über `user:<id>` fehlt noch.
+
+Berichte im UI (D7.6b) unter `frontend/src/app/reports/`: `/reports` nur mit echter Sitzung
+(`ownerGuard`), je Abo eine Karte, Dialog `SubscriptionDialog` (Termin, Bausteine, Depots,
+`If-Match`), Vorschau und Archiv im `DigestViewDialog` (Mail im `iframe` mit leerem `sandbox`,
+Muster-Klasse `.mail-frame`). Texte in `reports/controls.ts`, Begriffe in der Glossar-Gruppe
+„Berichte“.
 
 **Gestaltung des UI nach dem Styleguide** ([docs/architecture/styleguide.md](docs/architecture/styleguide.md)):
 Farben nur aus `--mat-sys-*`, ihre Werte stehen allein in der Papier-Palette

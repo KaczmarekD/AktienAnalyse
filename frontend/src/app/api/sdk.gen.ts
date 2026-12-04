@@ -1647,7 +1647,8 @@ export const resumeReportSubscription = <ThrowOnError extends boolean = false>(
 /**
  * Send Report Now
  *
- * D7.6 (BER-07): den Bericht jetzt anfordern; die Mail folgt wie zu einem Termin.
+ * D7.6 (BER-07): den Bericht jetzt anfordern; die Mail folgt wie zu einem Termin. Die
+ * Anfrage geht nach der Antwort gleich aus der Outbox (D7.6b), nicht erst mit dem Takt.
  */
 export const sendReportNow = <ThrowOnError extends boolean = false>(
   options: Options<SendReportNowData, ThrowOnError>,
