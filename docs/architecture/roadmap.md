@@ -316,7 +316,7 @@ Spezifikation: [depot/README.md](depot/README.md). Details:
   - [x] D6.5 Endpunkte und Ansicht „News“ (`c3305bf`; `…/news`, `…/news/read`, `GET /securities/{isin}/news` mit RPC `portfolio.securities.news`, Bereich „News“ im Depot und in Beobachtungslisten, Playwright mit axe; Security-Review ohne Befund; keine Migration; NAS: nichts Neues in der `.env`)
   - [x] D6.6 GDELT als Ersatzquelle (Soll) (`2cfd7b1`; `GdeltNews` als Ersatzquelle nur für Aktien ohne Treffer bei yfinance, Namensabgleich über die Schlagzeile, ein 429 beendet den Abruf; keine Migration; NAS: optional `NEWS_GDELT=false` in der `.env`)
   - [ ] D6.7 EQS-Postfach per IMAP (Soll, braucht ein Postfach)
-- [ ] D7 Berichte mit eigenem Intervall (geschnitten am 02.12.2026, Implementierungsplan)
+- [x] D7 Berichte mit eigenem Intervall (geschnitten am 02.12.2026, Implementierungsplan)
   - [x] D7.1 Termine (`2ee3724`; `ReportScheduleV1`, `va_web_api.reports.schedule`: Handelstage Mo bis Fr, Ortszeit des Abos, `REPORT_GRACE` 6 h, Zeitraum ab dem letzten Bericht, höchstens 92 Tage; keine Migration, nichts für die NAS)
   - [x] D7.2 Abos (`0131b04`; `identity.report_subscription` und `…_version`, Migration 0038, `/report-subscriptions` mit `If-Match`, pausieren, fortsetzen, beenden; nur eigene Depots, aktiv nur mit Mail-Adresse; Export und Löschkommando; NAS: nichts Neues in der `.env`)
   - [x] D7.3 Scheduler und Slots (`a942a0e`; `identity.report_slot` und `…_event`, Migration 0039, `ReportScheduler` im Takt der Runs, `priv.va.digest.run.requested` über die Outbox in `identity`, höchstens drei Versuche, Consumer `portfolio-private` mit genauem Filter; NAS: `docker compose restart nats` für die neuen Rechte, nichts Neues in der `.env`)
@@ -324,7 +324,7 @@ Spezifikation: [depot/README.md](depot/README.md). Details:
   - [x] D7.5 notification rendert und versendet (`90b2bb4`; Schema `digest`, Migration 0040, Template mit Golden-Master, CSV der Positionen, `va.notification.digest.sent`, Archiv per RPC, Löschkommando; NAS: nichts Neues in der `.env`, notification passt `notification-private` beim Start selbst an)
   - [x] D7.6a Endpunkte (`0b1209c`; `…/preview` über RPCs `portfolio.digests.prepare` und `notification.digests.render`, `…/send-now` als Slot `manual` auf die Minute, `GET /digests` und `/digests/{id}`, `digest.sent` an `user:<id>`; keine Migration, nichts für die NAS)
   - [x] D7.6b Ansicht „Berichte“ und E2E bis Mailpit (`1ff4343`; `/reports` mit Abos, Dialog, Vorschau und Archiv im abgeschotteten iframe, „Jetzt senden“ leert die Outbox in `identity` sofort, Playwright mit axe bis zur Mail in Mailpit; keine Migration, nichts für die NAS)
-  - [ ] D7.7 Sofortmeldung (Soll)
+  - [x] D7.7 Sofortmeldung (Soll) (`56c763b`; `va.portfolio.alert.raised` bei neuem kritischem Hinweis oder neuer Ad-hoc-Mitteilung, je Abo höchstens eine am Tag mit Hinweisen und News, Schalter im Abo-Dialog; keine Migration, nichts für die NAS)
 - [ ] D8 depot-gateway, Port `DepotSource`, Datei-Adapter 🔒
 - [ ] D9 DKB über FinTS 🔒
 - [ ] NAS (du): HTTPS einrichten (mit D1), neue Passwörter der Rollen in die `.env` (je Stufe)
