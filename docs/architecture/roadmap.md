@@ -322,7 +322,7 @@ Spezifikation: [depot/README.md](depot/README.md). Details:
   - [x] D7.3 Scheduler und Slots (`a942a0e`; `identity.report_slot` und `…_event`, Migration 0039, `ReportScheduler` im Takt der Runs, `priv.va.digest.run.requested` über die Outbox in `identity`, höchstens drei Versuche, Consumer `portfolio-private` mit genauem Filter; NAS: `docker compose restart nats` für die neuen Rechte, nichts Neues in der `.env`)
   - [x] D7.4 portfolio stellt den Bericht zusammen (`b90366c`; Consumer `portfolio-private`, `DigestBuilder` mit Überblick, Hinweisen, Scores, News, Fälligkeiten und Markt, `priv.va.portfolio.digest.prepared`, `StreamTampered`; keine Migration; NAS: `docker compose restart nats` für die neuen Rechte)
   - [x] D7.5 notification rendert und versendet (`90b2bb4`; Schema `digest`, Migration 0040, Template mit Golden-Master, CSV der Positionen, `va.notification.digest.sent`, Archiv per RPC, Löschkommando; NAS: nichts Neues in der `.env`, notification passt `notification-private` beim Start selbst an)
-  - [ ] D7.6a Endpunkte (Vorschau, „Jetzt senden“, Archiv)
+  - [x] D7.6a Endpunkte (`0b1209c`; `…/preview` über RPCs `portfolio.digests.prepare` und `notification.digests.render`, `…/send-now` als Slot `manual` auf die Minute, `GET /digests` und `/digests/{id}`, `digest.sent` an `user:<id>`; keine Migration, nichts für die NAS)
   - [ ] D7.6b Ansicht „Berichte“ und E2E bis Mailpit
   - [ ] D7.7 Sofortmeldung (Soll)
 - [ ] D8 depot-gateway, Port `DepotSource`, Datei-Adapter 🔒
