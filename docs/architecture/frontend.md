@@ -15,7 +15,7 @@
 | WebSocket-Typen | aus den Pydantic-Modellen in `va-contracts` (JSON-Schema → TypeScript) | eine Quelle für Python und TypeScript |
 | UI-Bibliothek | Angular Material (entschieden am 31.10.2026) | vom Angular-Team, zieht mit jeder Angular-Version mit; die Tabelle mit Sortierung und Filtern reicht für 90 Titel, ein Grid wie AG Grid ist nicht nötig |
 | Gestaltung | [Styleguide](styleguide.md), verbindlich; Papier-Design nach [ui-neugestaltung.md](ui-neugestaltung.md) | Graustufen nur in `src/styles/_paper.scss`, Tokens und Muster-Klassen unter `src/styles/`, gemeinsame Komponenten unter `src/app/shared/ui/`, Begriffe und Tooltips aus `src/app/shared/glossary/` |
-| Bundle | Start-Bundle höchstens 500 kB, darüber bricht der Build (`angular.json`, Budget `initial`) | Seiten laden einzeln (`loadComponent`). zod lädt nur mit den Seiten, die den erzeugten Client mit Prüfung nutzen (Profil-Editor, Läufe); die deutschen Meldungen setzt `shared/zod-de.ts`, nur die Ansichten mit Formular importieren es. Stand 06.11.2026 nach Track G: 489 kB |
+| Bundle | Start-Bundle höchstens 500 kB, darüber bricht der Build (`angular.json`, Budget `initial`) | Seiten laden einzeln (`loadComponent`). zod lädt nur mit den Seiten, die den erzeugten Client mit Prüfung nutzen (Profil-Editor, Läufe); die deutschen Meldungen setzt `shared/zod-de.ts`, nur die Ansichten mit Formular importieren es. App-Leiste und Ansicht laden nach dem Start (`@defer`), mit ihnen Tooltip, Overlay und die Voreinstellungen (`shell-scope.ts`, G9). Stand 04.12.2026 nach G9: 398 kB (vorher 498 kB) |
 
 ## Ansichten
 

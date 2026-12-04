@@ -1,7 +1,7 @@
 import { ViewportScroller } from '@angular/common';
 import { ChangeDetectionStrategy, Component, computed, inject } from '@angular/core';
 import { toSignal } from '@angular/core/rxjs-interop';
-import { MatTooltipModule } from '@angular/material/tooltip';
+import { MatTooltip } from '@angular/material/tooltip';
 import { NavigationEnd, Router, RouterLink, RouterOutlet } from '@angular/router';
 import { filter, map } from 'rxjs';
 
@@ -9,7 +9,9 @@ import type { Me } from './api/types.gen';
 import { AuthStore } from './shared/auth/auth.store';
 import { CONTROLS } from './shared/glossary/controls';
 import { RealtimeService } from './shared/realtime/realtime.service';
-import { AppIcon, IconName } from './shared/ui/icon';
+import { AppIcon } from './shared/ui/icon';
+import type { IconName } from './shared/ui/icon';
+import { ShellScope } from './shell-scope';
 
 interface NavItem {
   path: string;
@@ -70,12 +72,15 @@ function belongsTo(url: string, path: string): boolean {
  * App-Hülle (Spec, App-Hülle): App-Leiste mit Marke, Navigation und Verbindungs-Chip (P4.6),
  * darunter die Ansicht der Route, unten der Hinweis und die Programmversion. Seit D1.4 rechts der
  * eigene Name (zum Konto) und „Abmelden“; ohne Sitzungspflicht stattdessen „Anmelden“. Mit
- * Sitzungspflicht und ohne Anmeldung keine Navigation. Kein Menü von Material: Es passte nicht
- * mehr ins Start-Bundle (Grenze 500 kB).
+ * Sitzungspflicht und ohne Anmeldung keine Navigation.
+ *
+ * Seit G9 laden Leiste und Ansicht nach dem Start (`@defer`) im `ShellScope`, der Tooltips und
+ * Dialogen ihre Voreinstellungen gibt. Was nur dort vorkommt (Tooltip, Icons), steht nicht im
+ * Start-Bundle; die Klasse selbst schon.
  */
 @Component({
   selector: 'app-root',
-  imports: [AppIcon, MatTooltipModule, RouterLink, RouterOutlet],
+  imports: [AppIcon, MatTooltip, RouterLink, RouterOutlet, ShellScope],
   templateUrl: './app.html',
   styleUrl: './app.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,

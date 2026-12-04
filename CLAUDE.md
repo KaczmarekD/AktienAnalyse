@@ -347,11 +347,14 @@ und `protocol.ts` ändern sich im selben Commit. Anmeldung (D1.4) unter `fronten
 - Guards schützen die Routen (`authGuard`, `sessionGuard`, `adminGuard`, `loginGuard`).
 - `authInterceptor` macht aus jedem 401 „Sitzung abgelaufen“. `jsonWritesInterceptor` schickt
   schreibende Anfragen ohne Inhalt als `{}` mit JSON-Header, sonst lehnt das web-api sie ab (415).
-- Das Start-Bundle liegt knapp unter der Grenze von 500 kB: Der Store nutzt die Request-Bausteine
-  ohne zod, die Seiten Anmelden, Konto und Nutzer laden nach und haben ihre Tooltips in
-  `shared/auth/controls.ts`. Achtung: Was eine nachgeladene Seite aus `api/@angular/common.gen.ts`
-  oder aus Modulen der Hülle (Overlay, A11y) nutzt, landet trotzdem im Start-Bundle, weil die Hülle
-  dieselben Module lädt. Deshalb natives `select` statt `mat-select`.
+- Start-Bundle (Grenze 500 kB, seit G9 rund 400 kB): Der Store nutzt die Request-Bausteine ohne
+  zod, die Seiten Anmelden, Konto und Nutzer laden nach und haben ihre Tooltips in
+  `shared/auth/controls.ts`. App-Leiste und Ansicht laden nach dem Start (`@defer`) im
+  `ShellScope` (`shell-scope.ts`). Er gibt Tooltips und Dialogen ihre Voreinstellungen, deshalb
+  öffnet kein Dienst in `root` einen Dialog. Achtung: esbuild teilt nach Dateien. Was `app.ts`
+  oder `app.config.ts` importiert, landet mit der ganzen Datei im Start-Bundle, etwa
+  `api/@angular/common.gen.ts` über den Store. Ein Token aus `@angular/material` holte früher Overlay
+  und A11y mit.
 
 Depots im UI (D3.6) unter `frontend/src/app/depots/`:
 - `/depots` („Meine Depots“, Startseite nach der Anmeldung über `startGuard`) und
