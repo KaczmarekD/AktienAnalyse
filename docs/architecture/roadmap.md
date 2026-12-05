@@ -330,7 +330,7 @@ Spezifikation: [depot/README.md](depot/README.md). Details:
 - [ ] D8 depot-gateway, Port `DepotSource`, Datei-Adapter 🔒 (geschnitten am 04.12.2026, Implementierungsplan)
   - [x] D8.1 Port `DepotSource` und normierter Bestand (04.12.2026)
   - [x] D8.2 Datei-Adapter Portfolio Performance (`24180e8`; Vermögensaufstellung als CSV, synthetische Proben, `bond_nominal_per_piece`; keine Migration, nichts für die NAS)
-  - [ ] D8.3 Dienst depot-gateway (eigener Container, signierte Anfragen)
+  - [x] D8.3 Dienst depot-gateway (eigener Container, signierte Anfragen) (`68f0475`; keine Migration; NAS: `NATS_DEPOT_GATEWAY_PASSWORD` und `BANK_RPC_KEY` in die `.env`, `docker compose restart nats`)
   - [ ] D8.4 Import über den Port (web-api, portfolio)
   - [ ] D8.5 Ansicht und Abnahme
 - [ ] D9 DKB über FinTS 🔒
