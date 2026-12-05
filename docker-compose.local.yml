@@ -98,6 +98,15 @@ services:
     restart: "no"
     entrypoint: ["python", "-m", "va_portfolio"]
 
+  # D8.3: depot-gateway steht nicht im App-Image, lokal aus seiner eigenen Stufe gebaut
+  depot-gateway:
+    container_name: value-analyzer-local-depot-gateway
+    image: va-depot-gateway:local
+    build:
+      context: .
+      target: depot-gateway
+    restart: "no"
+
   mailpit:
     # Postfach im Browser; nimmt jede Mail an und verschickt nichts
     image: axllent/mailpit:v1.31.6

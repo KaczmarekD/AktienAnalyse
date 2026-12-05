@@ -261,6 +261,8 @@ def test_only_the_web_api_reads_messages_from_the_stream(service):
         ("scoring", "_INBOX.>"),
         ("web-api", "_INBOX.scoring.>"),
         ("portfolio", "_INBOX.web-api.>"),
+        ("depot-gateway", "_INBOX.web-api.>"),  # D8.3
+        ("web-api", "_INBOX.depot-gateway.>"),
     ],
 )
 def test_no_service_reads_a_foreign_inbox(service, inbox):
@@ -554,6 +556,11 @@ class TestRpc:
             ("market-data", "rpc.va.>"),
             ("market-data", "rpc.va.scoring.>"),
             ("web-api", "rpc.va.scoring.>"),
+            # D8.3: Bestaende aus Dateien beantwortet nur depot-gateway, und nur die
+            ("portfolio", "rpc.va.bank.>"),
+            ("web-api", "rpc.va.bank.>"),
+            ("depot-gateway", "rpc.va.portfolio.>"),
+            ("depot-gateway", "rpc.va.>"),
         ],
     )
     def test_nobody_answers_for_someone_else(self, service, subject):
@@ -573,3 +580,154 @@ class TestRpc:
                 assert await c.violations()
 
         _run(scenario)
+
+
+BANK_KEY = "b" * 40
+
+
+class SpyRpc:
+    """Die Handler von depot-gateway, die mitschreiben, ob eine Anfrage bis zu ihnen kam."""
+
+    def __init__(self) -> None:
+        from va_depot_gateway.entrypoints.rpc import BankRpc
+        from va_depot_gateway.entrypoints.service import default_sources
+
+        self.rpc = BankRpc(default_sources())
+        self.calls: list[str] = []
+
+    def sources(self, request: Any) -> Any:
+        self.calls.append("sources")
+        return self.rpc.sources(request)
+
+    def parse_file(self, request: Any) -> Any:
+        self.calls.append("parse_file")
+        return self.rpc.parse_file(request)
+
+
+class TestBank:
+    """D8.3: depot-gateway empfaengt nur ``rpc.va.bank.>`` und sendet nur Antworten, ohne
+    Stream und ohne Events; fragen darf dort nur das web-api. Eine Nachricht, die JetStream an
+    ``rpc.va.bank.file.parse`` zustellt (offen aus D1.5), bewirkt nichts: Ihr fehlt die
+    gueltige Signatur, und eine wiederholte Signatur gilt nicht noch einmal."""
+
+    PARSE = "rpc.va.bank.file.parse"
+
+    def test_starts_without_stream_or_consumer(self):
+        from va_platform.nats.bus import NatsBus
+
+        def start_and_stop() -> None:
+            bus = NatsBus(url("depot-gateway"), consumers=(), streams=())
+            bus.start()
+            bus.close()
+
+        async def scenario() -> None:
+            await asyncio.to_thread(start_and_stop)
+
+        _run(scenario)
+
+    def test_the_web_api_asks_and_depot_gateway_answers(self):
+        async def scenario() -> None:
+            async with Connection("depot-gateway") as gateway:
+                await TestRpc._serve(gateway, self.PARSE)
+                async with Connection("web-api") as web:
+                    answer = await web.nc.request(self.PARSE, b"ping", timeout=TIMEOUT * 3)
+                    assert answer.data == b"pong"
+                    assert not await web.violations()
+                assert not await gateway.violations()
+
+        _run(scenario)
+
+    @pytest.mark.parametrize("service", [*(s for s in SERVICES if s != "web-api"), "depot-gateway"])
+    def test_only_the_web_api_asks(self, service):
+        async def scenario() -> None:
+            async with Connection(service) as c:
+                with pytest.raises(Exception):  # noqa: B017, PT011
+                    await c.nc.request("rpc.va.bank.sources", b"{}", timeout=TIMEOUT)
+                assert await c.violations()
+
+        _run(scenario)
+
+    @pytest.mark.parametrize("subject", ["va.>", "priv.va.>", "live.va.>", "_INBOX.web-api.>"])
+    def test_depot_gateway_reads_nothing_else(self, subject):
+        async def scenario() -> None:
+            async with Connection("depot-gateway") as c:
+                await c.nc.subscribe(subject)
+                assert await c.violations()
+
+        _run(scenario)
+
+    @pytest.mark.parametrize(
+        "subject",
+        [
+            "va.screening.run.failed",
+            "priv.va.bank.holdings.fetched",
+            "rpc.va.portfolio.depots.list",
+            "live.va.bank.sync.progressed",
+            "$JS.API.INFO",
+            "$JS.API.STREAM.CREATE.VA_EVENTS",
+        ],
+    )
+    def test_depot_gateway_sends_nothing_but_answers(self, subject):
+        async def scenario() -> None:
+            async with Connection("depot-gateway") as c:
+                await c.nc.publish(subject, b"{}")
+                assert await c.violations()
+
+        _run(scenario)
+
+    def test_a_delivery_from_jetstream_has_no_effect(self):
+        """Ein Dienst legt seinen Consumer als Push-Consumer an, der an ``rpc.va.bank.file.parse``
+        zustellt, und sendet eine Anfrage ohne Signatur und eine mit der Signatur einer schon
+        beantworteten Anfrage als eigenes Event. depot-gateway ruft keinen Handler auf."""
+        from nats.js.api import AckPolicy, ConsumerConfig
+
+        from va_contracts.rpc.v1 import BANK_FILE_PARSE, BankFileParseRequestV1
+        from va_depot_gateway.entrypoints.service import QUEUE, wire
+        from va_platform.nats.bus import NatsBus
+        from va_platform.signing import RpcKey
+
+        spy = SpyRpc()
+        csv = b"Bestand;Name;ISIN\r\n1;SAP SE;DE0007164600\r\n"
+        request = BankFileParseRequestV1(source="file-portfolio-performance", content=csv)
+        payload = request.model_dump_json().encode()
+
+        async def scenario() -> None:
+            gateway = NatsBus(url("depot-gateway"), consumers=(), streams=())
+            await asyncio.to_thread(gateway.start)
+            try:
+                await asyncio.to_thread(wire, gateway, spy, RpcKey(BANK_KEY))  # type: ignore[arg-type]
+                async with Connection("web-api") as web:
+                    used = RpcKey(BANK_KEY).sign(self.PARSE, payload)
+                    answer = await web.nc.request(
+                        self.PARSE, payload, timeout=TIMEOUT * 5, headers=used
+                    )
+                    reply = BANK_FILE_PARSE.reply.model_validate_json(answer.data)
+                    assert reply.statement is not None
+                async with Connection("batch") as admin:
+                    await admin.nc.jsm().delete_consumer("VA_EVENTS", "market-data")
+                async with Connection("market-data") as market:
+                    # Mit der Queue-Gruppe von depot-gateway (kein Geheimnis): Ohne sie stellt
+                    # JetStream an einen Subject mit nur Queue-Abonnenten nichts zu
+                    await market.nc.jsm().add_consumer(
+                        "VA_EVENTS",
+                        ConsumerConfig(
+                            durable_name="market-data",
+                            deliver_subject=self.PARSE,
+                            deliver_group=QUEUE,
+                            filter_subject="va.marketdata.>",
+                            ack_policy=AckPolicy.NONE,
+                        ),
+                    )
+                    js = market.nc.jetstream()
+                    subject = "va.marketdata.snapshot.completed"
+                    await js.publish(subject, payload, timeout=TIMEOUT * 3)
+                    await js.publish(subject, payload, timeout=TIMEOUT * 3, headers=used)
+                await asyncio.sleep(1.0)
+                async with Connection("batch") as admin:
+                    info = await admin.nc.jsm().consumer_info("VA_EVENTS", "market-data")
+                    assert info.delivered.stream_seq == 2  # JetStream hat beide zugestellt
+            finally:
+                await asyncio.to_thread(gateway.close)
+
+        _run(scenario)
+        assert spy.calls == ["parse_file"]  # nur die Anfrage des web-api

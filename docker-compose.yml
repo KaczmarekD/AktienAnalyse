@@ -57,6 +57,8 @@ services:
       NATS_PORTFOLIO_PASSWORD: ${NATS_PORTFOLIO_PASSWORD:?NATS_PORTFOLIO_PASSWORD in .env setzen}
       NATS_WEB_API_PASSWORD: ${NATS_WEB_API_PASSWORD:?NATS_WEB_API_PASSWORD in .env setzen}
       NATS_BATCH_PASSWORD: ${NATS_BATCH_PASSWORD:?NATS_BATCH_PASSWORD in .env setzen}
+      # D8.3: depot-gateway
+      NATS_DEPOT_GATEWAY_PASSWORD: ${NATS_DEPOT_GATEWAY_PASSWORD:?NATS_DEPOT_GATEWAY_PASSWORD in .env setzen}
     volumes:
       - ./natsdata:/data
       - ./docker/nats/nats.conf:/etc/nats/nats.conf:ro
@@ -201,6 +203,23 @@ services:
       DATABASE_URL: postgresql+psycopg://va_portfolio:${VA_PORTFOLIO_PASSWORD:?VA_PORTFOLIO_PASSWORD in .env setzen}@db:5432/value_analyzer
       NATS_URL: nats://portfolio:${NATS_PORTFOLIO_PASSWORD:?NATS_PORTFOLIO_PASSWORD in .env setzen}@nats:4222
       RUN_TIMEOUT_MINUTES: ${RUN_TIMEOUT_MINUTES:-}
+      OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER:-}
+
+  # D8.3 (ADR-0014): liest Bestaende aus Dateien in fremdem Format, spaeter Banken (nur
+  # lesend). Ohne Datenbank und ohne Port, speichert nichts; eigener NATS-Nutzer, der nur
+  # rpc.va.bank.> beantwortet, und nur Anfragen mit Signatur (BANK_RPC_KEY, ausser ihm hat
+  # ihn nur das web-api; der Batch bekommt die ganze .env und hat ohnehin alle Rechte)
+  depot-gateway:
+    image: ${REG:-ghcr.io/kaczmarekd}/va-depot-gateway:${VERSION:-latest}
+    container_name: value-analyzer-depot-gateway
+    restart: unless-stopped
+    depends_on:
+      nats:
+        condition: service_healthy
+    environment:
+      TZ: Europe/Berlin
+      NATS_URL: nats://depot-gateway:${NATS_DEPOT_GATEWAY_PASSWORD:?NATS_DEPOT_GATEWAY_PASSWORD in .env setzen}@nats:4222
+      BANK_RPC_KEY: ${BANK_RPC_KEY:?BANK_RPC_KEY in .env setzen (mindestens 32 Zeichen)}
       OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER:-}
 
   web-api:

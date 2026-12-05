@@ -19,7 +19,8 @@ selbst ``publish`` aufrufen.
   Bus In-Progress-Acks, sonst stellte JetStream nach ``ack_wait`` erneut zu.
 - **Request/Reply (P4.8):** ``call`` und ``serve`` auf ``rpc.va.…`` ueber Core-NATS. Ein Server
   antwortet je Queue-Gruppe; Fehler kommen als ``error`` in der Antwort zurueck. Antwortet
-  niemand, wirft ``call`` ``RpcUnavailable``.
+  niemand, wirft ``call`` ``RpcUnavailable``. Seit D8.3 mit ``key`` signiert (``call``) bzw. nur
+  mit gueltiger Signatur beantwortet (``serve``, ``va_platform.signing``).
 """
 
 from __future__ import annotations
@@ -68,6 +69,7 @@ if TYPE_CHECKING:
     from va_contracts.rpc.v1 import RpcReplyV1, RpcSpec
 
     from ..bus import Handler
+    from ..signing import RpcKey
 
 log = logging.getLogger(__name__)
 
@@ -256,13 +258,22 @@ class NatsBus:
     # -- Request/Reply (P4.8) --------------------------------------------------------------
 
     def call[Q: Contract, R: RpcReplyV1](
-        self, spec: RpcSpec[Q, R], request: Q, *, timeout: float = RPC_TIMEOUT
+        self,
+        spec: RpcSpec[Q, R],
+        request: Q,
+        *,
+        timeout: float = RPC_TIMEOUT,
+        key: RpcKey | None = None,
     ) -> R:
-        """Schickt die Anfrage und wartet auf die Antwort; ``RpcUnavailable`` ohne Antwort."""
+        """Schickt die Anfrage und wartet auf die Antwort; ``RpcUnavailable`` ohne Antwort.
+
+        ``key`` (D8.3): signiert die Anfrage fuer einen Server, der nur signierte beantwortet.
+        """
         payload = request.model_dump_json().encode()
+        headers = None if key is None else key.sign(spec.subject, payload)
         try:
             message = self._call(
-                self._client().request(spec.subject, payload, timeout=timeout),
+                self._client().request(spec.subject, payload, timeout=timeout, headers=headers),
                 timeout=timeout + self._timeout,
             )
         except (nats.errors.NoRespondersError, nats.errors.TimeoutError, TimeoutError) as e:
@@ -270,28 +281,47 @@ class NatsBus:
         return spec.reply.model_validate_json(message.data)
 
     def serve[Q: Contract, R: RpcReplyV1](
-        self, spec: RpcSpec[Q, R], handler: Callable[[Q], R], *, queue: str
+        self,
+        spec: RpcSpec[Q, R],
+        handler: Callable[[Q], R],
+        *,
+        queue: str,
+        key: RpcKey | None = None,
     ) -> None:
         """Beantwortet Anfragen auf ``spec.subject`` im Thread-Pool, nacheinander.
 
         Mehrere Server derselben ``queue`` teilen sich die Anfragen. Passt eine Anfrage nicht zum
         Modell, antwortet der Bus mit ``invalid``, wirft der Handler, mit ``internal``.
+
+        ``key`` (D8.3): nur Anfragen mit gueltiger Signatur ueber Subject, Zeitpunkt und Inhalt.
+        Alle anderen bleiben ohne Antwort und ohne Wirkung, das Log nennt nur das Subject.
         """
-        self._call(self._serve(spec, handler, queue))
+        self._call(self._serve(spec, handler, queue, key))
 
     async def _serve(
-        self, spec: RpcSpec[Any, Any], handler: Callable[[Any], Any], queue: str
+        self,
+        spec: RpcSpec[Any, Any],
+        handler: Callable[[Any], Any],
+        queue: str,
+        key: RpcKey | None,
     ) -> None:
         loop = asyncio.get_running_loop()
+        client = self._client()
+        rejected = RejectedRequests()
 
         async def on_message(message: Msg) -> None:
+            if key is not None and not key.verify(spec.subject, message.data, message.headers):
+                rejected.note(spec.subject)
+                return
             reply = await loop.run_in_executor(self._pool, _answer, spec, handler, message.data)
+            if len(reply) > client.max_payload:
+                reply = _too_large(spec, len(reply), client.max_payload)
             try:
                 await message.respond(reply)
             except Exception:
                 log.warning("Antwort auf %s nicht gesendet", spec.subject, exc_info=True)
 
-        await self._client().subscribe(spec.subject, queue=queue, cb=on_message)
+        await client.subscribe(spec.subject, queue=queue, cb=on_message)
 
     def settle(self, timeout: float = 30.0) -> None:
         """Wartet, bis die eigenen Consumer nichts mehr offen haben und kein Handler laeuft.
@@ -533,6 +563,36 @@ def _answer(spec: RpcSpec[Any, Any], handler: Callable[[Any], Any], raw: bytes) 
     else:
         reply = answer_request(spec, handler, request)
     return reply.model_dump_json().encode()
+
+
+def _too_large(spec: RpcSpec[Any, Any], size: int, limit: int) -> bytes:
+    """Statt einer Antwort ueber ``max_payload``, die NATS nicht annaehme (D8.3): ``internal``."""
+    log.warning("%s: Antwort zu gross (%d Bytes, hoechstens %d)", spec.name, size, limit)
+    error = RpcErrorV1(code="internal", message=f"Antwort zu gross ({size} Bytes)")
+    return spec.reply(error=error).model_dump_json().encode()
+
+
+class RejectedRequests:
+    """Anfragen ohne gueltige Signatur (D8.3): hoechstens eine Warnung je ``every`` Sekunden und
+    Subject, mit der Anzahl seit der letzten. Ein Dienst, der JetStream an ``rpc.va.…`` zustellen
+    laesst, flutet das Log so nicht. Nur im Event-Loop des Bus benutzt, deshalb ohne Sperre."""
+
+    def __init__(self, *, every: float = 60.0, clock: Callable[[], float] = time.monotonic) -> None:
+        self._every = every
+        self._clock = clock
+        self._last: dict[str, float] = {}
+        self._quiet: dict[str, int] = {}
+
+    def note(self, subject: str) -> None:
+        now = self._clock()
+        count = self._quiet.get(subject, 0) + 1
+        last = self._last.get(subject)
+        if last is not None and now - last < self._every:
+            self._quiet[subject] = count
+            return
+        self._last[subject] = now
+        self._quiet[subject] = 0
+        log.warning("%d Anfrage(n) auf %s ohne gueltige Signatur verworfen", count, subject)
 
 
 def answer_request[R: RpcReplyV1](

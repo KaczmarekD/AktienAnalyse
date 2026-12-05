@@ -1,0 +1,119 @@
+{
+  "$defs": {
+    "RpcErrorV1": {
+      "properties": {
+        "code": {
+          "enum": [
+            "no_data",
+            "unknown_profile",
+            "unknown_version",
+            "conflict",
+            "invalid",
+            "internal",
+            "not_found",
+            "archived"
+          ],
+          "title": "Code",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "newest": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Newest"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "title": "RpcErrorV1",
+      "type": "object"
+    },
+    "SourceInfoV1": {
+      "description": "Ein Adapter: ID, Name fuer das UI, Art, Anmeldeart und was er liefern kann.",
+      "properties": {
+        "auth": {
+          "enum": [
+            "none",
+            "pin_tan"
+          ],
+          "title": "Auth",
+          "type": "string"
+        },
+        "capabilities": {
+          "items": {
+            "enum": [
+              "holdings",
+              "cost_basis",
+              "cash",
+              "transactions"
+            ],
+            "type": "string"
+          },
+          "title": "Capabilities",
+          "type": "array"
+        },
+        "id": {
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+          "title": "Id",
+          "type": "string"
+        },
+        "kind": {
+          "enum": [
+            "file",
+            "bank"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "name": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Name",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "kind",
+        "auth"
+      ],
+      "title": "SourceInfoV1",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "error": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RpcErrorV1"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "sources": {
+      "items": {
+        "$ref": "#/$defs/SourceInfoV1"
+      },
+      "title": "Sources",
+      "type": "array"
+    }
+  },
+  "title": "BankSourcesReplyV1",
+  "type": "object"
+}

@@ -8,11 +8,15 @@ brauchen ``TEST_NATS_URL``.
 
 from __future__ import annotations
 
+import asyncio
+import contextlib
 import threading
 import time
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
+from pydantic import Field, SecretStr, ValidationError
 
 from va_contracts import Envelope, new_envelope
 from va_contracts.events.v1 import (
@@ -31,7 +35,16 @@ from va_contracts.rpc.v1 import (
 )
 from va_platform.bus import DeadLetter
 from va_platform.nats import NatsBus, RpcUnavailable
-from va_platform.service import LocalCaller, ServiceSettings, run_failure, run_service
+from va_platform.service import (
+    BusSettings,
+    LocalCaller,
+    ServiceSettings,
+    config_error,
+    run_failure,
+    run_service,
+    run_stateless_service,
+    stateless_main,
+)
 
 
 def _request(run_id: int = 4) -> Envelope[ScreeningRunRequestedV1]:
@@ -139,3 +152,164 @@ class TestRunService:
                 setup=lambda bus, engine: None,
                 stop=threading.Event(),
             )
+
+
+class TestStateless:
+    """D8.3: Ein Dienst ohne Datenbank und ohne Consumer (depot-gateway) beantwortet nur Anfragen
+    ueber Core-NATS. Er legt weder Stream noch Consumer an und braucht dafuer keine Rechte."""
+
+    def test_settings_without_a_database(self, monkeypatch, tmp_path):
+        monkeypatch.chdir(tmp_path)  # keine .env
+        monkeypatch.delenv("DATABASE_URL", raising=False)
+        settings = BusSettings(nats_url="nats://nats:4222")
+        assert settings.nats_url == "nats://nats:4222"
+        assert "database_url" not in BusSettings.model_fields
+
+    def test_a_service_still_needs_its_database(self, monkeypatch, tmp_path):
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.delenv("DATABASE_URL", raising=False)
+        with pytest.raises(ValidationError):
+            ServiceSettings(nats_url="nats://nats:4222")  # type: ignore[call-arg]
+
+    def test_answers_without_database_stream_or_consumer(self, nats_url):
+        stop = threading.Event()
+        ready = threading.Event()
+
+        def setup(bus: NatsBus) -> None:
+            bus.serve(PROFILE_ACTIVATE, lambda request: ActivateReplyV1(), queue="test")
+            ready.set()
+
+        service = threading.Thread(
+            target=run_stateless_service,
+            kwargs={
+                "name": "depot-gateway",
+                "settings": BusSettings(nats_url=nats_url),
+                "setup": setup,
+                "stop": stop,
+            },
+            daemon=True,
+        )
+        with _jetstream_calls(nats_url) as calls:
+            service.start()
+            client = NatsBus(nats_url, consumers=(), streams=())
+            client.start()
+            try:
+                assert ready.wait(20)
+                reply = client.call(PROFILE_ACTIVATE, ActivateRequestV1(profile_id=1, version=2))
+                assert reply == ActivateReplyV1()
+            finally:
+                stop.set()
+                service.join(timeout=30)
+                client.close()
+        assert not service.is_alive()
+        assert calls == []  # weder Stream noch Consumer, nicht einmal eine Abfrage
+
+    def test_without_nats_it_does_not_start(self):
+        with pytest.raises(ValueError, match="NATS_URL"):
+            run_stateless_service(
+                name="depot-gateway",
+                settings=BusSettings(nats_url=None),
+                setup=lambda bus: None,
+                stop=threading.Event(),
+            )
+
+    def test_main_ends_with_2_on_a_config_error(self, monkeypatch, tmp_path):
+        class Strict(BusSettings):
+            token: SecretStr = Field(min_length=32)
+
+        def load() -> Strict:
+            return Strict()  # type: ignore[call-arg] - Pflichtfeld aus der Umgebung
+
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.delenv("TOKEN", raising=False)
+        monkeypatch.setenv("NATS_URL", "nats://nats:4222")
+        assert stateless_main("depot-gateway", load, lambda s: lambda bus: None) == 2
+
+    def test_main_ends_with_2_without_nats(self, monkeypatch, tmp_path):
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.delenv("NATS_URL", raising=False)
+        assert stateless_main("depot-gateway", BusSettings, lambda s: lambda bus: None) == 2
+
+
+class TestConfigError:
+    """Ein Konfigurationsfehler nennt Feld und Grund, aber nie den Wert: pydantic zitiert sonst
+    die Eingabe, bei einem fehlenden Feld alle uebrigen (``NATS_URL`` mit Passwort), bei einem
+    zu kurzen Schluessel den Schluessel selbst (``SecretStr`` hilft dort nicht)."""
+
+    class Strict(BusSettings):
+        token: SecretStr = Field(min_length=32)
+
+    def _error(self, monkeypatch, tmp_path, token: str | None) -> str:
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("NATS_URL", "nats://depot-gateway:NATS-GEHEIM@nats:4222")
+        if token is None:
+            monkeypatch.delenv("TOKEN", raising=False)
+        else:
+            monkeypatch.setenv("TOKEN", token)
+        with pytest.raises(ValidationError) as caught:
+            self.Strict()  # type: ignore[call-arg] - Pflichtfeld aus der Umgebung
+        return config_error(caught.value)
+
+    def test_a_missing_field_without_the_others(self, monkeypatch, tmp_path):
+        text = self._error(monkeypatch, tmp_path, None)
+        assert "token" in text
+        assert "NATS-GEHEIM" not in text
+        assert "nats://" not in text
+
+    def test_a_short_secret_without_its_value(self, monkeypatch, tmp_path):
+        text = self._error(monkeypatch, tmp_path, "zu-kurz-GEHEIM")
+        assert "token" in text
+        assert "32" in text
+        assert "GEHEIM" not in text
+
+    def test_main_writes_it_so(self, monkeypatch, tmp_path, capsys):
+        def load() -> TestConfigError.Strict:
+            return TestConfigError.Strict()  # type: ignore[call-arg]
+
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("NATS_URL", "nats://depot-gateway:NATS-GEHEIM@nats:4222")
+        monkeypatch.setenv("TOKEN", "zu-kurz-GEHEIM")
+        assert stateless_main("depot-gateway", load, lambda s: lambda bus: None) == 2
+        err = capsys.readouterr().err
+        assert "Konfigurationsfehler" in err
+        assert "token" in err
+        assert "GEHEIM" not in err
+
+
+@contextlib.contextmanager
+def _jetstream_calls(url: str) -> Iterator[list[str]]:
+    """Die Subjects aller Aufrufe der JetStream-API, solange der Block laeuft.
+
+    Der Test-Server hat keine Nutzer, ein Abonnent auf ``$JS.API.>`` sieht so jede Anfrage. Die
+    Streams selbst taugen nicht als Beleg: Andere Tests haben ``VA_EVENTS`` schon angelegt.
+    """
+    calls: list[str] = []
+    ready = threading.Event()
+    done = threading.Event()
+
+    async def spy() -> None:
+        import nats
+
+        async def seen(message: Any) -> None:
+            calls.append(message.subject)
+
+        nc = await nats.connect(url)
+        try:
+            await nc.subscribe("$JS.API.>", cb=seen)
+            await nc.flush()
+            ready.set()
+            while not done.is_set():
+                await asyncio.sleep(0.05)
+            await nc.flush()
+            await asyncio.sleep(0.2)
+        finally:
+            await nc.close()
+
+    thread = threading.Thread(target=asyncio.run, args=(spy(),), daemon=True)
+    thread.start()
+    assert ready.wait(10)
+    try:
+        yield calls
+    finally:
+        done.set()
+        thread.join(timeout=10)

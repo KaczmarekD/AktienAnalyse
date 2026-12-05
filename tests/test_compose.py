@@ -32,6 +32,7 @@ HEALTHCHECK_URL=https://hc-ping.com/00000000-0000-0000-0000-000000000000
 DB_LAN_BIND=192.168.1.10
 UI_LAN_BIND=192.168.1.10
 UI_SERVER_NAMES=nas nas.fritz.box 192.168.1.10
+BANK_RPC_KEY=0f3c9a7e1b5d2c8f4a6e0b9d3c7f1a5e2b8d4c0f6a9e3b7d1c5f8a2e4b0d6c9f
 """
 # Variablen, die Compose sonst aus der Umgebung des Testlaufs uebernaehme
 _COMPOSE_INPUTS = (
@@ -60,6 +61,10 @@ _COMPOSE_INPUTS = (
     "NATS_NOTIFICATION_PASSWORD",
     "NATS_WEB_API_PASSWORD",
     "NATS_BATCH_PASSWORD",
+    "NATS_PORTFOLIO_PASSWORD",
+    "NATS_DEPOT_GATEWAY_PASSWORD",
+    "BANK_RPC_KEY",
+    "E2E_DEPOT_GATEWAY_IMAGE",
 )
 # D1.5: je NATS-Nutzer sein Passwort aus der .env
 NATS_PASSWORDS = {
@@ -69,6 +74,7 @@ NATS_PASSWORDS = {
     "portfolio": "NATS_PORTFOLIO_PASSWORD",  # D3.1
     "web-api": "NATS_WEB_API_PASSWORD",
     "batch": "NATS_BATCH_PASSWORD",
+    "depot-gateway": "NATS_DEPOT_GATEWAY_PASSWORD",  # D8.3
 }
 
 
@@ -172,6 +178,14 @@ class TestLocalStack:
         batch = local["services"]["value-analyzer"]
         assert batch["profiles"] == ["run"]  # make local-up startet ihn nicht, also kein Cron
         assert batch["restart"] == "no"
+
+    def test_depot_gateway_is_built_from_the_working_tree(self, local):
+        """D8.3: depot-gateway steht nicht im App-Image, lokal also aus seiner eigenen Stufe."""
+        gateway = local["services"]["depot-gateway"]
+        assert gateway["image"] == "va-depot-gateway:local"
+        assert gateway["build"]["target"] == "depot-gateway"
+        assert gateway["restart"] == "no"
+        assert "ports" not in gateway
 
     def test_mail_and_healthcheck_never_leave_the_machine(self, local):
         env = local["services"]["value-analyzer"]["environment"]
@@ -357,6 +371,7 @@ class TestNasDefinition:
             "scoring",
             "notification",
             "portfolio",  # D3.1
+            "depot-gateway",  # D8.3
             "web-api",
             "frontend",
         }
@@ -399,7 +414,14 @@ class TestNasDefinition:
         conf = _mounts(nats)["/etc/nats/nats.conf"].replace("\\", "/")
         assert conf.endswith("/docker/nats/nats.conf")
         assert set(nats["environment"]) == set(NATS_PASSWORDS.values())
-        for service in ("market-data", "scoring", "notification", "portfolio", "web-api"):
+        for service in (
+            "market-data",
+            "scoring",
+            "notification",
+            "portfolio",
+            "web-api",
+            "depot-gateway",
+        ):
             for variable in NATS_PASSWORDS.values():
                 assert variable not in nas["services"][service]["environment"]
 
@@ -451,6 +473,41 @@ class TestNasDefinition:
         assert env["WEB_API_PROJECTIONS_DATABASE_URL"].startswith("postgresql+psycopg://va_web:")
         assert env["WEB_API_IDENTITY_DATABASE_URL"].startswith("postgresql+psycopg://va_identity:")
         assert env["WEB_API_OTEL_TRACES_EXPORTER"] == "none"
+
+    def test_depot_gateway_without_database_or_port(self, nas):
+        """D8.3 (ADR-0014): eigenes Image, eigener NATS-Nutzer, keine Datenbank, kein Port.
+        Den Schluessel der Signaturen hat sonst nur das web-api (ab D8.4)."""
+        gateway = nas["services"]["depot-gateway"]
+        assert gateway["image"] == "ghcr.io/kaczmarekd/va-depot-gateway:latest"
+        assert gateway.get("entrypoint") is None
+        assert "ports" not in gateway
+        assert gateway["depends_on"]["nats"]["condition"] == "service_healthy"
+        assert set(gateway["depends_on"]) == {"nats"}
+        env = gateway["environment"]
+        assert set(env) == {"TZ", "NATS_URL", "BANK_RPC_KEY", "OTEL_TRACES_EXPORTER"}
+        assert _nats_user(env["NATS_URL"]) == "depot-gateway"
+        assert len(env["BANK_RPC_KEY"]) >= 32
+
+    def test_the_placeholder_key_does_not_start_it(self):
+        """Der Platzhalter in .env.example ist kuerzer als ein gueltiger Schluessel: Wer ihn nicht
+        ersetzt, bekommt Exit 2 statt eines Schluessels, der im Repo steht."""
+        from va_platform.signing import MIN_KEY_LENGTH
+
+        lines = (ROOT / ".env.example").read_text(encoding="utf-8").splitlines()
+        [value] = [line.split("=", 1)[1] for line in lines if line.startswith("BANK_RPC_KEY=")]
+        assert 0 < len(value) < MIN_KEY_LENGTH
+
+    def test_only_depot_gateway_gets_the_bank_key(self, nas):
+        """Ausgenommen der Batch (Profil run, nur auf Wunsch): Er bekommt die ganze .env und hat
+        ohnehin alle Rechte in NATS (Nutzer batch) und in der Datenbank."""
+        key = nas["services"]["depot-gateway"]["environment"]["BANK_RPC_KEY"]
+        holders = {
+            name
+            for name, service in nas["services"].items()
+            for value in (service.get("environment") or {}).values()
+            if key in str(value) and "run" not in service.get("profiles", [])
+        }
+        assert holders == {"depot-gateway"}
 
     def test_tracing_is_one_switch_for_all_services(self, nas):
         """P5.5: OTEL_TRACES_EXPORTER aus der .env gilt fuer jeden Dienst, der einen Run sieht."""
@@ -516,6 +573,7 @@ class TestE2eStack:
             "scoring",
             "notification",
             "portfolio",  # D3.1
+            "depot-gateway",  # D8.3
             "migrate",
         }
 
@@ -538,6 +596,14 @@ class TestE2eStack:
         assert env["HEALTHCHECK_URL"] == ""
         assert {"SMTP_USER", "SMTP_PASSWORD", "MAIL_TO"} <= set(env)
         assert "profiles" not in service
+
+    def test_depot_gateway_from_its_own_image(self, e2e):
+        """D8.3: im Stack mit seinem NATS-Nutzer und Schluessel; CI: va-depot-gateway:ci."""
+        gateway = e2e["services"]["depot-gateway"]
+        assert gateway["image"] == "va-depot-gateway:local"
+        assert "profiles" not in gateway
+        assert _nats_user(gateway["environment"]["NATS_URL"]) == "depot-gateway"
+        assert len(gateway["environment"]["BANK_RPC_KEY"]) >= 32
 
     def test_nats_is_thrown_away_too(self, e2e):
         nats = e2e["services"]["nats"]
@@ -610,13 +676,14 @@ class TestE2eStack:
             "E2E_SCORING_IMAGE": "va-scoring:ci",
             "E2E_NOTIFICATION_IMAGE": "va-notification:ci",
             "E2E_PORTFOLIO_IMAGE": "va-portfolio:ci",
+            "E2E_DEPOT_GATEWAY_IMAGE": "va-depot-gateway:ci",
         }
         ci = _config(tmp_path, NAS, LOCAL, E2E, env_file=E2E_ENV, extra_env=images)
         services = ci["services"]
         assert services["value-analyzer"]["image"] == "value-analyzer:ci"
         assert services["web-api"]["image"] == "va-web-api:ci"
         assert services["frontend"]["image"] == "va-frontend:ci"
-        for name in ("market-data", "scoring", "notification", "portfolio"):
+        for name in ("market-data", "scoring", "notification", "portfolio", "depot-gateway"):
             assert services[name]["image"] == f"va-{name}:ci"
 
     def test_locally_everything_runs_from_the_app_image(self, e2e):

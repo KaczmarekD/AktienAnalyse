@@ -10,6 +10,10 @@
 > Bankverbindungen, Konten, Abrufe mit Fortschritt, `priv.va.bank.holdings.fetched`,
 > `portfolio.depot_link` und das Schema `bank` kommen mit dem FinTS-Adapter in D9
 > ([Implementierungsplan](../implementierungsplan.md#stufe-d8--depot-gateway-port-depotsource-datei-adapter-)).
+>
+> **Umgesetzt:** Port und normierter Bestand (D8.1), Datei-Adapter für Portfolio Performance
+> (D8.2), der Dienst mit eigenem Container, `bank.sources` und `bank.file.parse` mit Signatur
+> (D8.3, [unten](#stand-d83-dienst-ohne-datenbank)).
 
 ## Ziel
 
@@ -184,6 +188,30 @@ Gerät sein (PIN, Freigabe).
 - Gespeichert wird nur, was ohne PIN nutzlos ist: Verbindung, Anmeldename, Zustand von
   python-fints. Der Zustand wird verschlüsselt (Fernet, Schlüssel als Docker-Secret
   `DEPOT_GATEWAY_STATE_KEY`), sofern `cryptography` die J4125-Prüfung besteht.
+
+### Stand D8.3: Dienst ohne Datenbank
+
+- Container `depot-gateway`, Image `va-depot-gateway`, Einstieg `python -m va_depot_gateway`
+  (`va_platform.service.stateless_main`). Er hat weder Datenbank noch Stream oder Consumer und
+  keinen Port, abhängig ist er nur von NATS. Schema `bank` und Rolle `va_bank` kommen mit D9.
+- Er beantwortet zwei Anfragen (`va_depot_gateway.entrypoints.rpc.BankRpc`):
+
+  | Subject | Inhalt |
+  |---|---|
+  | `rpc.va.bank.sources` | die Quellen mit Fähigkeiten (`SourceInfoV1`), in D8 nur Dateien |
+  | `rpc.va.bank.file.parse` | Format (`source`) und Bytes der Datei (höchstens 640 KiB, ohne Nutzer und Dateiname) → `HoldingsStatementV1`; unbekanntes Format `not_found`, unlesbar `invalid` mit Grund, Fehler im Adapter `internal` mit festem Text |
+
+- **Signatur:** NATS prüft die Antwortadresse einer Anfrage nicht, und ein Push-Consumer von
+  JetStream kann an jedes Subject zustellen. Damit könnte ein Dienst eine Nachricht an
+  `rpc.va.bank.…` schicken lassen, obwohl er `rpc.va.bank.>` nicht senden darf. Deshalb trägt
+  jede Anfrage eine Signatur (`va_platform.signing.RpcKey`): HMAC-SHA256 mit `BANK_RPC_KEY` über
+  Subject, Zeitpunkt, Nonce und Inhalt, höchstens 60 s alt, jede Nonce nur einmal. Ohne gültige
+  Signatur antwortet depot-gateway nicht. Den Schlüssel haben nur depot-gateway und (ab D8.4)
+  das web-api.
+- **Log:** weder Inhalt noch abgelehnte Zeilen oder Warnungen (sie zitieren Zellen). Wirft ein
+  Adapter, steht nur der Typ der Ausnahme im Log (BANK-04).
+- **Queue-Gruppe:** Der Dienst nutzt sie wie die anderen. In D8 ist das gleich, er hat keinen
+  Zustand; mit den Abrufen in D9 läuft er weiter genau einmal (unten, „Eine Instanz“).
 
 ### Datenmodell (Schema `bank`)
 

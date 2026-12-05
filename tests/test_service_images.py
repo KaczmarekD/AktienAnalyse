@@ -8,7 +8,9 @@ hier steht, dass Dockerfile und Workflow es so vorsehen. Gelesen wird als Text, 
 from __future__ import annotations
 
 import re
+import tomllib
 from pathlib import Path
+from typing import Any
 
 import pytest
 
@@ -26,6 +28,7 @@ SERVICES = {
         '["python", "-m", "uvicorn", "--factory", "va_web_api.main:create_app", '
         '"--host", "0.0.0.0", "--port", "8000"]',
     ),
+    "depot-gateway": ("va-depot-gateway", '["python", "-m", "va_depot_gateway"]'),  # D8.3
 }
 
 
@@ -99,8 +102,64 @@ class TestSmokeScript:
             "va_notification",
             "va_portfolio",
             "va_web_api",
+            "va_depot_gateway",  # D8.3
         ):
             assert module in script
+
+
+class TestDepotGatewayImage:
+    """D8.3: depot-gateway hat ein eigenes Image und steht nicht im App-Image (Batch, Worker,
+    Migration). Seine Fremdpakete sind eine Teilmenge des App-Images; dessen J4125-Pruefung
+    (make check-j4125, CI) deckt sie mit ab, wie bei den anderen Service-Images."""
+
+    LOCK = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
+    PYPROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
+
+    def _packages(self) -> dict[str, dict[str, Any]]:
+        return {package["name"]: package for package in self.LOCK["package"]}
+
+    def _closure(self, roots: list[tuple[str, tuple[str, ...]]]) -> set[str]:
+        """Alle Pakete, die ``roots`` (Name, Extras) zur Laufzeit brauchen, ohne Dev-Gruppen."""
+        packages, seen, todo = self._packages(), set[str](), list(roots)
+        while todo:
+            name, extras = todo.pop()
+            name = _normalized(name)
+            package = packages[name]
+            wanted = [*package.get("dependencies", [])]
+            for extra in extras:
+                wanted += package.get("optional-dependencies", {}).get(extra, [])
+            if name in seen and not extras:
+                continue
+            seen.add(name)
+            todo += [(d["name"], tuple(d.get("extra", ()))) for d in wanted]
+        return seen
+
+    def _app_image(self) -> set[str]:
+        return self._closure([_requirement(r) for r in self.PYPROJECT["project"]["dependencies"]])
+
+    def test_not_in_the_app_image(self):
+        assert "va-depot-gateway" not in self._app_image()
+        assert ("va-depot-gateway", ()) in [
+            _requirement(r) for r in self.PYPROJECT["dependency-groups"]["dev"]
+        ]
+
+    def test_its_packages_are_checked_with_the_app_image(self):
+        gateway = self._closure([("va-depot-gateway", ())]) - {"va-depot-gateway"}
+        assert "pydantic-core" in gateway  # eine native Erweiterung, die Pruefung greift
+        missing = gateway - self._app_image()
+        assert not missing, f"nicht im App-Image und damit ohne J4125-Pruefung: {missing}"
+
+
+def _requirement(spec: str) -> tuple[str, tuple[str, ...]]:
+    """``psycopg[binary]>=3.3`` -> (``psycopg``, (``binary``,))."""
+    match = re.match(r"\s*([A-Za-z0-9._-]+)\s*(?:\[([^\]]*)\])?", spec)
+    assert match, spec
+    extras = tuple(e.strip() for e in (match.group(2) or "").split(",") if e.strip())
+    return _normalized(match.group(1)), extras
+
+
+def _normalized(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
 
 
 class TestFullStackE2e:
@@ -118,7 +177,7 @@ class TestFullStackE2e:
         assert "--entrypoint python value-analyzer" not in self.SCRIPT
 
     def test_the_services_are_started(self):
-        for name in ("nats", "market-data", "scoring", "notification", "web-api"):
+        for name in ("nats", "market-data", "scoring", "notification", "web-api", "depot-gateway"):
             assert name in self.SCRIPT
 
     def test_ci_passes_the_service_images(self):
@@ -128,6 +187,7 @@ class TestFullStackE2e:
             ("E2E_MARKET_DATA_IMAGE", "va-market-data:ci"),
             ("E2E_SCORING_IMAGE", "va-scoring:ci"),
             ("E2E_NOTIFICATION_IMAGE", "va-notification:ci"),
+            ("E2E_DEPOT_GATEWAY_IMAGE", "va-depot-gateway:ci"),  # D8.3
         ):
             assert f"{variable}: {image}" in e2e
 

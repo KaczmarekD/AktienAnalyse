@@ -594,6 +594,18 @@ class TestRunConfigError:
         monkeypatch.chdir(tmp_path)
         assert run() == 2
 
+    def test_the_error_names_the_field_but_no_value(self, monkeypatch, tmp_path, capsys):
+        """pydantic zitiert bei einem fehlenden Feld alle uebrigen Werte, also Passwoerter."""
+        monkeypatch.setenv("SMTP_USER", "test@gmail.com")
+        monkeypatch.setenv("SMTP_PASSWORD", "smtp-GEHEIM")
+        monkeypatch.setenv("MAIL_TO", "r@example.com")
+        monkeypatch.delenv("DATABASE_URL", raising=False)
+        monkeypatch.chdir(tmp_path)
+        assert run() == 2
+        err = capsys.readouterr().err
+        assert "database_url" in err
+        assert "GEHEIM" not in err
+
     def test_valid_env_does_not_return_code_2(self, monkeypatch, tmp_path):
         monkeypatch.setenv("SMTP_USER", "test@gmail.com")
         monkeypatch.setenv("SMTP_PASSWORD", "dummy")

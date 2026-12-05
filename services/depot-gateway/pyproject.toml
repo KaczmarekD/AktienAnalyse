@@ -5,7 +5,9 @@ description = "Service depot-gateway: liest Depotbestaende aus Dateien und spaet
 requires-python = ">=3.14"
 dependencies = [
     "va-contracts",
+    "va-platform",  # D8.3: Laufrahmen, NATS und signierte Anfragen
     "pydantic>=2.13,<3",
+    "pydantic-settings>=2.4,<3",
 ]
 
 [build-system]
@@ -14,3 +16,4 @@ build-backend = "uv_build"
 
 [tool.uv.sources]
 va-contracts = { workspace = true }
+va-platform = { workspace = true }

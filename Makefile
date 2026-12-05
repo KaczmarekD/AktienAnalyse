@@ -90,11 +90,11 @@ test-nats-up: ## Wegwerf-NATS fuer Tests: JetStream (54222), mit Nutzern je Dien
 		-v "$(CURDIR)/docker/nats:/etc/nats:ro" \
 		-e NATS_MARKET_DATA_PASSWORD=test-market-data -e NATS_SCORING_PASSWORD=test-scoring \
 		-e NATS_NOTIFICATION_PASSWORD=test-notification -e NATS_PORTFOLIO_PASSWORD=test-portfolio \
-		-e NATS_WEB_API_PASSWORD=test-web-api \
+		-e NATS_WEB_API_PASSWORD=test-web-api -e NATS_DEPOT_GATEWAY_PASSWORD=test-depot-gateway \
 		-e NATS_BATCH_PASSWORD=test-batch nats:2.15.1-alpine -c /etc/nats/nats.conf
 
 test-nats: ## Integrationstests gegen NATS (vorher: make test-nats-up)
-	TEST_NATS_URL=$(TEST_NATS_URL) TEST_NATS_AUTH_URL=$(TEST_NATS_AUTH_URL) $(RUN) pytest packages/va-platform/tests tests/test_pipeline_bus.py tests/test_main_nats.py tests/test_nats_permissions.py
+	TEST_NATS_URL=$(TEST_NATS_URL) TEST_NATS_AUTH_URL=$(TEST_NATS_AUTH_URL) $(RUN) pytest packages/va-platform/tests tests/test_pipeline_bus.py tests/test_main_nats.py tests/test_nats_permissions.py tests/test_depot_gateway_nats.py
 
 test-nats-down: ## Wegwerf-NATS stoppen (entfernt nur den Test-Container)
 	docker stop va-test-nats va-test-nats-auth
@@ -175,7 +175,7 @@ regression-export: ## Wie regression, dazu je Lauf eine Fixture nach data/replay
 LOCAL = docker compose -f docker-compose.yml -f docker-compose.local.yml
 
 local-up: ## Lokal: DB, NATS, Mailpit (:8025), pgweb (:8081), web-api (:8000) und Worker starten
-	$(LOCAL) build value-analyzer
+	$(LOCAL) build value-analyzer depot-gateway
 	$(LOCAL) up -d
 
 local-run: ## Lokal: ein Lauf mit dem Arbeitsstand, die Mail landet in Mailpit
@@ -207,7 +207,7 @@ E2E = docker compose --env-file docker/e2e.env -f docker-compose.yml -f docker-c
 
 local-e2e: ## Lokal: ganze Kette mit Replay-Daten pruefen (Batch, Mail, API, UI), danach aufraeumen
 	cd frontend && npm run build
-	$(E2E) build value-analyzer frontend
+	$(E2E) build value-analyzer depot-gateway frontend
 	bash docker/e2e.sh
 
 local-check: ## Lokal: Mail, API und UI des lokalen Stacks zum letzten Lauf pruefen (braucht make local-ui, E2E_USERNAME/E2E_PASSWORD)

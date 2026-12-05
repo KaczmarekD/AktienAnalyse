@@ -1,0 +1,6 @@
+{
+  "description": "D8.3: die Quellen von depot-gateway; gleich fuer alle, ohne Nutzer.",
+  "properties": {},
+  "title": "BankSourcesRequestV1",
+  "type": "object"
+}

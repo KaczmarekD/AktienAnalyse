@@ -1,10 +1,13 @@
 """Gemeinsames der Services (P5.1a): Settings-Basis, Laufrahmen, Request/Reply im Prozess.
 
 - ``ServiceSettings``: was jeder Service braucht (Datenbank, NATS, Zeitlimit, Logs). Die Settings
-  der Services erben davon, der Batch erbt die der Services.
+  der Services erben davon, der Batch erbt die der Services. ``BusSettings`` (D8.3): nur NATS und
+  Tracing, fuer einen Dienst ohne Datenbank.
 - ``run_service``: Bus starten, den Service verdrahten (``setup(bus, engine)``) und bis zum
   Stopp-Event laufen. Ein Dead Letter wird zu ``screening.run.failed`` (``run_failure``).
-- ``service_main``: der Einstieg von ``python -m va_<service>``, mit SIGTERM und Exit-Codes.
+  ``run_stateless_service`` (D8.3): ohne Datenbank, Stream und Consumer, nur Request/Reply.
+- ``service_main`` und ``stateless_main``: der Einstieg von ``python -m va_<service>``, mit
+  SIGTERM und Exit-Codes.
 - ``LocalCaller``: beantwortet Request/Reply ohne NATS mit denselben Handlern wie ``serve``.
 """
 
@@ -45,8 +48,8 @@ EXIT_OK = 0
 EXIT_CONFIG = 2
 
 
-class ServiceSettings(BaseSettings):
-    """Felder aller Services; jeder Service ergaenzt seine eigenen (``entrypoints/settings.py``)."""
+class BusSettings(BaseSettings):
+    """Was jeder Dienst am Bus braucht (D8.3); ein Dienst ohne Datenbank erbt nur davon."""
 
     # env_ignore_empty: Compose reicht nicht gesetzte Variablen als leeren Text durch
     # (${MAIL_FROM:-}); leer heisst dann "nicht gesetzt", es gilt der Standardwert (P5.1)
@@ -58,15 +61,31 @@ class ServiceSettings(BaseSettings):
         env_ignore_empty=True,
     )
 
-    # postgresql+psycopg://va_app:<pw>@db:5432/value_analyzer
-    database_url: SecretStr = Field(min_length=1)
     # nats://nats:4222 - Pflicht fuer einen Service, der Batch im Prozess braucht ihn nicht
     nats_url: str | None = None
+    # P5.5: "console" schreibt die Spans eines Runs ins Log (Name wie bei OpenTelemetry)
+    otel_traces_exporter: tracing.Exporter = "none"
+
+
+class ServiceSettings(BusSettings):
+    """Felder aller Services; jeder Service ergaenzt seine eigenen (``entrypoints/settings.py``)."""
+
+    # postgresql+psycopg://va_app:<pw>@db:5432/value_analyzer
+    database_url: SecretStr = Field(min_length=1)
     # Aeltere Events sind Reste abgebrochener Laeufe (P4.3b); so lange wartet auch der Batch
     run_timeout_minutes: float = Field(default=120, gt=0)
     logs_dir: Path = Path("/app/logs")
-    # P5.5: "console" schreibt die Spans eines Runs ins Log (Name wie bei OpenTelemetry)
-    otel_traces_exporter: tracing.Exporter = "none"
+
+
+def config_error(error: ValidationError) -> str:
+    """Feld und Grund je Fehler, ohne Wert (D8.3): ``str(error)`` zitiert die Eingabe, bei einem
+    fehlenden Feld alle uebrigen (``NATS_URL`` mit Passwort), bei einem zu kurzen Schluessel den
+    Schluessel selbst; ``SecretStr`` verbirgt ihn dort nicht."""
+    lines = []
+    for item in error.errors(include_url=False, include_context=False, include_input=False):
+        field = ".".join(str(part) for part in item["loc"]) or "(Settings)"
+        lines.append(f"  {field}: {item['msg']}")
+    return "\n".join(lines)
 
 
 def stage_of(consumer: str) -> Stage:
@@ -145,6 +164,32 @@ def run_service(
         engine.dispose()
 
 
+def run_stateless_service(
+    *,
+    name: str,
+    settings: BusSettings,
+    setup: Callable[[NatsBus], None],
+    stop: threading.Event,
+) -> None:
+    """Wie ``run_service``, aber ohne Datenbank, Stream und Consumer (D8.3, depot-gateway).
+
+    Der Bus legt nichts in JetStream an und braucht dort keine Rechte; der Dienst beantwortet
+    nur Anfragen ueber Core-NATS (``serve``).
+    """
+    if not settings.nats_url:
+        msg = f"{name} braucht NATS_URL"
+        raise ValueError(msg)
+    bus = NatsBus(settings.nats_url, consumers=(), streams=())
+    bus.start()
+    try:
+        setup(bus)
+        log.info("Service %s laeuft", name)
+        stop.wait()
+        log.info("Service %s wird beendet", name)
+    finally:
+        bus.close()
+
+
 def service_main(
     name: str,
     load: Callable[[], ServiceSettings],
@@ -153,10 +198,34 @@ def service_main(
     consumers: tuple[str, ...] | None = None,
 ) -> int:
     """``python -m va_<service>``: Settings laden, bis SIGTERM laufen. Exit 2 bei Konfiguration."""
+
+    def run(settings: ServiceSettings, stop: threading.Event) -> None:
+        run_service(
+            name=name, settings=settings, setup=setup(settings), stop=stop, consumers=consumers
+        )
+
+    return _main(name, load, run)
+
+
+def stateless_main[S: BusSettings](
+    name: str, load: Callable[[], S], setup: Callable[[S], Callable[[NatsBus], None]]
+) -> int:
+    """``python -m va_<dienst>`` fuer einen Dienst ohne Datenbank (D8.3), sonst wie
+    ``service_main``."""
+
+    def run(settings: S, stop: threading.Event) -> None:
+        run_stateless_service(name=name, settings=settings, setup=setup(settings), stop=stop)
+
+    return _main(name, load, run)
+
+
+def _main[S: BusSettings](
+    name: str, load: Callable[[], S], run: Callable[[S, threading.Event], None]
+) -> int:
     try:
         settings = load()
     except ValidationError as e:
-        sys.stderr.write(f"Konfigurationsfehler:\n{e}\n")
+        sys.stderr.write(f"Konfigurationsfehler:\n{config_error(e)}\n")
         return EXIT_CONFIG
     if not settings.nats_url:
         sys.stderr.write(f"Konfigurationsfehler: {name} braucht NATS_URL\n")
@@ -173,9 +242,7 @@ def service_main(
 
     previous = {sig: signal.signal(sig, on_signal) for sig in (signal.SIGTERM, signal.SIGINT)}
     try:
-        run_service(
-            name=name, settings=settings, setup=setup(settings), stop=stop, consumers=consumers
-        )
+        run(settings, stop)
     finally:
         for sig, handler in previous.items():
             signal.signal(sig, handler)

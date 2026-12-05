@@ -5094,6 +5094,54 @@ Pakete. Jedes Paket bekommt `/code-review high` und `/security-review` (🔒).
   JetStream eine Nachricht an `rpc.va.bank.file.parse` zustellen und erwartet, dass sie nichts
   bewirkt. `make check-j4125` für das neue Image.
 - **Review:** `/code-review high`, `/security-review`.
+- **Umgesetzt D8.3 (04.12.2026):** wie geschnitten, dazu:
+  - Signatur in `va_platform.signing` (`RpcKey`): Header `Va-Signature`, `Va-Signed-At`
+    (Millisekunden) und `Va-Nonce` (32 Hex-Zeichen), HMAC-SHA256 über eine Domäne
+    (`va-rpc-v1`), Subject, Zeitpunkt, Nonce und Inhalt. Höchstens 60 s alt, auch nicht aus der
+    Zukunft; jede Nonce gilt einmal (Cache bis zum Ablauf, gefüllt erst nach gültigem MAC).
+    Schlüssel mindestens 32 Zeichen, `repr` zeigt `RpcKey(***)`, nicht kopier- oder
+    speicherbar. `NatsBus.call(..., key=)` signiert, `NatsBus.serve(..., key=)` verwirft
+    Anfragen ohne gültige Signatur ohne Antwort (Log nur mit Subject).
+  - Der Test mit JetStream legt als market-data einen Push-Consumer an, der an
+    `rpc.va.bank.file.parse` zustellt: Die Nachricht kommt an, bewirkt aber nichts. Ein
+    Mitschnitt der echten Anfrage (Replay) ebenso. An einen Subject, den nur eine Queue-Gruppe
+    abonniert, stellt JetStream nur mit derselben `deliver_group` zu; der Name
+    (`depot-gateway`) ist kein Geheimnis, der Test setzt ihn deshalb wie ein Angreifer.
+  - `va_platform.service`: `BusSettings` (nur NATS und Tracing), `ServiceSettings` erbt davon
+    und ergänzt die Datenbank. `run_stateless_service` startet den Bus ohne Stream und Consumer
+    (`NatsBus(consumers=(), streams=())`), `stateless_main` ist der Einstieg mit demselben
+    Rahmen wie `service_main` (Exit 2 bei fehlender Konfiguration oder ohne NATS).
+  - Der NATS-Nutzer heißt `depot-gateway` (wie die übrigen mit Bindestrich, nicht
+    `depot_gateway`): liest nur `rpc.va.bank.>` und seine Inbox, sendet nichts außer Antworten
+    (`allow_responses`); nur das web-api sendet `rpc.va.bank.>`.
+  - `bank.file.parse` trägt nur Format und Bytes (höchstens 640 KiB), weder Nutzer noch
+    Dateiname: depot-gateway braucht beides nicht. `BankRpc` liest die Datei sofort über
+    `DepotSource.start` ohne `SyncRunner` (keine Freigabe, kein Zustand) und schließt sie mit
+    `cancel`, auch nach einem Fehler. Unbekanntes Format oder eine Bank: `not_found`; unlesbar:
+    `invalid` mit dem Grund des Adapters; Ausnahme im Adapter: `internal` mit festem Text, im
+    Log nur ihr Typ. Kein Inhalt, keine Ablehnung und keine Warnung im Log.
+  - Image `va-depot-gateway` (Stufe `depot-gateway`), Container in allen drei Compose-Dateien
+    (NAS, lokal, E2E), ohne Datenbank und ohne Port, abhängig nur von NATS. `BANK_RPC_KEY`
+    bekommt in `docker-compose.yml` nur depot-gateway; das web-api erst mit D8.4, wenn es
+    fragt. Der Batch (Profil `run`) liest die ganze `.env` und sieht ihn deshalb, nutzt ihn aber
+    nicht.
+  - J4125: Das App-Image enthält depot-gateway nicht. Ein Test hält fest, dass alle Pakete des
+    Image `va-depot-gateway` (aus `uv.lock`) auch im App-Image stehen; dessen J4125-Prüfung
+    deckt es damit ab.
+  - **Review (`/code-review high`, `/security-review`):**
+    - Ein Konfigurationsfehler gab den Text von pydantic aus, und der zitiert die Eingabe: bei
+      einem fehlenden Feld alle übrigen Werte (`NATS_URL` mit Passwort), bei einem zu kurzen
+      Schlüssel den Schlüssel. Jetzt nennt `va_platform.service.config_error` nur Feld und
+      Grund, in den Services, im Worker und im Batch.
+    - Eine Antwort über `max_payload` von NATS (1 MiB) ging nicht raus, der Aufrufer lief in den
+      Timeout. Jetzt antwortet der Bus mit `internal` („Antwort zu groß“).
+    - Der Platzhalter von `BANK_RPC_KEY` in `.env.example` ist kürzer als 32 Zeichen: Wer ihn
+      nicht ersetzt, bekommt Exit 2 statt eines Schlüssels aus dem Repo.
+    - Verworfene Anfragen meldet das Log höchstens einmal je Minute und Subject, mit ihrer
+      Anzahl (`RejectedRequests`).
+    - Der Test der Streams lief in der CI gegen einen Server, auf dem andere Tests `VA_EVENTS`
+      schon angelegt hatten. Jetzt belegt ein Abonnent auf `$JS.API.>`, dass der Dienst die
+      JetStream-API nicht aufruft.
 
 **D8.4 Import über den Port** (DEP-05, BANK-03, BANK-09)
 - **Test:** `GET /api/v1/bank/sources` (Datei-Adapter mit Fähigkeiten);

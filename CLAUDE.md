@@ -30,6 +30,7 @@ Container. Betrieb und Updates: [betrieb-synology.md](docs/architecture/betrieb-
 | `scoring` | Cross-sektionales Ranking, Scoring-Profile, Vorschau | `va-scoring` |
 | `notification` | HTML + CSV, SMTP, Healthcheck | `va-notification` |
 | `portfolio` | Depots und Depotstände (D3.1, ADR-0013), Request/Reply, eigene Events, seit D3.4 Bewertung aus Kopien der Marktdaten | `va-portfolio` |
+| `depot-gateway` | Bestände aus fremden Dateien, später Banken, nur lesend (D8, ADR-0014); ohne Datenbank, nur Request/Reply mit Signatur | `va-depot-gateway` |
 | `web-api` | REST, WebSocket, Projektionen, Runs mit Scheduler und Watchdog, Anmeldung (D1.1) | `va-web-api` |
 | `frontend` | Angular hinter nginx, einziger Port (8080 über `UI_LAN_BIND`) | `va-frontend` |
 | `value-analyzer` | Batch und Werkzeuge, nur auf Wunsch (Profil `run`) | App-Image |
@@ -51,6 +52,9 @@ Container. Betrieb und Updates: [betrieb-synology.md](docs/architecture/betrieb-
   eigene Inbox `_INBOX.<nutzer>` (`va_platform.nats.inbox_prefix`). `batch` hat alle Rechte (Batch
   über NATS, `src.worker`, `make nats-provision`). Ein neues Event oder RPC braucht einen Eintrag
   in `nats.conf`; `tests/test_nats_permissions.py` und der E2E-Stack prüfen die Rechte.
+  NATS prüft die Antwortadresse nicht, ein Push-Consumer von JetStream kann an jedes Subject
+  zustellen. Anfragen an depot-gateway tragen deshalb seit D8.3 eine Signatur
+  (`va_platform.signing.RpcKey`, `NatsBus.call/serve(..., key=)`, `BANK_RPC_KEY`).
 - Private Events seit D1.6: `EventSpec(private=True)` ergibt das Subject `priv.va.<typ>` im Stream
   `VA_PRIVATE` (nur im Speicher, 24 h, nicht im Backup). Ihn sehen nur Sender und Empfänger, heute
   web-api (sendet die Bestätigungsmail und seit D7.3 die Anfragen der Depotberichte), notification
@@ -214,7 +218,7 @@ Jeder Service hängt über einen `ReliableBus` am Bus. Er verarbeitet ein Event 
   (`LocalCaller`, Rolle `va_profiles`), denn `va_web_api` darf `va_scoring` nicht importieren.
 - nginx im `frontend` reicht `/api/` und `/ws` an das web-api weiter.
 
-**depot-gateway** (D8, ADR-0014, `services/depot-gateway`, noch ohne Container): liest Bestände
+**depot-gateway** (D8, ADR-0014, `services/depot-gateway`, eigener Container seit D8.3): liest Bestände
 aus Dateien und später Banken, nur lesend. Seit D8.1 der normierte Bestand
 (`va_contracts.bank.HoldingsStatementV1`, Konto- und Depotnummer nur maskiert `…4711`), der Port
 `DepotSource` (`va_depot_gateway.application.ports`: nur `info`, `start`, `resume`, `cancel`) und
@@ -228,6 +232,15 @@ je Datei (mehrdeutig abgelehnt), Depotumsätze abgelehnt, Anleihen in Stück zu 
 verrät, sonst ohne Währung. Es steht in der Gruppe `dev` des Root, nicht in den
 Laufzeitabhängigkeiten: Das App-Image, der Batch und der Worker enthalten es nicht
 (import-linter verbietet `src` den Import).
+Seit D8.3 der Dienst (`entrypoints/service.py`, `va_platform.service.stateless_main`: ohne
+Datenbank, Stream und Consumer, `BusSettings`) mit den RPCs `bank.sources` und
+`bank.file.parse` (`entrypoints/rpc.py`, `BankRpc`: liest die Datei sofort über
+`DepotSource.start` und schließt sie mit `cancel`, nichts aus der Datei im Log). Jede Anfrage
+braucht eine gültige Signatur (`va_platform.signing`: HMAC-SHA256 über Subject, Zeitpunkt,
+Nonce und Inhalt, höchstens 60 s alt, jede Nonce einmal, `BANK_RPC_KEY` mindestens 32
+Zeichen), sonst antwortet er nicht. NATS-Nutzer `depot-gateway`: liest nur `rpc.va.bank.>`,
+sendet nur Antworten, nur das web-api fragt. Die Pakete des Image stehen alle im App-Image
+(Test in `tests/test_service_images.py`), dessen J4125-Prüfung deckt es ab.
 
 **Batch, nur auf Wunsch:** `src/main.py` (Profil `run`, `make docker-run`) startet dieselbe Kette
 im Prozess (`va_platform.bus.InProcessBus`). `src/composition.py` verdrahtet sie mit denselben

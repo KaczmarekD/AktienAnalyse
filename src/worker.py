@@ -26,7 +26,7 @@ from pydantic import ValidationError
 
 from va_notification.entrypoints import service as notification_service
 from va_platform import tracing
-from va_platform.service import run_service
+from va_platform.service import config_error, run_service
 from va_scoring.entrypoints import service as scoring_service
 
 from . import __version__
@@ -68,7 +68,7 @@ def main() -> int:
         settings = load_settings()
     except ValidationError as e:
         # Logging ist hier noch nicht initialisiert - direkt auf stderr
-        sys.stderr.write(f"Konfigurationsfehler:\n{e}\n")
+        sys.stderr.write(f"Konfigurationsfehler:\n{config_error(e)}\n")
         return EXIT_CONFIG
     if not settings.nats_url:
         sys.stderr.write("Konfigurationsfehler: Der Worker braucht NATS_URL\n")

@@ -1296,13 +1296,17 @@ version = "0.3.0"
 source = { editable = "services/depot-gateway" }
 dependencies = [
     { name = "pydantic" },
+    { name = "pydantic-settings" },
     { name = "va-contracts" },
+    { name = "va-platform" },
 ]
 
 [package.metadata]
 requires-dist = [
     { name = "pydantic", specifier = ">=2.13,<3" },
+    { name = "pydantic-settings", specifier = ">=2.4,<3" },
     { name = "va-contracts", editable = "packages/va-contracts" },
+    { name = "va-platform", editable = "packages/va-platform" },
 ]
 
 [[package]]

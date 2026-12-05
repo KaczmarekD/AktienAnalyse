@@ -97,6 +97,9 @@ class TestCatalog:
             "portfolio.depots.news",
             "portfolio.depots.news.read",
             "portfolio.securities.news",  # D6.5: News eines Wertpapiers
+            # D8.3: depot-gateway, Dateien in fremdem Format
+            "bank.sources",
+            "bank.file.parse",
         }
         assert RPCS["scoring.preview"] is SCORING_PREVIEW
 
@@ -406,3 +409,64 @@ class TestTargetAllocation:
 
         with pytest.raises(ValidationError):
             TargetAllocationV1(shares={"crypto": 1.0})  # type: ignore[dict-item]
+
+
+class TestBank:
+    """D8.3: depot-gateway liest Dateien in fremdem Format. Die Datei reist als Base64 per
+    Request/Reply, gespeichert wird nichts; die Antwort ist der normierte Bestand."""
+
+    PP = "file-portfolio-performance"
+
+    def test_only_depot_gateway_answers_bank(self):
+        assert {name for name in RPCS if name.startswith("bank.")} == {
+            "bank.sources",
+            "bank.file.parse",
+        }
+
+    def test_the_sources_need_nothing_personal(self):
+        from va_contracts.rpc.v1 import BANK_SOURCES
+
+        assert not BANK_SOURCES.request.model_fields
+
+    def test_a_file_travels_as_base64(self):
+        import base64
+
+        from va_contracts.rpc.v1 import BankFileParseRequestV1
+
+        request = BankFileParseRequestV1(source=self.PP, content=b"Bestand;ISIN")
+        raw = request.model_dump_json()
+        assert base64.b64encode(b"Bestand;ISIN").decode() in raw
+        assert BankFileParseRequestV1.model_validate_json(raw) == request
+
+    def test_at_most_the_size_of_the_own_format(self):
+        from va_contracts.portfolio import MAX_FILE_BYTES
+        from va_contracts.rpc.v1 import BankFileParseRequestV1
+
+        BankFileParseRequestV1(source=self.PP, content=b"x" * MAX_FILE_BYTES)
+        with pytest.raises(ValidationError):
+            BankFileParseRequestV1(source=self.PP, content=b"x" * (MAX_FILE_BYTES + 1))
+
+    @pytest.mark.parametrize("source", ["", "File-PP", "a/b", "x" * 64])
+    def test_the_source_is_an_adapter_id(self, source):
+        from va_contracts.rpc.v1 import BankFileParseRequestV1
+
+        with pytest.raises(ValidationError):
+            BankFileParseRequestV1(source=source, content=b"x")
+
+    def test_a_statement_round_trips(self):
+        from decimal import Decimal
+
+        from va_contracts.bank import HoldingsStatementV1, StatementHoldingV1, StatementRejectV1
+        from va_contracts.rpc.v1 import BankFileParseReplyV1, BankSourcesReplyV1
+
+        statement = HoldingsStatementV1(
+            source=self.PP,
+            as_of=date(2026, 12, 3),
+            holdings=[StatementHoldingV1(line=3, isin="DE0007164600", quantity=Decimal("12.5"))],
+            rejected=[StatementRejectV1(line=4, reason="ISIN fehlt")],
+            bond_nominal_per_piece=Decimal(100),
+        )
+        reply = BankFileParseReplyV1(statement=statement)
+        assert BankFileParseReplyV1.model_validate_json(reply.model_dump_json()) == reply
+        assert BankFileParseReplyV1().statement is None
+        assert BankSourcesReplyV1().sources == []

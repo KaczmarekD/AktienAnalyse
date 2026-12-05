@@ -10,7 +10,8 @@
 # tests/e2e/ (uv) und der Browser-Test unter frontend/e2e/ (Playwright, Chromium aus
 # make ui-e2e-install). Danach wird der Stack entfernt, auch bei einem Fehler.
 # Images: E2E_APP_IMAGE, E2E_FRONTEND_IMAGE, E2E_WEB_API_IMAGE und E2E_<SERVICE>_IMAGE
-# (Standard: value-analyzer:local fuer alles ausser va-frontend:e2e).
+# (Standard: value-analyzer:local fuer alles ausser va-frontend:e2e und, seit D8.3,
+# va-depot-gateway:local).
 # E2E_KEEP=1 laesst den Stack nach dem Test stehen, zum Ansehen im Browser.
 set -euo pipefail
 
@@ -46,7 +47,8 @@ echo "=== E2E: Datenbank, NATS und Mailpit starten"
 
 # Der Dienst migrate laeuft vor den Services (depends_on, P5.4)
 echo "=== E2E: migrate, Services, web-api und frontend starten"
-"${COMPOSE[@]}" up -d --no-build --wait market-data scoring notification portfolio web-api frontend
+"${COMPOSE[@]}" up -d --no-build --wait market-data scoring notification portfolio \
+    depot-gateway web-api frontend
 "${COMPOSE[@]}" exec -T frontend nginx -t
 
 # D1.4: Der Stack laeuft mit Sitzungspflicht; die Tests melden sich mit diesem Admin an

@@ -1,7 +1,8 @@
 """Request/Reply v1: Vorschau und Profil-Befehle (P4.8), Profile und Reports lesen (P4.9).
 
 Seit D2.1 Wertpapiere und seit F3.2b die Wertlinie bei market-data, seit D3.1 Depots bei
-portfolio.
+portfolio, seit D8.3 Dateien in fremdem Format bei depot-gateway (``rpc.va.bank.*``, nur mit
+Signatur, ``va_platform.signing``).
 
 Subjects ``rpc.va.<name>`` liegen auf Core-NATS, ausserhalb des Streams (events.md). Jede Antwort
 traegt ein optionales ``error``: Fehler gehen als Antwort zurueck, nicht als Ausnahme im Transport.
@@ -16,6 +17,7 @@ from typing import Any, Literal
 
 from pydantic import ConfigDict, Field
 
+from ..bank import HoldingsStatementV1, SourceId, SourceInfoV1
 from ..base import Contract, PositiveId
 from ..digest import DigestDepotV1, DigestMarketV1
 from ..events.v1.ranking import ValueTrapReason
@@ -555,6 +557,29 @@ class DepotExportReplyV1(RpcReplyV1):
     depots: list[DepotExportV1] = Field(default_factory=list)
 
 
+class BankSourcesRequestV1(Contract):
+    """D8.3: die Quellen von depot-gateway; gleich fuer alle, ohne Nutzer."""
+
+
+class BankSourcesReplyV1(RpcReplyV1):
+    sources: list[SourceInfoV1] = Field(default_factory=list)
+
+
+class BankFileParseRequestV1(Contract):
+    """D8.3: eine Datei in fremdem Format lesen (``source`` ist ein Datei-Adapter). Nichts wird
+    gespeichert; unbekanntes Format ``not_found``, unlesbare Datei ``invalid`` mit Grund."""
+
+    # Bytes im JSON als Base64, wie ``HoldingsFileRequestV1``
+    model_config = ConfigDict(ser_json_bytes="base64", val_json_bytes="base64")
+
+    source: SourceId
+    content: bytes = Field(max_length=MAX_FILE_BYTES)
+
+
+class BankFileParseReplyV1(RpcReplyV1):
+    statement: HoldingsStatementV1 | None = None
+
+
 # -- Katalog ------------------------------------------------------------------------------
 
 
@@ -634,6 +659,9 @@ DEPOTS_NEWS = RpcSpec("portfolio.depots.news", DepotNewsRequestV1, DepotNewsRepl
 NEWS_READ = RpcSpec("portfolio.depots.news.read", NewsReadRequestV1, NewsReadReplyV1)
 # D6.5: News eines Wertpapiers aus den eigenen Depots
 SECURITY_NEWS = RpcSpec("portfolio.securities.news", SecurityNewsRequestV1, SecurityNewsReplyV1)
+# D8.3: depot-gateway
+BANK_SOURCES = RpcSpec("bank.sources", BankSourcesRequestV1, BankSourcesReplyV1)
+BANK_FILE_PARSE = RpcSpec("bank.file.parse", BankFileParseRequestV1, BankFileParseReplyV1)
 
 RPCS: dict[str, RpcSpec[Any, Any]] = {
     spec.name: spec
@@ -677,10 +705,14 @@ RPCS: dict[str, RpcSpec[Any, Any]] = {
         DEPOTS_NEWS,
         NEWS_READ,
         SECURITY_NEWS,
+        BANK_SOURCES,
+        BANK_FILE_PARSE,
     )
 }
 
 __all__ = [
+    "BANK_FILE_PARSE",
+    "BANK_SOURCES",
     "DEPOTS_ANALYSIS",
     "DEPOTS_ARCHIVE",
     "DEPOTS_COMPARISON",
@@ -723,6 +755,10 @@ __all__ = [
     "VALUE_HISTORY",
     "ActivateReplyV1",
     "ActivateRequestV1",
+    "BankFileParseReplyV1",
+    "BankFileParseRequestV1",
+    "BankSourcesReplyV1",
+    "BankSourcesRequestV1",
     "DepotCreateRequestV1",
     "DepotExportReplyV1",
     "DepotExportRequestV1",
