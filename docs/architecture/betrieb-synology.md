@@ -1,6 +1,7 @@
 # Betrieb auf der Synology
 
-> **Status:** Runbook für den Stack mit Services (P5.6, 04.11.2026). Entscheidungen:
+> **Status:** Runbook für den Stack mit Services (P5.6, 04.11.2026), am 05.12.2026 mit `main`
+> abgeglichen (Track D bis D8.2, F3.2, G9). Entscheidungen:
 > [ADR-0007](../adr/0007-lan-only-ohne-login.md) (nur LAN) und
 > [ADR-0008](../adr/0008-zielhardware-j4125.md) (Zielhardware).
 
@@ -124,11 +125,11 @@ Docker-Netz des Projekts, nur `frontend` hat einen Port im LAN.
 | `db` | `postgres:18` | – | Datenbank, Daten in `./pgdata` |
 | `nats` | `nats:2.15.1-alpine` | – | Event-Bus mit JetStream, Daten in `./natsdata` |
 | `migrate` | `value-analyzer` | `db` gesund | migriert, legt neue Rollen an, füllt die Projektionen nach; endet danach |
-| `market-data` | `va-market-data` | `db`, `nats`, `migrate` | Universum, Abruf bei Yahoo, Kennzahlen |
+| `market-data` | `va-market-data` | `db`, `nats`, `migrate` | Universum, Abruf bei Yahoo, Kennzahlen; Tageskurse (D2.3) und News (D6.2, Ersatzquelle GDELT seit D6.6) |
 | `scoring` | `va-scoring` | wie oben | Bewertung, Scoring-Profile, Vorschau |
-| `notification` | `va-notification` | wie oben | Mail (SMTP), Healthchecks.io |
-| `portfolio` | `va-portfolio` | wie oben | Depots (seit D3.1), nur für das web-api |
-| `web-api` | `va-web-api` | wie oben | REST, WebSocket, Wochenplan, Watchdog |
+| `notification` | `va-notification` | wie oben | Mails über SMTP: Report, Bestätigungen (D1.6), Depotberichte (D7.5), Sofortmeldungen (D7.7); Healthchecks.io |
+| `portfolio` | `va-portfolio` | wie oben | Depots (D3.1), ihre Bewertung (D3.4) und Hinweise (D5), News der Depots (D6.4), Inhalt der Depotberichte (D7.4) |
+| `web-api` | `va-web-api` | wie oben | REST, WebSocket, Anmeldung, [Zeitpläne](#zeitpläne), Watchdog |
 | `frontend` | `va-frontend` | `web-api` | UI (nginx), Port 8080 |
 | `value-analyzer` | `value-analyzer` | `db` | Batch und Werkzeuge, nur mit Profil `run` |
 
@@ -136,10 +137,27 @@ Docker-Netz des Projekts, nur `frontend` hat einen Port im LAN.
 Images. `latest` folgt `main`, `sha-<commit>` oder eine Version wie `0.3.0` pinnt. Jeder Dienst
 bekommt nur die Variablen, die in der Compose-Datei bei ihm stehen. SMTP sieht nur
 `notification`, und jeder Service meldet sich mit seiner eigenen Rolle an der Datenbank an
-(`va_market_data`, `va_scoring`, `va_notification`, `va_web`, seit P5.3).
+(`va_market_data`, `va_scoring`, `va_notification` seit P5.3, `va_portfolio` seit D3.1). Das
+web-api liest mit `va_read`, schreibt Projektionen und Runs mit `va_web` und Konten, Abos und
+Berichts-Slots mit `va_identity` (D1.1).
 
-Den Wochenlauf plant das web-api nach `CRON_SCHEDULE` aus der `.env` (Standard `30 7 * * 6`,
-also Samstag 07:30, Zeitzone `Europe/Berlin`). Einen Cron im Container gibt es nicht mehr.
+### Zeitpläne
+
+Alle Termine plant das web-api in der Zeitzone `Europe/Berlin`. Einen Cron im Container gibt es
+nicht mehr. Nach `make up` laufen alle Zeitpläne von selbst an: Sie rufen Yahoo und GDELT ab und
+verschicken Mails, die Depotberichte auch an andere Nutzer.
+
+| Was | Einstellung | Standard | Arbeit |
+|---|---|---|---|
+| Wochenlauf | `CRON_SCHEDULE` in der `.env` | `30 7 * * 6`: Samstag 07:30 | market-data, scoring, notification (Report-Mail) |
+| Tageskurse der Abdeckung (D2.3) | `PRICE_SCHEDULE` | `30 22 * * 1-5`: Montag bis Freitag 22:30 | market-data ruft ab, portfolio übernimmt die Kurse |
+| News der Abdeckung (D6.3) | `NEWS_SCHEDULE`, `NEWS_GDELT` | `0 6-22/4 * * *`: 6 bis 22 Uhr alle vier Stunden, GDELT an | market-data ruft ab, portfolio ordnet sie den Depots zu |
+| Depotberichte (D7.3) | je Abo im UI | – | portfolio stellt zusammen, notification verschickt |
+
+Einen verpassten Termin holt das web-api nach einem Neustart bis eine Stunde danach nach, einen
+Depotbericht bis sechs Stunden danach. Tageskurse und News schaltet ein Leerzeichen
+als Wert ab (`PRICE_SCHEDULE=" "`), GDELT `NEWS_GDELT=false`. Ein leerer Wert schaltet nichts ab:
+Compose setzt dann den Standard ein.
 
 ## Erstinstallation
 
@@ -269,13 +287,13 @@ Housekeeping beim nächsten Lauf Altdateien, die der Import braucht.
    - `docker compose ps`: kein Container `value-analyzer` mehr.
    - `https://<name>` zeigt nach der Anmeldung die alten Läufe, `http://<nas-ip>:8080` aus dem
      LAN antwortet nicht.
-   - Auf der Seite „Runs“ einen Dry-Run starten. Er läuft durch die drei Services und speichert
-     die Mail, ohne sie zu senden.
+   - Auf der Seite „Läufe“ mit „Lauf starten“ einen Probelauf starten („Mail nur erstellen und
+     speichern“). Er läuft durch die drei Services und speichert die Mail, ohne sie zu senden.
 9. Aufräumen und sichern:
    - `RETENTION_DAYS` aus der `.env` entfernen. Das neue Image kennt die Variable nicht mehr und
      löscht nie etwas.
    - Die Sicherung einrichten wie unter [Backup](#backup) beschrieben.
-10. **Daten für F2.5 (ADR-0011):** Nach dem ersten Lauf mit dem neuen Code (der Dry-Run aus
+10. **Daten für F2.5 (ADR-0011):** Nach dem ersten Lauf mit dem neuen Code (der Probelauf aus
     Schritt 8 reicht, er speichert den Abruf) `make regression-export`. Die neueste Datei in
     `data/replay/` ist die Grundlage für den Vergleich der Profile v1 und v2 und kommt ins Repo
     (`tests/fixtures/replay/`). Der erste Abruf holt die ganze Kurs- und Aktienhistorie, F-Score,
@@ -302,8 +320,9 @@ make up            # migrate läuft zuerst, dann starten die geänderten Dienste
 
 Das Volume `./data` verdeckt die Fallback-CSV im Image, neue Fassungen kommen deshalb mit
 `git pull`. Neue Variablen nennt `.env.example`. Ändert `git pull` die Rechte in
-`docker/nats/nats.conf` (etwa D3.1, D3.4), danach `docker compose restart nats`: NATS liest die
-Datei nur beim Start, `make up` startet den Container nicht neu, wenn sich nur die Datei ändert.
+`docker/nats/nats.conf` (etwa D3.1, D3.4, D6.3, D7.3, D7.4), danach
+`docker compose restart nats`: NATS liest die Datei nur beim Start, `make up` startet den
+Container nicht neu, wenn sich nur die Datei ändert.
 
 **Update auf D1.5 (einmalig):** Vor `make up` die fünf `NATS_*_PASSWORD` in die `.env` (sonst
 bricht Compose mit einem Hinweis ab), `UI_LAN_BIND` aus der `.env` entfernen und den [Reverse-Proxy von
@@ -313,8 +332,10 @@ ohne Admin-Konto zuerst `create-user --admin` (oben). Stream und Consumer in `./
 ## Läufe
 
 - **Geplant:** Das web-api legt zum Termin aus `CRON_SCHEDULE` einen Run an, je Termin einen.
-  Einen verpassten Termin holt es bis eine Stunde danach nach, später nicht mehr.
-- **Von Hand:** im UI auf der Seite „Runs“, mit den Optionen Dry-Run, Mail und Neu abrufen.
+  Einen verpassten Termin holt es bis eine Stunde danach nach, später nicht mehr. Die übrigen
+  Termine stehen unter [Zeitpläne](#zeitpläne).
+- **Von Hand:** im UI auf der Seite „Läufe“ mit „Lauf starten“. Der Dialog bietet „Mail
+  verschicken“ oder einen Probelauf (Mail nur erstellen und speichern), dazu „Daten neu abrufen“.
   Läuft schon ein Run, lehnt das web-api einen zweiten ab.
 - **Batch im Prozess:** `make docker-run` (`make docker-dry` ohne Mail) führt einen Lauf ohne
   NATS im Batch-Container aus. Das ist der Notweg, wenn die Services nicht laufen.
