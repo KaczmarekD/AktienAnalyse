@@ -208,7 +208,7 @@ services:
   # D8.3 (ADR-0014): liest Bestaende aus Dateien in fremdem Format, spaeter Banken (nur
   # lesend). Ohne Datenbank und ohne Port, speichert nichts; eigener NATS-Nutzer, der nur
   # rpc.va.bank.> beantwortet, und nur Anfragen mit Signatur (BANK_RPC_KEY, ausser ihm hat
-  # ihn nur das web-api; der Batch bekommt die ganze .env und hat ohnehin alle Rechte)
+  # ihn nur das web-api, seit D8.4; der Batch bekommt die ganze .env und hat ohnehin alle Rechte)
   depot-gateway:
     image: ${REG:-ghcr.io/kaczmarekd}/va-depot-gateway:${VERSION:-latest}
     container_name: value-analyzer-depot-gateway
@@ -260,6 +260,8 @@ services:
       WEB_API_OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER:-none}
       # D2.2: Grenze des Watchdogs fuer den Abruf; mit vielen Titeln in der Abdeckung erhoehen
       WEB_API_WATCHDOG_FETCH_MINUTES: ${WATCHDOG_FETCH_MINUTES:-45}
+      # D8.4: signiert die Anfragen an depot-gateway (Dateien in fremdem Format)
+      WEB_API_BANK_RPC_KEY: ${BANK_RPC_KEY:?BANK_RPC_KEY in .env setzen (mindestens 32 Zeichen)}
 
   frontend:
     # Einziger Einstieg im LAN (P3.6, ADR-0005/0007): Angular-Build und /api/ an das web-api.

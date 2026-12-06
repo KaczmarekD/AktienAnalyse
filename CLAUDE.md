@@ -54,7 +54,8 @@ Container. Betrieb und Updates: [betrieb-synology.md](docs/architecture/betrieb-
   in `nats.conf`; `tests/test_nats_permissions.py` und der E2E-Stack prüfen die Rechte.
   NATS prüft die Antwortadresse nicht, ein Push-Consumer von JetStream kann an jedes Subject
   zustellen. Anfragen an depot-gateway tragen deshalb seit D8.3 eine Signatur
-  (`va_platform.signing.RpcKey`, `NatsBus.call/serve(..., key=)`, `BANK_RPC_KEY`).
+  (`va_platform.signing.RpcKey`, `NatsBus.call/serve(..., key=)`, `BANK_RPC_KEY`, im web-api
+  `WEB_API_BANK_RPC_KEY`; `LocalCaller(key=)` prüft sie ebenso).
 - Private Events seit D1.6: `EventSpec(private=True)` ergibt das Subject `priv.va.<typ>` im Stream
   `VA_PRIVATE` (nur im Speicher, 24 h, nicht im Backup). Ihn sehen nur Sender und Empfänger, heute
   web-api (sendet die Bestätigungsmail und seit D7.3 die Anfragen der Depotberichte), notification
@@ -175,6 +176,17 @@ Jeder Service hängt über einen `ReliableBus` am Bus. Er verarbeitet ein Event 
   und Tag), Bausteine Hinweise und News, Zeitraum ab der letzten Mail gleich welcher Art. Die
   regulären Berichte rechnen ihren Zeitraum ohne Sofortmeldungen (`REGULAR_KINDS`). Betreff
   und Überschrift „Sofortmeldung“.
+  Seit D8.4 Dateien in fremdem Format: `GET /bank/sources` (Router `api/bank.py`, echte
+  Sitzung) und `source` bei `…/import/preview` und `…/import`. `RemoteBank` lässt die Datei von
+  depot-gateway lesen (`bank.file.parse`, signiert mit `WEB_API_BANK_RPC_KEY`), `RemoteDepots`
+  gibt den Bestand ohne Namen, Marktwerte, Kaufposten und Depotnummer an portfolio
+  (`portfolio.holdings.statement.preview`/`.import`, beim Übernehmen mit dem SHA-256 der Datei).
+  portfolio gleicht ab wie beim eigenen Format (`va_portfolio.domain.statement`): Anleihen in
+  Stück nur bei einem Kurs in Prozent vom Nennwert umgerechnet, sonst nicht erkannt; Einstand
+  ohne Währung als EUR, in fremder Währung oder ohne Einstand bleibt der bisherige; Notiz und
+  Kasse bleiben (von der Kasse kennt portfolio nur die Anzahl der Konten); `ImportPreviewV1`
+  mit `as_of` und `warnings`. Unbekanntes Format oder unlesbare Datei 422, Fehler im Adapter
+  502, ohne depot-gateway (oder ohne Schlüssel) 503, das eigene Format braucht es nicht.
 - Rollen `va_read` (schreibgeschützte Verbindung), `va_web` und seit D1.1 `va_identity`. Die
   Zugangsdaten der Services bekommt es nie.
 - Anmeldung (D1.1, ADR-0012, `va_web_api.identity`): `POST /api/v1/auth/login` setzt ein
@@ -240,7 +252,8 @@ braucht eine gültige Signatur (`va_platform.signing`: HMAC-SHA256 über Subject
 Nonce und Inhalt, höchstens 60 s alt, jede Nonce einmal, `BANK_RPC_KEY` mindestens 32
 Zeichen), sonst antwortet er nicht. NATS-Nutzer `depot-gateway`: liest nur `rpc.va.bank.>`,
 sendet nur Antworten, nur das web-api fragt. Die Pakete des Image stehen alle im App-Image
-(Test in `tests/test_service_images.py`), dessen J4125-Prüfung deckt es ab.
+(Test in `tests/test_service_images.py`), dessen J4125-Prüfung deckt es ab. Seit D8.4 fragt
+das web-api (`RemoteBank`, Schlüssel `WEB_API_BANK_RPC_KEY`, in Compose aus `BANK_RPC_KEY`).
 
 **Batch, nur auf Wunsch:** `src/main.py` (Profil `run`, `make docker-run`) startet dieselbe Kette
 im Prozess (`va_platform.bus.InProcessBus`). `src/composition.py` verdrahtet sie mit denselben

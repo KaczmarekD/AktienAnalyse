@@ -125,8 +125,21 @@
       "type": "object"
     },
     "ImportPreviewV1": {
-      "description": "Abgleich einer Datei mit dem Depotstand ``base_version``. Uebernommen wird nur eine Datei\nohne abgelehnte Zeilen, sonst entfielen deren Positionen still.",
+      "description": "Abgleich einer Datei mit dem Depotstand ``base_version``. Uebernommen wird nur eine Datei\nohne abgelehnte Zeilen, sonst entfielen deren Positionen still.\n\nD8.4 (additiv), nur bei einer Datei in fremdem Format: ``as_of`` ist der Stand laut Datei,\n``warnings`` sind die Hinweise der Quelle und was portfolio dabei angepasst hat (Anleihen in\nNennwert umgerechnet, Einstand ohne Waehrung als EUR).",
       "properties": {
+        "as_of": {
+          "anyOf": [
+            {
+              "format": "date",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "As Of"
+        },
         "base_version": {
           "minimum": 0,
           "title": "Base Version",
@@ -144,6 +157,13 @@
             "$ref": "#/$defs/RejectedRowV1"
           },
           "title": "Rejected",
+          "type": "array"
+        },
+        "warnings": {
+          "items": {
+            "type": "string"
+          },
+          "title": "Warnings",
           "type": "array"
         }
       },

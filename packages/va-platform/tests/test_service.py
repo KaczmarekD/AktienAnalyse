@@ -91,6 +91,28 @@ class TestLocalCaller:
         with pytest.raises(RpcUnavailable):
             LocalCaller({}).call(PROFILE_SAVE, object())  # type: ignore[arg-type]
 
+    def test_with_a_key_only_signed_requests_are_answered(self):
+        """D8.4: wie ``NatsBus.serve(..., key=)``; ohne gueltige Signatur keine Antwort."""
+        from va_platform.signing import RpcKey
+
+        secret = "lokal-signiert-mit-mindestens-32-zeichen"
+        caller = LocalCaller(
+            {PROFILE_ACTIVATE: lambda request: ActivateReplyV1()}, key=RpcKey(secret)
+        )
+        request = ActivateRequestV1(profile_id=1, version=2)
+        assert caller.call(PROFILE_ACTIVATE, request, key=RpcKey(secret)) == ActivateReplyV1()
+        with pytest.raises(RpcUnavailable):
+            caller.call(PROFILE_ACTIVATE, request)
+        with pytest.raises(RpcUnavailable):
+            caller.call(PROFILE_ACTIVATE, request, key=RpcKey("x" * 32))
+
+    def test_without_a_key_a_signature_is_ignored(self):
+        from va_platform.signing import RpcKey
+
+        caller = LocalCaller({PROFILE_ACTIVATE: lambda request: ActivateReplyV1()})
+        request = ActivateRequestV1(profile_id=1, version=2)
+        assert caller.call(PROFILE_ACTIVATE, request, key=RpcKey("y" * 32)) == ActivateReplyV1()
+
 
 class TestRunService:
     def test_runs_until_stopped_and_reports_dead_letters(self, nats_url, monkeypatch):

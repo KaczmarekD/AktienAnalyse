@@ -52,7 +52,7 @@
 |---|---|---|
 | Manuell | D3 | Suche, Menge eingeben, speichern. Jede Speicherung ist ein Depotstand. |
 | Datei, eigenes Format | D3 | CSV mit `isin;menge;einstand;notiz`, Trennzeichen `;`, Dezimalkomma (wie die Report-CSV). Abgleich, dann übernehmen. Dasselbe Format liefert der CSV-Export der Positionen. Der Export aller Daten (NUT-12) ist JSON. |
-| Datei, fremdes Format | D8 | Ein Datei-Adapter der [Bankanbindung](bankanbindung.md) liest das Format, z. B. den CSV-Export von Portfolio Performance. Sonst wie oben. Die DKB bietet keinen Export des Bestands als Datei ([Recherche](../../research/2026-11-depot-datenquellen-und-bankzugang.md#dkb-zugangswege)). |
+| Datei, fremdes Format | D8 | Ein Datei-Adapter der [Bankanbindung](bankanbindung.md) liest das Format, z. B. den CSV-Export von Portfolio Performance. Sonst wie oben. Die DKB bietet keinen Export des Bestands als Datei ([Recherche](../../research/2026-11-depot-datenquellen-und-bankzugang.md#dkb-zugangswege)). Seit D8.4 über `source` an `…/import/preview` und `…/import` ([Stand D8.4](bankanbindung.md#stand-d84-import-über-den-port)). |
 | Bank, live | D9 | Abruf über die [Bankanbindung](bankanbindung.md). Jeder Abruf ist ein Depotstand mit Herkunft `bank`. |
 
 Das eigene Format gehört zu portfolio, wie der Export. Fremde Formate und Banken liegen hinter dem

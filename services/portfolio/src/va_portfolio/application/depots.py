@@ -85,6 +85,7 @@ from ..domain.holdings_file import (
     write_holdings,
 )
 from ..domain.news import DepotNews, SecurityNews, group, matched
+from ..domain.statement import Statement, StatementLines, statement_lines
 from ..domain.valuation import DepotValue, Score, value_depot
 from .analysis import analysis_input, fund_isins, fund_sizes, securities
 
@@ -282,6 +283,9 @@ class ImportPreview:
     entries: list[ImportEntry]
     rejected: tuple[RejectedRow, ...]
     pending: frozenset[str]  # ISINs ohne Stammdaten; leer ohne Marktdaten
+    # D8.4: nur bei einem Bestand aus depot-gateway
+    as_of: date | None = None
+    warnings: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -570,6 +574,97 @@ class DepotService:
             source_ref=hashlib.sha256(content).hexdigest(),
         )
 
+    # --- Bestand aus depot-gateway (D8.4) ----------------------------------------------
+
+    def preview_statement(self, user_id: int, depot_id: int, statement: Statement) -> ImportPreview:
+        """Abgleich eines normierten Bestands (Datei in fremdem Format) mit dem aktuellen
+        Depotstand, wie eine Datei im eigenen Format; speichert nichts."""
+        depot = self._writable(user_id, depot_id)
+        current = self._store.snapshot(depot.id) or Snapshot(depot.id, 0)
+        result, classes = self._statement_lines(depot, statement, current)
+        pending = (
+            frozenset()
+            if classes is None
+            else frozenset(line.isin for line in result.lines if line.isin not in classes)
+        )
+        return ImportPreview(
+            current.version,
+            compare(current.lines, result.lines),
+            result.rejected,
+            pending,
+            as_of=statement.as_of,
+            warnings=result.warnings,
+        )
+
+    def import_statement(
+        self,
+        user_id: int,
+        depot_id: int,
+        base_version: int,
+        statement: Statement,
+        *,
+        file_sha256: str,
+    ) -> Snapshot:
+        """Der Bestand als neuer Depotstand (Herkunft ``import``, ``source_ref`` der SHA-256 der
+        Datei); ``DepotError``, wenn eine Zeile nicht erkannt ist. Die Kasse bleibt."""
+        depot = self._writable(user_id, depot_id)
+        current = self._store.snapshot(depot.id) or Snapshot(depot.id, 0)
+        result, _ = self._statement_lines(depot, statement, current)
+        if result.rejected:
+            first = result.rejected[0]
+            msg = (
+                f"{len(result.rejected)} Zeilen der Datei sind nicht erkannt"
+                f" (Zeile {first.line}: {first.reason})"
+            )
+            raise DepotError(msg)
+        return self.save(
+            user_id,
+            depot_id,
+            base_version,
+            result.lines,
+            current.cash,
+            source="import",
+            source_ref=file_sha256,
+        )
+
+    def _statement_lines(
+        self, depot: Depot, statement: Statement, current: Snapshot
+    ) -> tuple[StatementLines, dict[str, str] | None]:
+        """Die Positionen des Bestands und die Anlageklassen laut Stammdaten (``None`` ohne)."""
+        if depot.kind == "watchlist":
+            msg = "Eine Beobachtungsliste übernimmt keinen Bestand mit Mengen"
+            raise DepotError(msg)
+        classes = self._asset_classes({row.isin for row in statement.rows})
+        known = {line.isin: line for line in current.lines}
+        isins = {row.isin for row in statement.rows}
+        if classes is None:  # ohne Marktdaten: nur der bisherige Depotstand weiss es
+            bonds = {i for i in isins if i in known and known[i].unit == "nominal"}
+            unclassified = isins - bonds
+        else:
+            unclassified = {i for i in isins if i not in classes}
+            bonds = {i for i in isins if classes.get(i) == "bond"} | {
+                i for i in unclassified if i in known and known[i].unit == "nominal"
+            }
+            unclassified -= bonds
+        result = statement_lines(
+            statement,
+            bonds=bonds,
+            unclassified=unclassified,
+            known=known,
+        )
+        return result, classes
+
+    def _asset_classes(self, isins: set[str]) -> dict[str, str] | None:
+        """Anlageklasse je ISIN aus den Stammdaten; ``None``, wenn sie nicht lesbar sind."""
+        if self._market is None:
+            return None
+        try:
+            copies = self._market.market(isins).securities
+        except Exception:
+            log.warning("Stammdaten nicht lesbar - Einheit ohne sie", exc_info=True)
+            return None
+        return {isin: info.asset_class for isin, info in copies.items()}
+
     def export_file(
         self, user_id: int, depot_id: int, version: int | None = None
     ) -> tuple[str, bytes]:
@@ -582,13 +677,7 @@ class DepotService:
     ) -> tuple[list[HoldingLine], set[str] | None]:
         """Die Einheit fuer Zeilen ohne: bisherige der ISIN, sonst nach den Stammdaten."""
         known: dict[str, HoldingUnit] = {line.isin: line.unit for line in current}
-        securities: dict[str, str] | None = None
-        if self._market is not None:
-            try:
-                copies = self._market.market({line.isin for line in lines}).securities
-                securities = {isin: info.asset_class for isin, info in copies.items()}
-            except Exception:
-                log.warning("Stammdaten nicht lesbar - Einheit ohne sie", exc_info=True)
+        securities = self._asset_classes({line.isin for line in lines})
         bonds = {isin for isin, kind in (securities or {}).items() if kind == "bond"}
 
         def unit(line: FileLine) -> HoldingUnit:

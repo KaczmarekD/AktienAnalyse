@@ -11,6 +11,9 @@ Depots. Jede Anfrage nennt den angemeldeten Nutzer, portfolio prueft den Besitz 
 - Datei im eigenen Format (D3.5): ``import/preview`` gleicht ab, ``import`` uebernimmt (mit
   ``If-Match``), ``holdings/csv`` liefert die Positionen. Lesen und Schreiben des Formats macht
   portfolio; das web-api prueft nur Base64 und Groesse (413) und nennt eine sichere Datei.
+- Datei in fremdem Format (D8.4, ``source``): Das web-api laesst sie von depot-gateway lesen
+  (``api/bank.py``) und gibt den normierten Bestand an portfolio, das ihn abgleicht wie eine
+  Datei im eigenen Format. Beim Uebernehmen nennt es den SHA-256 der Datei.
 - News (D6.5): ``…/news`` je Depot (Wertpapier, Arten, Zeitpunkt, hoechstens 100),
   ``/securities/{isin}/news`` nur mit dem Wertpapier in einem eigenen aktiven Depot,
   ``…/news/read`` setzt die Marke "gelesen bis". Ohne lesbare Kopien 503.
@@ -20,6 +23,7 @@ from __future__ import annotations
 
 import base64
 import binascii
+import hashlib
 import re
 from collections.abc import Callable
 from typing import Annotated, Any
@@ -69,11 +73,17 @@ from ..ports import (
     PortfolioUnavailable,
 )
 from .auth import DepotOwner
+from .bank import PARSE, parsed
 from .deps import NOT_FOUND, etag, if_match_version, not_found
 
 router = APIRouter(tags=["depots"])
 
 UNAVAILABLE: dict[int | str, dict[str, Any]] = {503: {"description": "portfolio nicht erreichbar"}}
+# D8.4: eine Datei in fremdem Format liest depot-gateway
+FOREIGN: dict[int | str, dict[str, Any]] = {
+    502: PARSE[502],
+    503: {"description": "portfolio nicht erreichbar, bei fremdem Format auch depot-gateway"},
+}
 WRITE: dict[int | str, dict[str, Any]] = {
     409: {"description": "Depot archiviert oder Depotstand nicht mehr der neueste"},
     422: {"description": "Eingabe passt nicht (z. B. ISIN doppelt, Menge fehlt)"},
@@ -84,7 +94,10 @@ CONFLICT: dict[int | str, dict[str, Any]] = {
 }
 FILE: dict[int | str, dict[str, Any]] = {
     413: {"description": "Datei groesser als 640 KiB"},
-    422: {"description": "Kein Base64 oder Datei nicht lesbar; beim Uebernehmen: Zeilen abgelehnt"},
+    422: {
+        "description": "Kein Base64, Datei nicht lesbar oder Format unbekannt; beim Uebernehmen: "
+        "Zeilen abgelehnt"
+    },
 }
 SAFE_FILENAME = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
 
@@ -414,25 +427,28 @@ def depot_history(user: DepotOwner, directory: Directory, depot_id: int) -> list
 
 @router.post(
     "/depots/{depot_id}/import/preview",
-    responses={**NOT_FOUND, **UNAVAILABLE, **WRITE, **FILE},
+    responses={**NOT_FOUND, **WRITE, **FILE, **FOREIGN},
 )
 def preview_import(
-    user: DepotOwner, directory: Directory, depot_id: int, body: ImportFile
+    request: Request, user: DepotOwner, directory: Directory, depot_id: int, body: ImportFile
 ) -> ImportPreview:
-    """Abgleich einer Datei im eigenen Format mit dem aktuellen Depotstand; speichert nichts."""
+    """Abgleich einer Datei mit dem aktuellen Depotstand; speichert nichts. Ohne ``source`` im
+    eigenen Format, sonst liest depot-gateway sie (D8.4)."""
     content = _content(body)
-    return _guarded(
-        lambda: ImportPreview.model_validate(
-            directory.preview_import(user.id, depot_id, content).model_dump()
-        )
-    )
+    if body.source is None:
+        preview = _guarded(lambda: directory.preview_import(user.id, depot_id, content))
+    else:
+        statement = parsed(request, body.source, content)
+        preview = _guarded(lambda: directory.preview_statement(user.id, depot_id, statement))
+    return ImportPreview.model_validate(preview.model_dump())
 
 
 @router.post(
     "/depots/{depot_id}/import",
-    responses={**NOT_FOUND, **UNAVAILABLE, **CONFLICT, **FILE},
+    responses={**NOT_FOUND, **CONFLICT, **FILE, **FOREIGN},
 )
 def import_holdings(
+    request: Request,
     user: DepotOwner,
     directory: Directory,
     depot_id: int,
@@ -441,14 +457,22 @@ def import_holdings(
     if_match: Annotated[str | None, Header()] = None,
 ) -> Holdings:
     """Die Datei als neuer Depotstand (Herkunft ``import``) auf den Stand aus ``If-Match``; die
-    Kasse bleibt. Mit abgelehnten Zeilen 422."""
+    Kasse bleibt. Mit abgelehnten Zeilen 422. ``source`` wie beim Abgleich."""
     base = _base_version(if_match)
     content = _content(body)
-    holdings = _guarded(
-        lambda: _holdings(
-            directory.import_file(user.id, depot_id, base_version=base, content=content)
+    if body.source is None:
+        snapshot = _guarded(
+            lambda: directory.import_file(user.id, depot_id, base_version=base, content=content)
         )
-    )
+    else:
+        statement = parsed(request, body.source, content)
+        sha256 = hashlib.sha256(content).hexdigest()
+        snapshot = _guarded(
+            lambda: directory.import_statement(
+                user.id, depot_id, base_version=base, statement=statement, file_sha256=sha256
+            )
+        )
+    holdings = _holdings(snapshot)
     response.headers["ETag"] = _etag(holdings.version)
     return holdings
 

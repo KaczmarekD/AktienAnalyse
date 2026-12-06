@@ -11,6 +11,8 @@ import type {
   ActivateProfileVersionResponse,
   ArchiveDepotData,
   ArchiveDepotResponse,
+  BankSourcesData,
+  BankSourcesResponse,
   ChangePasswordData,
   ChangePasswordResponse,
   ConfirmEmailData,
@@ -279,6 +281,21 @@ export const currentSessionRequest = <ThrowOnError extends boolean = false>(
   });
 
 /**
+ * Bank Sources
+ *
+ * Die Depotquellen von depot-gateway (BANK-02); in D8 nur Dateien in fremdem Format.
+ */
+export const bankSourcesRequest = <ThrowOnError extends boolean = false>(
+  options?: Options<BankSourcesData, ThrowOnError>,
+): HttpRequest<BankSourcesResponse> =>
+  (options?.client ?? client).requestOptions<BankSourcesResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'GET',
+    url: '/api/v1/bank/sources',
+    ...options,
+  });
+
+/**
  * List Depots
  *
  * Die eigenen Depots, archivierte nur auf Wunsch.
@@ -492,7 +509,7 @@ export const holdingsCsvRequest = <ThrowOnError extends boolean = false>(
  * Import Holdings
  *
  * Die Datei als neuer Depotstand (Herkunft ``import``) auf den Stand aus ``If-Match``; die
- * Kasse bleibt. Mit abgelehnten Zeilen 422.
+ * Kasse bleibt. Mit abgelehnten Zeilen 422. ``source`` wie beim Abgleich.
  */
 export const importHoldingsRequest = <ThrowOnError extends boolean = false>(
   options: Options<ImportHoldingsData, ThrowOnError>,
@@ -507,7 +524,8 @@ export const importHoldingsRequest = <ThrowOnError extends boolean = false>(
 /**
  * Preview Import
  *
- * Abgleich einer Datei im eigenen Format mit dem aktuellen Depotstand; speichert nichts.
+ * Abgleich einer Datei mit dem aktuellen Depotstand; speichert nichts. Ohne ``source`` im
+ * eigenen Format, sonst liest depot-gateway sie (D8.4).
  */
 export const previewImportRequest = <ThrowOnError extends boolean = false>(
   options: Options<PreviewImportData, ThrowOnError>,
@@ -1274,6 +1292,19 @@ export const currentSessionResource = <ThrowOnError extends boolean = false>(
   });
 
 /**
+ * Bank Sources
+ *
+ * Die Depotquellen von depot-gateway (BANK-02); in D8 nur Dateien in fremdem Format.
+ */
+export const bankSourcesResource = <ThrowOnError extends boolean = false>(
+  options?: () => Options<BankSourcesData, ThrowOnError> | undefined,
+) =>
+  httpResource<BankSourcesResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? bankSourcesRequest(opts) : undefined;
+  });
+
+/**
  * List Depots
  *
  * Die eigenen Depots, archivierte nur auf Wunsch.
@@ -1459,7 +1490,7 @@ export const holdingsCsvResource = <ThrowOnError extends boolean = false>(
  * Import Holdings
  *
  * Die Datei als neuer Depotstand (Herkunft ``import``) auf den Stand aus ``If-Match``; die
- * Kasse bleibt. Mit abgelehnten Zeilen 422.
+ * Kasse bleibt. Mit abgelehnten Zeilen 422. ``source`` wie beim Abgleich.
  */
 export const importHoldingsResource = <ThrowOnError extends boolean = false>(
   options: () => Options<ImportHoldingsData, ThrowOnError> | undefined,
@@ -1472,7 +1503,8 @@ export const importHoldingsResource = <ThrowOnError extends boolean = false>(
 /**
  * Preview Import
  *
- * Abgleich einer Datei im eigenen Format mit dem aktuellen Depotstand; speichert nichts.
+ * Abgleich einer Datei mit dem aktuellen Depotstand; speichert nichts. Ohne ``source`` im
+ * eigenen Format, sonst liest depot-gateway sie (D8.4).
  */
 export const previewImportResource = <ThrowOnError extends boolean = false>(
   options: () => Options<PreviewImportData, ThrowOnError> | undefined,

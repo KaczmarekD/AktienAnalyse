@@ -580,6 +580,28 @@ class BankFileParseReplyV1(RpcReplyV1):
     statement: HoldingsStatementV1 | None = None
 
 
+class StatementPreviewRequestV1(Contract):
+    """D8.4: ein normierter Bestand aus depot-gateway fuer den Abgleich mit dem Depotstand,
+    wie eine Datei im eigenen Format; nichts wird gespeichert. portfolio kennt weder Datei noch
+    Format, das web-api schickt nur die Felder, die portfolio braucht. Die Konten der Kasse
+    (Nummer, Guthaben) bleiben im web-api, ``cash_accounts`` sagt nur, wie viele die Quelle
+    nennt."""
+
+    user_id: PositiveId
+    depot_id: PositiveId
+    statement: HoldingsStatementV1
+    cash_accounts: int = Field(default=0, ge=0)
+
+
+class StatementImportRequestV1(StatementPreviewRequestV1):
+    """D8.4: der Bestand als neuer Depotstand (Herkunft ``import``) auf ``base_version``; mit
+    einer abgelehnten Zeile ``invalid``, auf eine alte Basis ``conflict``. ``file_sha256``: der
+    SHA-256 der Datei, aus der er stammt (wie beim eigenen Format)."""
+
+    base_version: int = Field(ge=0)
+    file_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
+
+
 # -- Katalog ------------------------------------------------------------------------------
 
 
@@ -637,6 +659,13 @@ HOLDINGS_IMPORT_PREVIEW = RpcSpec(
 )
 HOLDINGS_IMPORT = RpcSpec("portfolio.holdings.import", HoldingsImportRequestV1, HoldingsReplyV1)
 HOLDINGS_FILE = RpcSpec("portfolio.holdings.file", HoldingsGetRequestV1, HoldingsFileReplyV1)
+# D8.4: Bestand aus einer Datei in fremdem Format (gelesen von depot-gateway)
+HOLDINGS_STATEMENT_PREVIEW = RpcSpec(
+    "portfolio.holdings.statement.preview", StatementPreviewRequestV1, ImportPreviewReplyV1
+)
+HOLDINGS_STATEMENT_IMPORT = RpcSpec(
+    "portfolio.holdings.statement.import", StatementImportRequestV1, HoldingsReplyV1
+)
 # D4.4: Analyse eines Depots
 DEPOTS_ANALYSIS = RpcSpec("portfolio.depots.analysis", DepotRefRequestV1, DepotAnalysisReplyV1)
 # D5.2: Hinweise des juengsten Laufs
@@ -694,6 +723,8 @@ RPCS: dict[str, RpcSpec[Any, Any]] = {
         HOLDINGS_IMPORT_PREVIEW,
         HOLDINGS_IMPORT,
         HOLDINGS_FILE,
+        HOLDINGS_STATEMENT_PREVIEW,
+        HOLDINGS_STATEMENT_IMPORT,
         DEPOTS_ANALYSIS,
         DEPOTS_HINTS,
         DEPOTS_SETTINGS,
@@ -738,6 +769,8 @@ __all__ = [
     "HOLDINGS_IMPORT",
     "HOLDINGS_IMPORT_PREVIEW",
     "HOLDINGS_SAVE",
+    "HOLDINGS_STATEMENT_IMPORT",
+    "HOLDINGS_STATEMENT_PREVIEW",
     "NEWS_READ",
     "PROFILE_ACTIVATE",
     "PROFILE_GET",
@@ -819,6 +852,8 @@ __all__ = [
     "SecurityResolveRequestV1",
     "SecuritySearchReplyV1",
     "SecuritySearchRequestV1",
+    "StatementImportRequestV1",
+    "StatementPreviewRequestV1",
     "ValueHistoryReplyV1",
     "ValueHistoryRequestV1",
 ]

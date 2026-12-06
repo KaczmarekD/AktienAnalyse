@@ -132,6 +132,36 @@ export type AllocationSlice = {
 };
 
 /**
+ * BankSource
+ *
+ * Eine Depotquelle von depot-gateway (D8.4, BANK-02): ``kind`` ``file`` ist eine Datei in
+ * fremdem Format (ohne Anmeldung, ``auth`` ``none``), ab D9 ``bank``; ``capabilities`` sagt,
+ * was sie liefert (Bestand, Einstand, Kasse, Umsaetze).
+ */
+export type BankSource = {
+  /**
+   * Auth
+   */
+  auth: 'none' | 'pin_tan';
+  /**
+   * Capabilities
+   */
+  capabilities: Array<'holdings' | 'cost_basis' | 'cash' | 'transactions'>;
+  /**
+   * Id
+   */
+  id: string;
+  /**
+   * Kind
+   */
+  kind: 'file' | 'bank';
+  /**
+   * Name
+   */
+  name: string;
+};
+
+/**
  * BondPosition
  *
  * Kennzahlen zum letzten Kurs; ohne Rendite nennt ``special`` den Grund.
@@ -1522,6 +1552,9 @@ export type ImportEntry = {
  * Eine Datei im eigenen Format (D3.5, DEP-05): ``isin;menge;einstand;notiz`` und optional
  * ``einheit``, ``;``, Dezimalkomma, UTF-8 (BOM erlaubt) oder Windows-1252, hoechstens 640 KiB.
  * Als JSON statt multipart, damit schreibende Endpunkte nur JSON annehmen.
+ *
+ * D8.4: ``source`` waehlt ein fremdes Format (eine Datei-Quelle aus ``/bank/sources``, etwa
+ * ``file-portfolio-performance``); ohne ist es das eigene Format.
  */
 export type ImportFile = {
   /**
@@ -1532,6 +1565,10 @@ export type ImportFile = {
    * Filename
    */
   filename?: string | null;
+  /**
+   * Source
+   */
+  source?: string | null;
 };
 
 /**
@@ -1539,8 +1576,16 @@ export type ImportFile = {
  *
  * Abgleich mit dem Depotstand ``base_version`` (als ``If-Match`` fuers Uebernehmen).
  * Uebernehmen geht nur ohne ``rejected``.
+ *
+ * D8.4, nur bei einem fremden Format: ``as_of`` ist der Stand laut Datei, ``warnings`` sind die
+ * Hinweise der Quelle und was angepasst wurde (Anleihen in Nennwert umgerechnet, Einstand ohne
+ * Waehrung als EUR); beim eigenen Format leer.
  */
 export type ImportPreview = {
+  /**
+   * As Of
+   */
+  as_of: string | null;
   /**
    * Base Version
    */
@@ -1553,6 +1598,10 @@ export type ImportPreview = {
    * Rejected
    */
   rejected: Array<RejectedRow>;
+  /**
+   * Warnings
+   */
+  warnings: Array<string>;
 };
 
 /**
@@ -3942,6 +3991,39 @@ export type CurrentSessionResponses = {
 
 export type CurrentSessionResponse = CurrentSessionResponses[keyof CurrentSessionResponses];
 
+export type BankSourcesData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/api/v1/bank/sources';
+};
+
+export type BankSourcesErrors = {
+  /**
+   * Nicht angemeldet
+   */
+  401: unknown;
+  /**
+   * depot-gateway nennt seine Quellen nicht
+   */
+  502: unknown;
+  /**
+   * depot-gateway nicht erreichbar oder ohne Schluessel
+   */
+  503: unknown;
+};
+
+export type BankSourcesResponses = {
+  /**
+   * Response Bank Sources
+   *
+   * Successful Response
+   */
+  200: Array<BankSource>;
+};
+
+export type BankSourcesResponse = BankSourcesResponses[keyof BankSourcesResponses];
+
 export type ListDepotsData = {
   body?: never;
   path?: never;
@@ -4597,7 +4679,7 @@ export type ImportHoldingsErrors = {
    */
   413: unknown;
   /**
-   * Kein Base64 oder Datei nicht lesbar; beim Uebernehmen: Zeilen abgelehnt
+   * Kein Base64, Datei nicht lesbar oder Format unbekannt; beim Uebernehmen: Zeilen abgelehnt
    */
   422: unknown;
   /**
@@ -4605,7 +4687,11 @@ export type ImportHoldingsErrors = {
    */
   428: unknown;
   /**
-   * portfolio nicht erreichbar
+   * Der Adapter fuer das Format ist gescheitert
+   */
+  502: unknown;
+  /**
+   * portfolio nicht erreichbar, bei fremdem Format auch depot-gateway
    */
   503: unknown;
 };
@@ -4649,11 +4735,15 @@ export type PreviewImportErrors = {
    */
   413: unknown;
   /**
-   * Kein Base64 oder Datei nicht lesbar; beim Uebernehmen: Zeilen abgelehnt
+   * Kein Base64, Datei nicht lesbar oder Format unbekannt; beim Uebernehmen: Zeilen abgelehnt
    */
   422: unknown;
   /**
-   * portfolio nicht erreichbar
+   * Der Adapter fuer das Format ist gescheitert
+   */
+  502: unknown;
+  /**
+   * portfolio nicht erreichbar, bei fremdem Format auch depot-gateway
    */
   503: unknown;
 };

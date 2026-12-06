@@ -180,7 +180,7 @@ Pflicht in der `.env` sind `POSTGRES_PASSWORD`, `VA_APP_PASSWORD`, `VA_READ_PASS
 seit D1.5 die `NATS_*_PASSWORD` (seit D8.3 sieben, mit `NATS_PORTFOLIO_PASSWORD` und
 `NATS_DEPOT_GATEWAY_PASSWORD`) (nur Buchstaben, Ziffern und Bindestrich, sie stehen in URLs),
 seit D8.3 `BANK_RPC_KEY` (mindestens 32 Zeichen, `openssl rand -hex 32`; damit signiert das
-web-api ab D8.4 seine Anfragen an depot-gateway), dazu
+web-api seit D8.4 seine Anfragen an depot-gateway, Compose gibt ihn beiden), dazu
 `SMTP_USER`, `SMTP_PASSWORD` und `MAIL_TO`. Fehlt ein
 Passwort, bricht Compose mit einem Hinweis wie „VA_WEB_PASSWORD in .env setzen“ ab. Fehlen die
 Angaben für die Mail, startet `notification` nicht und nennt das Feld in

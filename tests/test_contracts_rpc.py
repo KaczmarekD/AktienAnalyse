@@ -84,6 +84,9 @@ class TestCatalog:
             "portfolio.holdings.import.preview",
             "portfolio.holdings.import",
             "portfolio.holdings.file",
+            # D8.4: Bestand aus einer Datei in fremdem Format
+            "portfolio.holdings.statement.preview",
+            "portfolio.holdings.statement.import",
             "portfolio.depots.analysis",  # D4.4: Analyse eines Depots
             "portfolio.depots.hints",  # D5.2: Hinweise
             # D5.3: Einstellungen und Kenntnisnahme

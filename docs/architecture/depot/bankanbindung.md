@@ -13,7 +13,8 @@
 >
 > **Umgesetzt:** Port und normierter Bestand (D8.1), Datei-Adapter für Portfolio Performance
 > (D8.2), der Dienst mit eigenem Container, `bank.sources` und `bank.file.parse` mit Signatur
-> (D8.3, [unten](#stand-d83-dienst-ohne-datenbank)).
+> (D8.3, [unten](#stand-d83-dienst-ohne-datenbank)), der Import über den Port im web-api und in
+> portfolio (D8.4, [unten](#stand-d84-import-über-den-port)).
 
 ## Ziel
 
@@ -206,12 +207,50 @@ Gerät sein (PIN, Freigabe).
   `rpc.va.bank.…` schicken lassen, obwohl er `rpc.va.bank.>` nicht senden darf. Deshalb trägt
   jede Anfrage eine Signatur (`va_platform.signing.RpcKey`): HMAC-SHA256 mit `BANK_RPC_KEY` über
   Subject, Zeitpunkt, Nonce und Inhalt, höchstens 60 s alt, jede Nonce nur einmal. Ohne gültige
-  Signatur antwortet depot-gateway nicht. Den Schlüssel haben nur depot-gateway und (ab D8.4)
-  das web-api.
+  Signatur antwortet depot-gateway nicht. Den Schlüssel haben nur depot-gateway und (seit
+  D8.4) das web-api.
 - **Log:** weder Inhalt noch abgelehnte Zeilen oder Warnungen (sie zitieren Zellen). Wirft ein
   Adapter, steht nur der Typ der Ausnahme im Log (BANK-04).
 - **Queue-Gruppe:** Der Dienst nutzt sie wie die anderen. In D8 ist das gleich, er hat keinen
   Zustand; mit den Abrufen in D9 läuft er weiter genau einmal (unten, „Eine Instanz“).
+
+### Stand D8.4: Import über den Port
+
+```
+UI ─ POST /depots/{id}/import/preview {content_base64, source} ─► web-api
+web-api ─ rpc.va.bank.file.parse {source, Bytes} (signiert) ─► depot-gateway ─► HoldingsStatementV1
+web-api ─ rpc.va.portfolio.holdings.statement.preview {user, depot, Bestand} ─► portfolio ─► Abgleich
+UI ─ POST /depots/{id}/import (If-Match, dieselbe Datei) ─► … ─ …statement.import {…, SHA-256} ─► neuer Depotstand
+```
+
+- **web-api:** `GET /api/v1/bank/sources` (Router `api/bank.py`, nur mit echter Sitzung wie die
+  Depots) listet die Quellen von depot-gateway, das eigene Format steht nicht darin.
+  `…/import/preview` und `…/import` nehmen ein optionales `source`; ohne bleibt alles wie in D3.5
+  und braucht depot-gateway nicht. Mit `source` liest `RemoteBank` die Datei (signiert mit
+  `WEB_API_BANK_RPC_KEY`, in Compose aus `BANK_RPC_KEY`). Unbekanntes Format oder unlesbare Datei
+  422 mit dem Grund des Adapters, Fehler im Adapter 502, ohne depot-gateway 503. Ohne NATS, ohne
+  Schlüssel oder mit einem zu kurzen (Platzhalter) gibt es keinen Zugang; das web-api läuft
+  trotzdem, das Log nennt nur die Variable.
+- **Weitergabe an portfolio:** nur was es braucht (Position, ISIN, Menge, Einheit, Kurs, Einstand
+  mit Währung, abgelehnte Zeilen, Warnungen, Stichtag, Nennwert je Stück, Anzahl der Konten der
+  Kasse), ohne Namen, WKN, Marktwerte, Kursdatum, Kaufposten, Depot- und Kontonummern und
+  Guthaben. Beim Übernehmen dazu der SHA-256 der Datei
+  (`source_ref` wie beim eigenen Format).
+- **portfolio** (`va_portfolio.domain.statement`): gleicht ab wie eine Datei im eigenen Format,
+  `ImportPreviewV1` trägt dazu `as_of` und `warnings`. Eine Position derselben ISIN zum zweiten
+  Mal ist nicht erkannt, ein Bestand ohne jede Zeile ist ein Fehler. Die Notiz der bisherigen
+  Position bleibt, die Kasse auch (hat die Quelle eine, sagt das eine Warnung). Eine
+  Beobachtungsliste übernimmt keinen Bestand.
+- **Anleihen in Stück:** Ist die ISIN laut Stammdaten (ohne sie laut bisherigem Depotstand) eine
+  Anleihe und führt die Quelle sie in Stück, rechnet portfolio mit `bond_nominal_per_piece` in
+  Nennwert um, aber nur bei einem Kurs zwischen 5 und 250 (`PERCENT_PRICE`, Kurs in Prozent vom
+  Nennwert). Sonst, ohne Kurs oder ohne Nennwert je Stück ist die Zeile nicht erkannt: Eine von
+  Hand in Portfolio Performance angelegte Anleihe (Stück zu 1000 oder zu 1 Euro) ergäbe geraten
+  einen falschen Depotwert. Ohne Stammdaten bleibt Stück, mit Warnung.
+- **Einstand:** ohne Währung als EUR (Warnung), in fremder Währung nicht übernommen (Warnung):
+  Ein Kurs von heute wäre für einen Kauf von damals falsch. Dann bleibt, wie ohne Einstand in
+  der Quelle, der bisherige der Position (Warnung): Die Quelle löscht keinen Einstand, den der
+  Nutzer eingetragen hat.
 
 ### Datenmodell (Schema `bank`)
 

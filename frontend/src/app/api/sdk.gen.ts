@@ -14,6 +14,9 @@ import type {
   ArchiveDepotData,
   ArchiveDepotErrors,
   ArchiveDepotResponses,
+  BankSourcesData,
+  BankSourcesErrors,
+  BankSourcesResponses,
   ChangePasswordData,
   ChangePasswordErrors,
   ChangePasswordResponses,
@@ -216,6 +219,7 @@ import {
   zActivateProfileVersionResponse,
   zArchiveDepotPath,
   zArchiveDepotResponse,
+  zBankSourcesResponse,
   zChangePasswordBody,
   zChangePasswordResponse,
   zConfirmEmailBody,
@@ -590,6 +594,28 @@ export const currentSession = <ThrowOnError extends boolean = false>(
   });
 
 /**
+ * Bank Sources
+ *
+ * Die Depotquellen von depot-gateway (BANK-02); in D8 nur Dateien in fremdem Format.
+ */
+export const bankSources = <ThrowOnError extends boolean = false>(
+  options?: Options<BankSourcesData, ThrowOnError>,
+): RequestResult<BankSourcesResponses, BankSourcesErrors, ThrowOnError> =>
+  (options?.client ?? client).get<BankSourcesResponses, BankSourcesErrors, ThrowOnError>({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zBankSourcesResponse.parseAsync(data),
+    url: '/api/v1/bank/sources',
+    ...options,
+  });
+
+/**
  * List Depots
  *
  * Die eigenen Depots, archivierte nur auf Wunsch.
@@ -918,7 +944,7 @@ export const holdingsCsv = <ThrowOnError extends boolean = false>(
  * Import Holdings
  *
  * Die Datei als neuer Depotstand (Herkunft ``import``) auf den Stand aus ``If-Match``; die
- * Kasse bleibt. Mit abgelehnten Zeilen 422.
+ * Kasse bleibt. Mit abgelehnten Zeilen 422. ``source`` wie beim Abgleich.
  */
 export const importHoldings = <ThrowOnError extends boolean = false>(
   options: Options<ImportHoldingsData, ThrowOnError>,
@@ -945,7 +971,8 @@ export const importHoldings = <ThrowOnError extends boolean = false>(
 /**
  * Preview Import
  *
- * Abgleich einer Datei im eigenen Format mit dem aktuellen Depotstand; speichert nichts.
+ * Abgleich einer Datei mit dem aktuellen Depotstand; speichert nichts. Ohne ``source`` im
+ * eigenen Format, sonst liest depot-gateway sie (D8.4).
  */
 export const previewImport = <ThrowOnError extends boolean = false>(
   options: Options<PreviewImportData, ThrowOnError>,

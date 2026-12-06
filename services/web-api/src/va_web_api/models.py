@@ -12,6 +12,7 @@ from typing import Annotated, Any, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
+from va_contracts.bank import SOURCE_ID_PATTERN, SourceAuth, SourceCapability, SourceKind
 from va_contracts.events.v1.ranking import ValueTrapReason
 from va_contracts.news import NewsKind, NewsMatchedBy, NewsRelevance
 from va_contracts.portfolio import (
@@ -966,10 +967,14 @@ MAX_FILE_BASE64 = -(-MAX_FILE_BYTES // 3) * 4
 class ImportFile(_Model):
     """Eine Datei im eigenen Format (D3.5, DEP-05): ``isin;menge;einstand;notiz`` und optional
     ``einheit``, ``;``, Dezimalkomma, UTF-8 (BOM erlaubt) oder Windows-1252, hoechstens 640 KiB.
-    Als JSON statt multipart, damit schreibende Endpunkte nur JSON annehmen."""
+    Als JSON statt multipart, damit schreibende Endpunkte nur JSON annehmen.
+
+    D8.4: ``source`` waehlt ein fremdes Format (eine Datei-Quelle aus ``/bank/sources``, etwa
+    ``file-portfolio-performance``); ohne ist es das eigene Format."""
 
     filename: Annotated[str, Field(max_length=255)] | None = None  # nur zur Anzeige
     content_base64: Annotated[str, Field(min_length=1, max_length=MAX_FILE_BASE64)]
+    source: Annotated[str, Field(pattern=SOURCE_ID_PATTERN)] | None = None
 
 
 class ImportEntry(_Model):
@@ -992,11 +997,29 @@ class RejectedRow(_Model):
 
 class ImportPreview(_Model):
     """Abgleich mit dem Depotstand ``base_version`` (als ``If-Match`` fuers Uebernehmen).
-    Uebernehmen geht nur ohne ``rejected``."""
+    Uebernehmen geht nur ohne ``rejected``.
+
+    D8.4, nur bei einem fremden Format: ``as_of`` ist der Stand laut Datei, ``warnings`` sind die
+    Hinweise der Quelle und was angepasst wurde (Anleihen in Nennwert umgerechnet, Einstand ohne
+    Waehrung als EUR); beim eigenen Format leer."""
 
     base_version: int
     entries: list[ImportEntry]
     rejected: list[RejectedRow]
+    as_of: date | None
+    warnings: list[str]
+
+
+class BankSource(_Model):
+    """Eine Depotquelle von depot-gateway (D8.4, BANK-02): ``kind`` ``file`` ist eine Datei in
+    fremdem Format (ohne Anmeldung, ``auth`` ``none``), ab D9 ``bank``; ``capabilities`` sagt,
+    was sie liefert (Bestand, Einstand, Kasse, Umsaetze)."""
+
+    id: str
+    name: str
+    kind: SourceKind
+    auth: SourceAuth
+    capabilities: list[SourceCapability]
 
 
 class HistoryEntry(_Model):

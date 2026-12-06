@@ -76,6 +76,8 @@ from va_contracts.rpc.v1 import (
     HOLDINGS_IMPORT,
     HOLDINGS_IMPORT_PREVIEW,
     HOLDINGS_SAVE,
+    HOLDINGS_STATEMENT_IMPORT,
+    HOLDINGS_STATEMENT_PREVIEW,
     NEWS_READ,
     SECURITY_NEWS,
     TARGET_SAVE,
@@ -103,6 +105,8 @@ from ..application.depots import ArchivedDepot, DepotNotFound
 from ..application.digest import DigestBuilder, NoDepots
 from ..domain.depots import CashLine, DepotError, HoldingLine, VersionConflict
 from ..domain.hints import HINT_CATALOG, NOT_EVALUATED
+from ..domain.holdings_file import RejectedRow
+from ..domain.statement import Statement, StatementRow
 
 if TYPE_CHECKING:
     from va_contracts.rpc.v1 import (
@@ -124,6 +128,8 @@ if TYPE_CHECKING:
         RpcReplyV1,
         RpcSpec,
         SecurityNewsRequestV1,
+        StatementImportRequestV1,
+        StatementPreviewRequestV1,
         TargetSaveRequestV1,
     )
 
@@ -395,6 +401,33 @@ def _preview(preview: ImportPreview) -> ImportPreviewV1:
             for e in preview.entries
         ],
         rejected=[RejectedRowV1(line=r.line, reason=r.reason) for r in preview.rejected],
+        as_of=preview.as_of,
+        warnings=list(preview.warnings),
+    )
+
+
+def _statement(request: StatementPreviewRequestV1) -> Statement:
+    """D8.4: der normierte Bestand als Eingabe des Anwendungsfalls; ohne Zeile der Quelle zaehlt
+    die Position in der Liste. Die Kasse kennt portfolio nur als Anzahl der Konten."""
+    statement = request.statement
+    return Statement(
+        rows=tuple(
+            StatementRow(
+                line=h.line or n,
+                isin=h.isin,
+                quantity=h.quantity,
+                unit=h.unit,
+                price=h.price,
+                cost_basis=h.cost_basis,
+                cost_currency=h.cost_basis_currency,
+            )
+            for n, h in enumerate(statement.holdings, start=1)
+        ),
+        rejected=tuple(RejectedRow(r.line, r.reason) for r in statement.rejected),
+        warnings=tuple(statement.warnings),
+        as_of=statement.as_of,
+        bond_nominal_per_piece=statement.bond_nominal_per_piece,
+        cash=request.cash_accounts + len(statement.cash),
     )
 
 
@@ -665,6 +698,34 @@ def handlers(
             ),
         )
 
+    def statement_preview(request: StatementPreviewRequestV1) -> ImportPreviewReplyV1:
+        return _guarded(
+            ImportPreviewReplyV1,
+            lambda: ImportPreviewReplyV1(
+                preview=_preview(
+                    service.preview_statement(
+                        request.user_id, request.depot_id, _statement(request)
+                    )
+                )
+            ),
+        )
+
+    def statement_import(request: StatementImportRequestV1) -> HoldingsReplyV1:
+        return _guarded(
+            HoldingsReplyV1,
+            lambda: HoldingsReplyV1(
+                holdings=_holdings(
+                    service.import_statement(
+                        request.user_id,
+                        request.depot_id,
+                        request.base_version,
+                        _statement(request),
+                        file_sha256=request.file_sha256,
+                    )
+                )
+            ),
+        )
+
     def holdings_file(request: HoldingsGetRequestV1) -> HoldingsFileReplyV1:
         def work() -> HoldingsFileReplyV1:
             filename, content = service.export_file(
@@ -707,6 +768,8 @@ def handlers(
         HOLDINGS_IMPORT_PREVIEW: import_preview,
         HOLDINGS_IMPORT: import_file,
         HOLDINGS_FILE: holdings_file,
+        HOLDINGS_STATEMENT_PREVIEW: statement_preview,
+        HOLDINGS_STATEMENT_IMPORT: statement_import,
         DEPOTS_ANALYSIS: analysis,
         DEPOTS_HINTS: hints,
         DEPOTS_SETTINGS: settings,

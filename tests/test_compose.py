@@ -276,6 +276,7 @@ class TestLocalWebApi:
             "WEB_API_WATCHDOG_FETCH_MINUTES",  # D2.2: mit der Abdeckung erhoehen
             "WEB_API_PRICE_SCHEDULE",  # D2.3: Termin der Tageskurse
             "WEB_API_NEWS_SCHEDULE",  # D6.3: Termine der News
+            "WEB_API_BANK_RPC_KEY",  # D8.4: Anfragen an depot-gateway
         }
         assert env["WEB_API_DATABASE_URL"].startswith("postgresql+psycopg://va_read:")
         assert env["WEB_API_PROJECTIONS_DATABASE_URL"].startswith("postgresql+psycopg://va_web:")
@@ -468,6 +469,7 @@ class TestNasDefinition:
             "WEB_API_WATCHDOG_FETCH_MINUTES",  # D2.2: mit der Abdeckung erhoehen
             "WEB_API_PRICE_SCHEDULE",  # D2.3: Termin der Tageskurse
             "WEB_API_NEWS_SCHEDULE",  # D6.3: Termine der News
+            "WEB_API_BANK_RPC_KEY",  # D8.4: Anfragen an depot-gateway
         }
         assert env["WEB_API_DATABASE_URL"].startswith("postgresql+psycopg://va_read:")
         assert env["WEB_API_PROJECTIONS_DATABASE_URL"].startswith("postgresql+psycopg://va_web:")
@@ -476,7 +478,7 @@ class TestNasDefinition:
 
     def test_depot_gateway_without_database_or_port(self, nas):
         """D8.3 (ADR-0014): eigenes Image, eigener NATS-Nutzer, keine Datenbank, kein Port.
-        Den Schluessel der Signaturen hat sonst nur das web-api (ab D8.4)."""
+        Den Schluessel der Signaturen hat sonst nur das web-api (seit D8.4)."""
         gateway = nas["services"]["depot-gateway"]
         assert gateway["image"] == "ghcr.io/kaczmarekd/va-depot-gateway:latest"
         assert gateway.get("entrypoint") is None
@@ -497,9 +499,10 @@ class TestNasDefinition:
         [value] = [line.split("=", 1)[1] for line in lines if line.startswith("BANK_RPC_KEY=")]
         assert 0 < len(value) < MIN_KEY_LENGTH
 
-    def test_only_depot_gateway_gets_the_bank_key(self, nas):
-        """Ausgenommen der Batch (Profil run, nur auf Wunsch): Er bekommt die ganze .env und hat
-        ohnehin alle Rechte in NATS (Nutzer batch) und in der Datenbank."""
+    def test_only_depot_gateway_and_web_api_get_the_bank_key(self, nas):
+        """D8.4: Das web-api signiert, depot-gateway prueft. Ausgenommen der Batch (Profil run, nur
+        auf Wunsch): Er bekommt die ganze .env und hat ohnehin alle Rechte in NATS (Nutzer batch)
+        und in der Datenbank."""
         key = nas["services"]["depot-gateway"]["environment"]["BANK_RPC_KEY"]
         holders = {
             name
@@ -507,7 +510,8 @@ class TestNasDefinition:
             for value in (service.get("environment") or {}).values()
             if key in str(value) and "run" not in service.get("profiles", [])
         }
-        assert holders == {"depot-gateway"}
+        assert holders == {"depot-gateway", "web-api"}
+        assert nas["services"]["web-api"]["environment"]["WEB_API_BANK_RPC_KEY"] == key
 
     def test_tracing_is_one_switch_for_all_services(self, nas):
         """P5.5: OTEL_TRACES_EXPORTER aus der .env gilt fuer jeden Dienst, der einen Run sieht."""
@@ -598,12 +602,15 @@ class TestE2eStack:
         assert "profiles" not in service
 
     def test_depot_gateway_from_its_own_image(self, e2e):
-        """D8.3: im Stack mit seinem NATS-Nutzer und Schluessel; CI: va-depot-gateway:ci."""
+        """D8.3: im Stack mit seinem NATS-Nutzer und Schluessel; CI: va-depot-gateway:ci. Das
+        web-api hat denselben Schluessel (D8.4)."""
         gateway = e2e["services"]["depot-gateway"]
         assert gateway["image"] == "va-depot-gateway:local"
         assert "profiles" not in gateway
         assert _nats_user(gateway["environment"]["NATS_URL"]) == "depot-gateway"
-        assert len(gateway["environment"]["BANK_RPC_KEY"]) >= 32
+        key = gateway["environment"]["BANK_RPC_KEY"]
+        assert len(key) >= 32
+        assert e2e["services"]["web-api"]["environment"]["WEB_API_BANK_RPC_KEY"] == key
 
     def test_nats_is_thrown_away_too(self, e2e):
         nats = e2e["services"]["nats"]

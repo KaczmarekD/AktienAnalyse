@@ -11,6 +11,7 @@ Richtungen liegen deshalb hier, das Format steht neutral in ``va_contracts.rpc.v
 - ``RemoteReads`` (P4.9): Profile und Reports fuer das ``ReadModel`` aus den Projektionen. Die
   Gegenseite steht seit P5.1a bei ihren Besitzern (``va_scoring``, ``va_notification``).
 - ``RemoteDepots`` (D3.2): Depots bei portfolio, die Fehlercodes werden Ausnahmen des Ports.
+- ``RemoteBank`` (D8.4): depot-gateway, jede Anfrage signiert mit ``BANK_RPC_KEY``.
 - Den Server fuer scoring stellt seit P5.1a scoring selbst (``va_scoring.entrypoints.rpc``).
   ``scoring_handlers`` bleibt als Server fuer beliebige Umsetzungen der Ports, etwa die Fakes
   der API-Tests.
@@ -30,6 +31,8 @@ from va_contracts.events.v1 import (
     ProfileSavedV1,
 )
 from va_contracts.rpc.v1 import (
+    BANK_FILE_PARSE,
+    BANK_SOURCES,
     DEPOTS_ANALYSIS,
     DEPOTS_ARCHIVE,
     DEPOTS_COMPARISON,
@@ -55,6 +58,8 @@ from va_contracts.rpc.v1 import (
     HOLDINGS_IMPORT,
     HOLDINGS_IMPORT_PREVIEW,
     HOLDINGS_SAVE,
+    HOLDINGS_STATEMENT_IMPORT,
+    HOLDINGS_STATEMENT_PREVIEW,
     NEWS_READ,
     PROFILE_ACTIVATE,
     PROFILE_GET,
@@ -71,6 +76,8 @@ from va_contracts.rpc.v1 import (
     VALUE_HISTORY,
     ActivateReplyV1,
     ActivateRequestV1,
+    BankFileParseRequestV1,
+    BankSourcesRequestV1,
     ComparisonRequestV1,
     DepotCreateRequestV1,
     DepotExportRequestV1,
@@ -109,6 +116,8 @@ from va_contracts.rpc.v1 import (
     SecurityNewsRequestV1,
     SecurityResolveRequestV1,
     SecuritySearchRequestV1,
+    StatementImportRequestV1,
+    StatementPreviewRequestV1,
     TargetSaveRequestV1,
     ValueHistoryRequestV1,
 )
@@ -116,6 +125,9 @@ from va_platform.nats import RpcUnavailable
 
 from .models import Factor, ProfileDetail, ProfileSummary, Report
 from .ports import (
+    BankFailed,
+    BankFileInvalid,
+    BankUnavailable,
     DepotArchived,
     DepotConflict,
     DepotInvalid,
@@ -130,6 +142,7 @@ from .ports import (
     RemoteUnavailable,
     ScoringUnavailable,
     UnknownProfile,
+    UnknownSource,
     UnknownVersion,
 )
 
@@ -138,6 +151,7 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     from va_contracts import Contract, Envelope
+    from va_contracts.bank import HoldingsStatementV1, SourceInfoV1
     from va_contracts.portfolio import (
         CashLineV1,
         DepotAnalysisV1,
@@ -162,6 +176,7 @@ if TYPE_CHECKING:
     from va_contracts.rpc.v1 import RpcSpec
     from va_contracts.securities import SecurityHitV1, SecurityV1
     from va_contracts.value_history import ValueHistoryV1
+    from va_platform.signing import RpcKey
 
     from .ports import ProfileCommands, ScoringPreview
 
@@ -418,6 +433,42 @@ class RemoteDepots:
             raise DepotNotFound(str(depot_id))
         return holdings
 
+    def preview_statement(
+        self, user_id: int, depot_id: int, statement: HoldingsStatementV1
+    ) -> ImportPreviewV1:
+        request = StatementPreviewRequestV1(
+            user_id=user_id,
+            depot_id=depot_id,
+            statement=_for_portfolio(statement),
+            cash_accounts=len(statement.cash),
+        )
+        preview = self._call(HOLDINGS_STATEMENT_PREVIEW, request).preview
+        if preview is None:  # pragma: no cover - portfolio antwortet mit Abgleich oder Fehler
+            raise DepotNotFound(str(depot_id))
+        return preview
+
+    def import_statement(
+        self,
+        user_id: int,
+        depot_id: int,
+        *,
+        base_version: int,
+        statement: HoldingsStatementV1,
+        file_sha256: str,
+    ) -> HoldingsV1:
+        request = StatementImportRequestV1(
+            user_id=user_id,
+            depot_id=depot_id,
+            statement=_for_portfolio(statement),
+            cash_accounts=len(statement.cash),
+            base_version=base_version,
+            file_sha256=file_sha256,
+        )
+        holdings = self._call(HOLDINGS_STATEMENT_IMPORT, request).holdings
+        if holdings is None:  # pragma: no cover
+            raise DepotNotFound(str(depot_id))
+        return holdings
+
     def holdings_file(self, user_id: int, depot_id: int, version: int | None) -> tuple[str, bytes]:
         request = HoldingsGetRequestV1(user_id=user_id, depot_id=depot_id, version=version)
         reply = self._call(HOLDINGS_FILE, request)
@@ -595,6 +646,78 @@ def scoring_handlers(
         PROFILE_SAVE: save,
         PROFILE_ACTIVATE: activate,
     }
+
+
+def _for_portfolio(statement: HoldingsStatementV1) -> HoldingsStatementV1:
+    """Nur was portfolio braucht (D8.4): ohne Namen, WKN, Marktwerte, Kursdatum, Kaufposten,
+    Depot- und Kontonummern und Guthaben (von der Kasse nur ihre Anzahl, ``cash_accounts``).
+    portfolio bewertet mit eigenen Kursen; so ist die Anfrage auch nie groesser als die Antwort
+    von depot-gateway, die schon durch NATS passte."""
+    return statement.model_copy(
+        update={
+            "account_ref": None,
+            "cash": [],
+            "holdings": [
+                holding.model_copy(
+                    update={
+                        "wkn": None,
+                        "name": None,
+                        "price_date": None,
+                        "market_value": None,
+                        "market_value_currency": None,
+                        "lots": [],
+                    }
+                )
+                for holding in statement.holdings
+            ],
+        }
+    )
+
+
+class SignedCaller(Protocol):
+    """``NatsBus.call`` mit Schluessel (D8.3); ``LocalCaller`` ebenso."""
+
+    def call[Q: Contract, R: RpcReplyV1](
+        self, spec: RpcSpec[Q, R], request: Q, *, key: RpcKey | None = None
+    ) -> R: ...
+
+
+class RemoteBank:
+    """depot-gateway (D8.4, ``BankGateway``): jede Anfrage signiert mit ``BANK_RPC_KEY``.
+
+    Ohne Verbindung oder ohne Antwort ``BankUnavailable`` (503); ohne gueltige Signatur antwortet
+    depot-gateway nicht, das sieht hier gleich aus. Die Datei steht in keinem Log.
+    """
+
+    def __init__(self, bus: Callable[[], SignedCaller | None], key: RpcKey) -> None:
+        self._bus = bus
+        self._key = key
+
+    def _call[Q: Contract, R: RpcReplyV1](self, spec: RpcSpec[Q, R], request: Q) -> R:
+        bus = self._bus()
+        if bus is None:
+            raise BankUnavailable(spec.name)
+        try:
+            return bus.call(spec, request, key=self._key)
+        except RpcUnavailable as e:
+            raise BankUnavailable(spec.name) from e
+
+    def sources(self) -> list[SourceInfoV1]:
+        reply = self._call(BANK_SOURCES, BankSourcesRequestV1())
+        if reply.error is not None:
+            raise BankFailed(reply.error.message)
+        return list(reply.sources)
+
+    def parse_file(self, source: str, content: bytes) -> HoldingsStatementV1:
+        reply = self._call(BANK_FILE_PARSE, BankFileParseRequestV1(source=source, content=content))
+        error = reply.error
+        if error is not None and error.code == "not_found":
+            raise UnknownSource(source)
+        if error is not None and error.code == "invalid":
+            raise BankFileInvalid(error.message)
+        if error is not None or reply.statement is None:
+            raise BankFailed(error.message if error is not None else "Antwort ohne Bestand")
+        return reply.statement
 
 
 class NoDepots(LookupError):

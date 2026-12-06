@@ -5156,6 +5156,49 @@ Pakete. Jedes Paket bekommt `/code-review high` und `/security-review` (🔒).
   (von Hand in PP angelegte Anleihe), bleibt die Zeile mit Hinweis im Abgleich. Beträge ohne
   Währung gelten als EUR, der Abgleich sagt das.
 - **Review:** `/code-review high`, `/security-review`.
+- **Umgesetzt D8.4 (06.12.2026):** wie geschnitten, dazu:
+  - web-api: Router `api/bank.py` (`GET /bank/sources`, nur mit echter Sitzung wie die Depots),
+    `RemoteBank` (`va_web_api.rpc`, signiert mit `WEB_API_BANK_RPC_KEY`). Ohne NATS, ohne
+    Schlüssel oder mit einem kürzer als 32 Zeichen (Platzhalter aus `.env.example`) gibt es
+    keinen Zugang: Das web-api startet trotzdem, fremde Formate antworten 503, das Log nennt
+    nur die Variable. `docker-compose.yml` gibt `BANK_RPC_KEY` jetzt web-api und
+    depot-gateway, die E2E-Prüfung hält fest, dass beide denselben bekommen.
+  - Fehler: unbekanntes Format (`not_found`) und unlesbare Datei (`invalid`, Grund des
+    Adapters) 422, Ausnahme im Adapter (`internal`) 502, depot-gateway nicht erreichbar 503
+    (`BankUnavailable`, wie die übrigen Dienste). Das eigene Format braucht depot-gateway nicht.
+  - An portfolio geht nur, was der Abgleich braucht: Position, ISIN, Menge, Einheit, Kurs,
+    Einstand mit Währung, abgelehnte Zeilen, Warnungen, Stichtag, Nennwert je Stück und die
+    Anzahl der Konten der Kasse (`cash_accounts`). Namen, WKN, Marktwerte, Kursdatum,
+    Kaufposten, Depot- und Kontonummern und Guthaben bleiben im web-api. RPCs `portfolio.holdings.statement.preview` und `.import` (`va_contracts.rpc.v1`),
+    der SHA-256 rechnet das web-api aus den Bytes der Datei.
+  - portfolio: `va_portfolio.domain.statement` macht aus dem Bestand Zeilen wie beim eigenen
+    Format, danach derselbe Abgleich (`DepotService.preview_statement`,
+    `import_statement`). `ImportPreviewV1` trägt `as_of` und `warnings` (optional, im
+    web-api Pflichtfelder). Eine ISIN zum zweiten Mal ist nicht erkannt, eine
+    Beobachtungsliste übernimmt keinen Bestand, abgelehnte Zeilen verhindern das Übernehmen
+    (422 wie beim eigenen Format). Notiz und Kasse bleiben wie im Depotstand.
+  - Anleihen: Als Anleihe gilt eine ISIN mit Anlageklasse `bond` in den Stammdaten, ohne
+    Stammdaten eine, die der bisherige Depotstand in Nennwert führt. Umgerechnet wird nur bei
+    einem Kurs zwischen 5 und 250 (`PERCENT_PRICE`): Eine von Hand in Portfolio Performance
+    angelegte Anleihe (Stück zu 1000 oder zu 1 Euro) hätte sonst einen geratenen Nennwert.
+    Ohne Kurs oder ohne `bond_nominal_per_piece` ebenfalls nicht erkannt.
+  - Einstand ohne Währung als EUR, in fremder Währung nicht übernommen, beides mit Warnung.
+    In fremder Währung und ohne Einstand in der Quelle bleibt der bisherige der Position.
+  - `LocalCaller(key=)` prüft Signaturen wie der Bus, die Tests des web-api fragen darüber
+    das echte `BankRpc` mit dem echten Adapter.
+  - **Review (`/code-review high`, `/security-review`):**
+    - Die Golden-Files der neuen RPCs und der Katalog in `tests/test_contracts_rpc.py` fehlten.
+    - Ein Einstand in fremder Währung löschte den bisherigen der Position. Jetzt bleibt er, wie
+      ohne Einstand in der Quelle.
+    - Die Kasse ging mit Kontonummer und Guthaben an portfolio. Jetzt nur ihre Anzahl.
+    - Ein Bestand ohne jede Zeile hätte alle Positionen entfallen lassen; jetzt ein Fehler wie
+      beim eigenen Format.
+    - `GET /bank/sources` nennt die 502 in OpenAPI; ein Kommentar zum leeren Schlüssel war
+      falsch (Compose bricht ohne ihn ab).
+    - Bewusst so: Das web-api lässt eine Datei in fremdem Format lesen, bevor portfolio das
+      Depot prüft. Ein fremdes Depot sieht dann zuerst den Fehler der eigenen Datei, erfährt aber
+      nichts über das Depot; eine zusätzliche Anfrage an portfolio je Import lohnt das nicht.
+    - Security-Review ohne Befund.
 
 **D8.5 Ansicht und Abnahme**
 - **Test:** im `ImportPanel` die Wahl des Formats aus `GET /bank/sources` (eigenes Format,

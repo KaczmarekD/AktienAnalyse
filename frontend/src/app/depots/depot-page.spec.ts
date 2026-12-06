@@ -358,6 +358,8 @@ describe('DepotPage', () => {
         },
       ],
       rejected: [],
+      as_of: null,
+      warnings: [],
     };
 
     async function choose(fixture: Fixture, content: string): Promise<void> {

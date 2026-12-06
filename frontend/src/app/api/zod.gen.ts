@@ -67,6 +67,21 @@ export const zAllocation = z.object({
 });
 
 /**
+ * BankSource
+ *
+ * Eine Depotquelle von depot-gateway (D8.4, BANK-02): ``kind`` ``file`` ist eine Datei in
+ * fremdem Format (ohne Anmeldung, ``auth`` ``none``), ab D9 ``bank``; ``capabilities`` sagt,
+ * was sie liefert (Bestand, Einstand, Kasse, Umsaetze).
+ */
+export const zBankSource = z.object({
+  auth: z.enum(['none', 'pin_tan']),
+  capabilities: z.array(z.enum(['holdings', 'cost_basis', 'cash', 'transactions'])),
+  id: z.string(),
+  kind: z.enum(['file', 'bank']),
+  name: z.string(),
+});
+
+/**
  * BondPosition
  *
  * Kennzahlen zum letzten Kurs; ohne Rendite nennt ``special`` den Grund.
@@ -589,10 +604,17 @@ export const zImportEntry = z.object({
  * Eine Datei im eigenen Format (D3.5, DEP-05): ``isin;menge;einstand;notiz`` und optional
  * ``einheit``, ``;``, Dezimalkomma, UTF-8 (BOM erlaubt) oder Windows-1252, hoechstens 640 KiB.
  * Als JSON statt multipart, damit schreibende Endpunkte nur JSON annehmen.
+ *
+ * D8.4: ``source`` waehlt ein fremdes Format (eine Datei-Quelle aus ``/bank/sources``, etwa
+ * ``file-portfolio-performance``); ohne ist es das eigene Format.
  */
 export const zImportFile = z.object({
   content_base64: z.string().min(1).max(873816),
   filename: z.string().max(255).nullish(),
+  source: z
+    .string()
+    .regex(/^[a-z0-9][a-z0-9-]{0,62}$/)
+    .nullish(),
 });
 
 /**
@@ -1164,11 +1186,17 @@ export const zRejectedRow = z.object({
  *
  * Abgleich mit dem Depotstand ``base_version`` (als ``If-Match`` fuers Uebernehmen).
  * Uebernehmen geht nur ohne ``rejected``.
+ *
+ * D8.4, nur bei einem fremden Format: ``as_of`` ist der Stand laut Datei, ``warnings`` sind die
+ * Hinweise der Quelle und was angepasst wurde (Anleihen in Nennwert umgerechnet, Einstand ohne
+ * Waehrung als EUR); beim eigenen Format leer.
  */
 export const zImportPreview = z.object({
+  as_of: z.iso.date().nullable(),
   base_version: z.int(),
   entries: z.array(zImportEntry),
   rejected: z.array(zRejectedRow),
+  warnings: z.array(z.string()),
 });
 
 /**
@@ -1711,6 +1739,13 @@ export const zLogoutResponse = z.void();
  * Successful Response
  */
 export const zCurrentSessionResponse = zSessionState;
+
+/**
+ * Response Bank Sources
+ *
+ * Successful Response
+ */
+export const zBankSourcesResponse = z.array(zBankSource);
 
 export const zListDepotsQuery = z.object({
   include_archived: z.boolean().optional().default(false),

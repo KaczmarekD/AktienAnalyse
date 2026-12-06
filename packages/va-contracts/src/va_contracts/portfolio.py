@@ -204,11 +204,18 @@ class RejectedRowV1(Contract):
 
 class ImportPreviewV1(Contract):
     """Abgleich einer Datei mit dem Depotstand ``base_version``. Uebernommen wird nur eine Datei
-    ohne abgelehnte Zeilen, sonst entfielen deren Positionen still."""
+    ohne abgelehnte Zeilen, sonst entfielen deren Positionen still.
+
+    D8.4 (additiv), nur bei einer Datei in fremdem Format: ``as_of`` ist der Stand laut Datei,
+    ``warnings`` sind die Hinweise der Quelle und was portfolio dabei angepasst hat (Anleihen in
+    Nennwert umgerechnet, Einstand ohne Waehrung als EUR).
+    """
 
     base_version: int = Field(ge=0)
     entries: list[ImportEntryV1] = Field(default_factory=list)
     rejected: list[RejectedRowV1] = Field(default_factory=list)
+    as_of: date | None = None
+    warnings: list[str] = Field(default_factory=list)
 
 
 class DepotExportV1(Contract):

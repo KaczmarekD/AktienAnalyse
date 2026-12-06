@@ -15,14 +15,20 @@ Speicher im Speicher, wie in ``services/web-api/tests/test_authz.py``.
 - D3.5: Datei im eigenen Format als JSON mit Base64: Abgleich, Uebernahme mit ``If-Match``,
   413 ueber 640 KiB, 422 ohne Base64 oder mit abgelehnten Zeilen; Download als CSV mit
   sicherem Dateinamen.
+- D8.4: Datei in fremdem Format (``source``): Das web-api fragt depot-gateway (hier im selben
+  Prozess, mit Signatur und dem echten Adapter fuer Portfolio Performance) und gibt den
+  normierten Bestand an portfolio. Unbekanntes Format oder unlesbare Datei 422, Fehler im
+  Adapter 502, ohne depot-gateway 503, aber nur fuer fremde Formate.
 """
 
 from __future__ import annotations
 
 import base64
-from collections.abc import Iterator
+import hashlib
+from collections.abc import Callable, Iterator
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -30,17 +36,28 @@ from pydantic import SecretStr
 
 from va_contracts import new_envelope
 from va_contracts.events.v1 import DEPOT_CHANGED, DepotChangedV1
+from va_contracts.rpc.v1 import (
+    BANK_FILE_PARSE,
+    BANK_SOURCES,
+    BankFileParseReplyV1,
+    BankSourcesReplyV1,
+    RpcErrorV1,
+)
+from va_depot_gateway.adapters.files import PortfolioPerformanceCsv
+from va_depot_gateway.entrypoints.rpc import BankRpc
 from va_platform.service import LocalCaller
+from va_platform.signing import RpcKey
 from va_portfolio.adapters.memory import MemoryDepotStore, MemoryMarketStore
 from va_portfolio.application.depots import DepotService
-from va_portfolio.domain.valuation import Quote, Score
+from va_portfolio.application.market import SecurityCopy
+from va_portfolio.domain.valuation import Quote, Score, SecurityInfo
 from va_portfolio.entrypoints.rpc import handlers
 from va_web_api.events import topics_for
 from va_web_api.identity.domain import PasswordHasher
 from va_web_api.identity.memory import MemoryIdentityStore
 from va_web_api.identity.service import IdentityService
 from va_web_api.main import create_app
-from va_web_api.rpc import RemoteDepots
+from va_web_api.rpc import RemoteBank, RemoteDepots
 from va_web_api.settings import WebApiSettings
 
 SETTINGS = WebApiSettings(database_url=SecretStr("postgresql+psycopg://x:x@127.0.0.1:1/none"))
@@ -48,6 +65,7 @@ PASSWORD = "Kiefer-Wolke-Rhein-42"
 ORIGIN = "https://testserver"
 SAP = "DE0007164600"
 BUND = "DE0001102580"
+BANK_SECRET = "d8-4-web-api-und-depot-gateway-im-selben-prozess"
 
 
 @pytest.fixture
@@ -68,6 +86,7 @@ def _client(
     store: MemoryDepotStore | None,
     user: str,
     market: MemoryMarketStore | None = None,
+    bank: RemoteBank | None = None,
 ) -> TestClient:
     client = TestClient(create_app(SETTINGS), base_url="https://testserver")
     client.__enter__()
@@ -77,6 +96,7 @@ def _client(
         if store is None
         else RemoteDepots(lambda: LocalCaller(handlers(DepotService(store, market=market))))
     )
+    client.app.state.bank = bank  # type: ignore[attr-defined]
     response = client.post(
         "/api/v1/auth/login",
         json={"username": user, "password": PASSWORD},
@@ -829,3 +849,181 @@ class TestNews:
         depot_id = self._depot(anna, SAP)
         assert anna.get(f"/api/v1/depots/{depot_id}/news").status_code == 503
         assert anna.get(f"/api/v1/securities/{SAP}/news").status_code == 503
+
+
+def _gateway(
+    parse: Callable[[Any], BankFileParseReplyV1] | None = None,
+    sources: Callable[[Any], BankSourcesReplyV1] | None = None,
+) -> RemoteBank:
+    """depot-gateway im selben Prozess: ``BankRpc`` mit dem Adapter fuer Portfolio Performance,
+    nur signierte Anfragen; ``parse`` und ``sources`` ersetzen die echten Antworten."""
+    rpc = BankRpc([PortfolioPerformanceCsv()])
+    caller = LocalCaller(
+        {BANK_SOURCES: sources or rpc.sources, BANK_FILE_PARSE: parse or rpc.parse_file},
+        key=RpcKey(BANK_SECRET),
+    )
+    return RemoteBank(lambda: caller, RpcKey(BANK_SECRET))
+
+
+PP_SOURCE = "file-portfolio-performance"
+PP_FILE = (
+    "Bestand;Name;ISIN;WKN;Kurs;Kursdatum;Marktwert;Einstandspreis\r\n"
+    '"";Summe;;;;;4.188,00;3.973,80\r\n'
+    f"12;SAP SE;{SAP};716460;180,25;2026-12-03;2.163,00;1.957,90\r\n"
+    f"20;Bundesanleihe 2,20 % 2032;{BUND};;101,25;2026-12-03;2.025,00;2.015,90\r\n"
+).encode()
+
+
+class TestForeignFormat:
+    """D8.4: Datei in fremdem Format ueber depot-gateway."""
+
+    @pytest.fixture
+    def market(self) -> MemoryMarketStore:
+        market = MemoryMarketStore()
+        market.record_securities(
+            [
+                SecurityCopy(SecurityInfo(SAP, "SAP SE", "equity", "EUR"), {}),
+                SecurityCopy(SecurityInfo(BUND, "Bund 2032", "bond", "EUR"), {}),
+            ],
+            as_of=date(2026, 12, 4),
+            at=datetime(2026, 12, 4, 22, 0, tzinfo=UTC),
+        )
+        return market
+
+    @pytest.fixture
+    def importer(self, identity, store, market) -> Iterator[TestClient]:
+        client = _client(identity, store, "anna", market, _gateway())
+        yield client
+        client.__exit__(None, None, None)
+
+    def _depot(self, client: TestClient) -> int:
+        depot_id = _create(client)
+        response = _write(
+            client,
+            "PUT",
+            f"/api/v1/depots/{depot_id}/holdings",
+            json={"lines": [{"isin": SAP, "quantity": "10", "note": "Kern"}]},
+            headers={"If-Match": '"0"'},
+        )
+        assert response.status_code == 200
+        return depot_id
+
+    @staticmethod
+    def _body(content: bytes = PP_FILE, source: str | None = PP_SOURCE) -> dict[str, str]:
+        encoded = base64.b64encode(content).decode()
+        body = {"filename": "Vermoegensaufstellung.csv", "content_base64": encoded}
+        return body if source is None else {**body, "source": source}
+
+    def test_the_sources(self, importer):
+        response = importer.get("/api/v1/bank/sources")
+        assert response.status_code == 200, response.text
+        [source] = response.json()
+        assert (source["id"], source["kind"], source["auth"]) == (PP_SOURCE, "file", "none")
+        assert source["name"] == "Portfolio Performance (CSV)"
+
+    def test_preview_then_import(self, importer, store):
+        depot_id = self._depot(importer)
+        url = f"/api/v1/depots/{depot_id}/import"
+        preview = _write(importer, "POST", f"{url}/preview", json=self._body())
+        assert preview.status_code == 200, preview.text
+        data = preview.json()
+        assert data["base_version"] == 1
+        assert [(e["isin"], e["status"]) for e in data["entries"]] == [
+            (SAP, "changed"),
+            (BUND, "new"),
+        ]
+        sap, bund = data["entries"][0]["after"], data["entries"][1]["after"]
+        assert (sap["quantity"], sap["cost_basis_eur"], sap["note"]) == ("12", "1957.90", "Kern")
+        assert (bund["quantity"], bund["unit"]) == ("2000", "nominal")
+        assert data["as_of"] == "2026-12-03"
+        assert "1 Anleihe von Stück in Nennwert umgerechnet (100 je Stück)" in data["warnings"]
+        imported = _write(importer, "POST", url, json=self._body(), headers={"If-Match": '"1"'})
+        assert imported.status_code == 200, imported.text
+        assert (imported.json()["version"], imported.json()["source"]) == (2, "import")
+        assert imported.headers["ETag"] == '"2"'
+        assert store.snapshot(depot_id).source_ref == hashlib.sha256(PP_FILE).hexdigest()
+
+    def test_the_own_format_needs_no_gateway(self, identity, store):
+        client = _client(identity, store, "anna")
+        try:
+            depot_id = self._depot(client)
+            url = f"/api/v1/depots/{depot_id}/import/preview"
+            own = self._body(f"{SAP};12\n".encode(), source=None)
+            assert _write(client, "POST", url, json=own).status_code == 200
+            response = _write(client, "POST", url, json=self._body())
+            assert response.status_code == 503
+            assert response.json()["detail"] == "depot-gateway nicht erreichbar"
+            assert client.get("/api/v1/bank/sources").status_code == 503
+        finally:
+            client.__exit__(None, None, None)
+
+    def test_an_unknown_format(self, importer):
+        depot_id = self._depot(importer)
+        url = f"/api/v1/depots/{depot_id}/import/preview"
+        response = _write(importer, "POST", url, json=self._body(source="file-unbekannt"))
+        assert response.status_code == 422
+        assert "Unbekanntes Dateiformat" in response.json()["detail"]
+
+    def test_a_source_id_is_checked(self, importer):
+        depot_id = self._depot(importer)
+        url = f"/api/v1/depots/{depot_id}/import/preview"
+        assert _write(importer, "POST", url, json=self._body(source="../x")).status_code == 422
+
+    def test_an_unreadable_file_names_the_reason(self, importer):
+        depot_id = self._depot(importer)
+        url = f"/api/v1/depots/{depot_id}/import/preview"
+        response = _write(importer, "POST", url, json=self._body(f"{SAP};12\n".encode()))
+        assert response.status_code == 422
+        assert response.json()["detail"]  # der Grund des Adapters
+
+    def test_a_failing_adapter_is_502(self, identity, store):
+        def failing(request: Any) -> BankFileParseReplyV1:
+            del request
+            error = RpcErrorV1(code="internal", message="Die Datei konnte nicht gelesen werden")
+            return BankFileParseReplyV1(error=error)
+
+        client = _client(identity, store, "anna", bank=_gateway(failing))
+        try:
+            depot_id = self._depot(client)
+            url = f"/api/v1/depots/{depot_id}/import/preview"
+            response = _write(client, "POST", url, json=self._body())
+            assert response.status_code == 502
+            assert response.json()["detail"] == "Die Datei konnte nicht gelesen werden"
+        finally:
+            client.__exit__(None, None, None)
+
+    def test_sources_without_an_answer_are_502(self, identity, store):
+        def failing(request: Any) -> BankSourcesReplyV1:
+            del request
+            return BankSourcesReplyV1(error=RpcErrorV1(code="internal", message="kaputt"))
+
+        client = _client(identity, store, "anna", bank=_gateway(sources=failing))
+        try:
+            assert client.get("/api/v1/bank/sources").status_code == 502
+        finally:
+            client.__exit__(None, None, None)
+
+    def test_rejected_rows_are_422_on_import(self, importer):
+        depot_id = self._depot(importer)
+        content = PP_FILE + b"5;Kaputt AG;XX0000000001;;1,00;2026-12-03;5,00;5,00\r\n"
+        url = f"/api/v1/depots/{depot_id}/import"
+        preview = _write(importer, "POST", f"{url}/preview", json=self._body(content))
+        assert [r["line"] for r in preview.json()["rejected"]] == [5]
+        response = _write(
+            importer, "POST", url, json=self._body(content), headers={"If-Match": '"1"'}
+        )
+        assert response.status_code == 422
+
+    def test_import_needs_if_match(self, importer):
+        depot_id = self._depot(importer)
+        url = f"/api/v1/depots/{depot_id}/import"
+        assert _write(importer, "POST", url, json=self._body()).status_code == 428
+
+    def test_foreign_depot(self, importer, identity, store, market):
+        depot_id = self._depot(importer)
+        ben = _client(identity, store, "ben", market, _gateway())
+        try:
+            url = f"/api/v1/depots/{depot_id}/import/preview"
+            assert _write(ben, "POST", url, json=self._body()).status_code == 404
+        finally:
+            ben.__exit__(None, None, None)

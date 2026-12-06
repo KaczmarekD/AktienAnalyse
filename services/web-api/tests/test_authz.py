@@ -61,6 +61,8 @@ DEPOTS = "/api/v1/depots"
 REPORT_SUBSCRIPTIONS = "/api/v1/report-subscriptions"
 # D7.6: das Archiv der Depotberichte
 DIGESTS = "/api/v1/digests"
+# D8.4: Depotquellen; ab D9 die Bankverbindungen einer Person
+BANK = "/api/v1/bank"
 PATH_VALUES = {
     "{run_id}": "1",
     "{scoring_run_id}": "1",
@@ -274,7 +276,7 @@ class TestLanTransition:
             r
             for r in _routes()
             # D6.5: die News eines Wertpapiers nur aus eigenen Depots
-            if r[1].startswith((OWN_ACCOUNT, ADMIN, DEPOTS, REPORT_SUBSCRIPTIONS, DIGESTS))
+            if r[1].startswith((OWN_ACCOUNT, ADMIN, DEPOTS, REPORT_SUBSCRIPTIONS, DIGESTS, BANK))
             or r[1].endswith("/news")
         ],
     )

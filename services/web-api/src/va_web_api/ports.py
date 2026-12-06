@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from datetime import date, datetime
 
+    from va_contracts.bank import HoldingsStatementV1, SourceInfoV1
     from va_contracts.events.v1 import RunOptionsV1
     from va_contracts.events.v1.ranking import ValueTrapReason
     from va_contracts.portfolio import (
@@ -215,6 +216,21 @@ class DepotDirectory(Protocol):
         self, user_id: int, depot_id: int, version: int | None
     ) -> tuple[str, bytes]: ...
 
+    # D8.4: Bestand aus einer Datei in fremdem Format (gelesen von depot-gateway)
+    def preview_statement(
+        self, user_id: int, depot_id: int, statement: HoldingsStatementV1
+    ) -> ImportPreviewV1: ...
+
+    def import_statement(
+        self,
+        user_id: int,
+        depot_id: int,
+        *,
+        base_version: int,
+        statement: HoldingsStatementV1,
+        file_sha256: str,
+    ) -> HoldingsV1: ...
+
     # D4.4: Analyse des neuesten Depotstands; ``None``, wenn portfolio keine Marktdaten hat
     def analysis(self, user_id: int, depot_id: int) -> DepotAnalysisV1 | None: ...
 
@@ -264,6 +280,35 @@ class DepotDirectory(Protocol):
     ) -> SecurityNewsV1 | None: ...
 
     def mark_read(self, user_id: int, depot_id: int, read_until: datetime | None) -> datetime: ...
+
+
+class BankUnavailable(RemoteUnavailable):
+    """depot-gateway (D8.4): keine Verbindung, kein Schluessel oder keine Antwort. Eine Anfrage
+    ohne gueltige Signatur beantwortet er nicht; fuer das web-api sieht das gleich aus."""
+
+    service = "depot-gateway"
+
+
+class UnknownSource(LookupError):
+    """Kein Datei-Adapter mit dieser ID (422)."""
+
+
+class BankFileInvalid(ValueError):
+    """Die Datei ist nicht lesbar (422); die Meldung ist der Grund des Adapters."""
+
+
+class BankFailed(Exception):
+    """Der Adapter ist gescheitert (502); die Meldung ist ein fester Text von depot-gateway."""
+
+
+class BankGateway(Protocol):
+    """depot-gateway (D8.4, ADR-0014): Depotquellen und Dateien in fremdem Format, nichts wird
+    gespeichert. Wirft ``BankUnavailable``, ``UnknownSource``, ``BankFileInvalid`` und
+    ``BankFailed``."""
+
+    def sources(self) -> list[SourceInfoV1]: ...
+
+    def parse_file(self, source: str, content: bytes) -> HoldingsStatementV1: ...
 
 
 class ProfileConflict(Exception):

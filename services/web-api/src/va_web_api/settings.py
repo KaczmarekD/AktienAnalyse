@@ -13,7 +13,7 @@ from __future__ import annotations
 from datetime import timedelta
 from typing import Self
 
-from pydantic import Field, SecretStr, model_validator
+from pydantic import Field, SecretStr, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from va_platform.tracing import Exporter
@@ -71,6 +71,18 @@ class WebApiSettings(BaseSettings):
     # D1.2: Jeder Endpunkt verlangt eine Sitzung. False nur als Uebergang, bis es die Login-Seite
     # (D1.4) und HTTPS (D1.5) gibt: Dann gilt ADR-0007, als waere ein Admin angemeldet
     auth_required: bool = True
+    # D8.4: Schluessel der Signaturen an depot-gateway (BANK_RPC_KEY, mindestens 32 Zeichen).
+    # Ohne oder zu kurz: keine Dateien in fremdem Format (503), das eigene Format geht weiter
+    bank_rpc_key: SecretStr | None = None
+
+    @field_validator("bank_rpc_key", mode="before")
+    @classmethod
+    def _blank_is_none(cls, value: object) -> object:
+        # leer wie nicht gesetzt (etwa eine leere Variable bei ``make api``); docker-compose.yml
+        # verlangt ihn und bricht ohne Eintrag in der .env ab
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value
 
     @model_validator(mode="after")
     def _schedule_is_valid(self) -> Self:

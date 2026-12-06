@@ -23,6 +23,9 @@ Mit ``WEB_API_IDENTITY_DATABASE_URL`` (Rolle ``va_identity``) gibt es Anmeldung 
 (D1.1, ``/auth``, ``/me``); ohne antworten diese Endpunkte mit 503. Mit NATS leert ein Takt
 ausserdem die Outbox im Schema ``identity`` (D1.6, Bestaetigungsmails).
 
+Mit NATS und ``WEB_API_BANK_RPC_KEY`` fragt es depot-gateway (D8.4, ``/bank/sources``, Dateien
+in fremdem Format beim Import), jede Anfrage signiert; ohne antworten nur diese mit 503.
+
 Swagger und OpenAPI liegen unter ``/api``, damit nginx (P3.6) sie mit ``/api/*`` weiterreicht.
 """
 
@@ -48,6 +51,7 @@ from va_platform import tracing
 from va_platform.db import create_db_engine
 from va_platform.nats import NatsBus
 from va_platform.redaction import install_redaction
+from va_platform.signing import MIN_KEY_LENGTH, RpcKey
 
 from .adapters.postgres.identity_store import PostgresIdentityStore
 from .adapters.postgres.report_store import PostgresSubscriptionStore
@@ -56,6 +60,7 @@ from .api import (
     account,
     admin,
     auth,
+    bank,
     depots,
     digests,
     health,
@@ -77,6 +82,7 @@ from .realtime.replay import NatsReplayer
 from .reports.slots import ReportScheduler
 from .reports.subscriptions import ReportSubscriptions
 from .rpc import (
+    RemoteBank,
     RemoteDepots,
     RemoteDigests,
     RemoteReads,
@@ -180,6 +186,24 @@ async def _keep_identity_outbox(app: FastAPI, identity: IdentityService) -> None
         await asyncio.sleep(IDENTITY_OUTBOX_SECONDS)
 
 
+def bank_gateway(settings: WebApiSettings, rpc: Callable[[], NatsBus | None]) -> RemoteBank | None:
+    """depot-gateway (D8.4), nur mit NATS und Schluessel. Ein zu kurzer Schluessel (etwa der
+    Platzhalter aus ``.env.example``) schaltet nur die Dateien in fremdem Format ab, nicht das
+    web-api; das Log nennt die Variable, nie den Wert."""
+    secret = settings.bank_rpc_key
+    if not settings.nats_url or secret is None:
+        return None
+    try:
+        key = RpcKey(secret.get_secret_value())
+    except ValueError:
+        log.warning(
+            "BANK_RPC_KEY kuerzer als %d Zeichen: Dateien in fremdem Format abgeschaltet",
+            MIN_KEY_LENGTH,
+        )
+        return None
+    return RemoteBank(rpc, key)
+
+
 def _publisher(app: FastAPI) -> Callable[[Envelope[Any]], None] | None:
     """Senden ueber den Bus des Event-Consumers, sobald er laeuft."""
     bus: NatsBus | None = app.state.events
@@ -226,6 +250,8 @@ def create_app(
         app.state.depots = RemoteDepots(lambda: app.state.rpc) if settings.nats_url else None
         # D7.6: Vorschau und Archiv der Depotberichte bei portfolio und notification
         app.state.digests = RemoteDigests(lambda: app.state.rpc) if settings.nats_url else None
+        # D8.4: depot-gateway, nur ueber NATS und mit Schluessel (ohne antworten /bank mit 503)
+        app.state.bank = bank_gateway(settings, lambda: app.state.rpc)
         if settings.nats_url:
             # P4.8: Vorschau und Profil-Befehle beantwortet der Worker ueber NATS
             app.state.preview = app.state.commands = RemoteScoring(lambda: app.state.rpc)
@@ -377,8 +403,8 @@ def create_app(
             responses=auth.UNAUTHORIZED,
         )
     # D3.2: Depots gehoeren einer Person: immer eine echte Sitzung, auch im Uebergang; seit D7.2
-    # ebenso die Abos der Depotberichte
-    for module in (depots, report_subscriptions, digests):
+    # ebenso die Abos der Depotberichte, seit D8.4 die Depotquellen (ab D9 Bankverbindungen)
+    for module in (depots, report_subscriptions, digests, bank):
         app.include_router(
             module.router,
             prefix=API_PREFIX,

@@ -41,6 +41,7 @@ if TYPE_CHECKING:
     from va_contracts.rpc.v1 import RpcReplyV1, RpcSpec
 
     from .bus import DeadLetter
+    from .signing import RpcKey
 
 log = logging.getLogger(__name__)
 
@@ -250,13 +251,30 @@ def _main[S: BusSettings](
 
 
 class LocalCaller:
-    """Request/Reply im selben Prozess (``va_web_api.rpc.RpcCaller``), wie ueber NATS."""
+    """Request/Reply im selben Prozess (``va_web_api.rpc.RpcCaller``), wie ueber NATS.
 
-    def __init__(self, handlers: Mapping[RpcSpec[Any, Any], Callable[[Any], Any]]) -> None:
+    ``key`` (D8.4): beantwortet wie ``NatsBus.serve(..., key=)`` nur Anfragen, die ``call`` mit
+    demselben Schluessel signiert; sonst keine Antwort (``RpcUnavailable``).
+    """
+
+    def __init__(
+        self,
+        handlers: Mapping[RpcSpec[Any, Any], Callable[[Any], Any]],
+        *,
+        key: RpcKey | None = None,
+    ) -> None:
         self._handlers = dict(handlers)
+        self._key = key
 
-    def call[Q: Contract, R: RpcReplyV1](self, spec: RpcSpec[Q, R], request: Q) -> R:
+    def call[Q: Contract, R: RpcReplyV1](
+        self, spec: RpcSpec[Q, R], request: Q, *, key: RpcKey | None = None
+    ) -> R:
         handler = self._handlers.get(spec)
         if handler is None:
             raise RpcUnavailable(spec.name)
+        if self._key is not None:
+            payload = request.model_dump_json().encode()
+            headers = None if key is None else key.sign(spec.subject, payload)
+            if not self._key.verify(spec.subject, payload, headers):
+                raise RpcUnavailable(spec.name)
         return answer_request(spec, handler, request)

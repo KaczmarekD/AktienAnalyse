@@ -203,6 +203,58 @@
         "title": "AllocationSlice",
         "type": "object"
       },
+      "BankSource": {
+        "additionalProperties": false,
+        "description": "Eine Depotquelle von depot-gateway (D8.4, BANK-02): ``kind`` ``file`` ist eine Datei in\nfremdem Format (ohne Anmeldung, ``auth`` ``none``), ab D9 ``bank``; ``capabilities`` sagt,\nwas sie liefert (Bestand, Einstand, Kasse, Umsaetze).",
+        "properties": {
+          "auth": {
+            "enum": [
+              "none",
+              "pin_tan"
+            ],
+            "title": "Auth",
+            "type": "string"
+          },
+          "capabilities": {
+            "items": {
+              "enum": [
+                "holdings",
+                "cost_basis",
+                "cash",
+                "transactions"
+              ],
+              "type": "string"
+            },
+            "title": "Capabilities",
+            "type": "array"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "file",
+              "bank"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "auth",
+          "capabilities"
+        ],
+        "title": "BankSource",
+        "type": "object"
+      },
       "BondPosition": {
         "additionalProperties": false,
         "description": "Kennzahlen zum letzten Kurs; ohne Rendite nennt ``special`` den Grund.",
@@ -2736,7 +2788,7 @@
       },
       "ImportFile": {
         "additionalProperties": false,
-        "description": "Eine Datei im eigenen Format (D3.5, DEP-05): ``isin;menge;einstand;notiz`` und optional\n``einheit``, ``;``, Dezimalkomma, UTF-8 (BOM erlaubt) oder Windows-1252, hoechstens 640 KiB.\nAls JSON statt multipart, damit schreibende Endpunkte nur JSON annehmen.",
+        "description": "Eine Datei im eigenen Format (D3.5, DEP-05): ``isin;menge;einstand;notiz`` und optional\n``einheit``, ``;``, Dezimalkomma, UTF-8 (BOM erlaubt) oder Windows-1252, hoechstens 640 KiB.\nAls JSON statt multipart, damit schreibende Endpunkte nur JSON annehmen.\n\nD8.4: ``source`` waehlt ein fremdes Format (eine Datei-Quelle aus ``/bank/sources``, etwa\n``file-portfolio-performance``); ohne ist es das eigene Format.",
         "properties": {
           "content_base64": {
             "maxLength": 873816,
@@ -2755,6 +2807,18 @@
               }
             ],
             "title": "Filename"
+          },
+          "source": {
+            "anyOf": [
+              {
+                "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Source"
           }
         },
         "required": [
@@ -2765,8 +2829,20 @@
       },
       "ImportPreview": {
         "additionalProperties": false,
-        "description": "Abgleich mit dem Depotstand ``base_version`` (als ``If-Match`` fuers Uebernehmen).\nUebernehmen geht nur ohne ``rejected``.",
+        "description": "Abgleich mit dem Depotstand ``base_version`` (als ``If-Match`` fuers Uebernehmen).\nUebernehmen geht nur ohne ``rejected``.\n\nD8.4, nur bei einem fremden Format: ``as_of`` ist der Stand laut Datei, ``warnings`` sind die\nHinweise der Quelle und was angepasst wurde (Anleihen in Nennwert umgerechnet, Einstand ohne\nWaehrung als EUR); beim eigenen Format leer.",
         "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "format": "date",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
           "base_version": {
             "title": "Base Version",
             "type": "integer"
@@ -2784,12 +2860,21 @@
             },
             "title": "Rejected",
             "type": "array"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
           }
         },
         "required": [
           "base_version",
           "entries",
-          "rejected"
+          "rejected",
+          "as_of",
+          "warnings"
         ],
         "title": "ImportPreview",
         "type": "object"
@@ -7201,6 +7286,41 @@
         ]
       }
     },
+    "/api/v1/bank/sources": {
+      "get": {
+        "description": "Die Depotquellen von depot-gateway (BANK-02); in D8 nur Dateien in fremdem Format.",
+        "operationId": "bank_sources",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BankSource"
+                  },
+                  "title": "Response Bank Sources",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nicht angemeldet"
+          },
+          "502": {
+            "description": "depot-gateway nennt seine Quellen nicht"
+          },
+          "503": {
+            "description": "depot-gateway nicht erreichbar oder ohne Schluessel"
+          }
+        },
+        "summary": "Bank Sources",
+        "tags": [
+          "bank"
+        ]
+      }
+    },
     "/api/v1/depots": {
       "get": {
         "description": "Die eigenen Depots, archivierte nur auf Wunsch.",
@@ -8016,7 +8136,7 @@
     },
     "/api/v1/depots/{depot_id}/import": {
       "post": {
-        "description": "Die Datei als neuer Depotstand (Herkunft ``import``) auf den Stand aus ``If-Match``; die\nKasse bleibt. Mit abgelehnten Zeilen 422.",
+        "description": "Die Datei als neuer Depotstand (Herkunft ``import``) auf den Stand aus ``If-Match``; die\nKasse bleibt. Mit abgelehnten Zeilen 422. ``source`` wie beim Abgleich.",
         "operationId": "import_holdings",
         "parameters": [
           {
@@ -8079,13 +8199,16 @@
             "description": "Datei groesser als 640 KiB"
           },
           "422": {
-            "description": "Kein Base64 oder Datei nicht lesbar; beim Uebernehmen: Zeilen abgelehnt"
+            "description": "Kein Base64, Datei nicht lesbar oder Format unbekannt; beim Uebernehmen: Zeilen abgelehnt"
           },
           "428": {
             "description": "If-Match fehlt"
           },
+          "502": {
+            "description": "Der Adapter fuer das Format ist gescheitert"
+          },
           "503": {
-            "description": "portfolio nicht erreichbar"
+            "description": "portfolio nicht erreichbar, bei fremdem Format auch depot-gateway"
           }
         },
         "summary": "Import Holdings",
@@ -8096,7 +8219,7 @@
     },
     "/api/v1/depots/{depot_id}/import/preview": {
       "post": {
-        "description": "Abgleich einer Datei im eigenen Format mit dem aktuellen Depotstand; speichert nichts.",
+        "description": "Abgleich einer Datei mit dem aktuellen Depotstand; speichert nichts. Ohne ``source`` im\neigenen Format, sonst liest depot-gateway sie (D8.4).",
         "operationId": "preview_import",
         "parameters": [
           {
@@ -8143,10 +8266,13 @@
             "description": "Datei groesser als 640 KiB"
           },
           "422": {
-            "description": "Kein Base64 oder Datei nicht lesbar; beim Uebernehmen: Zeilen abgelehnt"
+            "description": "Kein Base64, Datei nicht lesbar oder Format unbekannt; beim Uebernehmen: Zeilen abgelehnt"
+          },
+          "502": {
+            "description": "Der Adapter fuer das Format ist gescheitert"
           },
           "503": {
-            "description": "portfolio nicht erreichbar"
+            "description": "portfolio nicht erreichbar, bei fremdem Format auch depot-gateway"
           }
         },
         "summary": "Preview Import",
