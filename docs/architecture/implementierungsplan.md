@@ -4340,7 +4340,9 @@ zeigen den Disclaimer.
 - **Ausgangslage im Code:** Die Analyse (D4.4) rechnet bei jeder Anfrage. `analysis_run` und
   `portfolio.analysis.completed` sind aus D4.4 hierher verschoben, weil erst der Lebenszyklus der
   Hinweise gespeicherte Läufe braucht. Migrationen ab 0032, vorher mit Track F abstimmen.
-- **Später:** HIN-N01 und HIN-N02 mit D6 (News), HIN-D02 mit D8 (Bank).
+- **Später:** HIN-N01 und HIN-N02 mit D6 (News), HIN-D02 mit D8 (Bank). Seit dem Schnitt von
+  D8 (04.12.2026) mit D9: Ein Bankstand entsteht erst mit den Bankverbindungen, D8 liest nur
+  Dateien.
 
 **D5.1 Regeln und Katalog** (HIN-01, 02, 04 teilweise)
 - **Test:** reine Funktionen in `va_portfolio.domain.hints`, je Regel ein Test knapp unter und
@@ -5232,4 +5234,5 @@ Pakete. Jedes Paket bekommt `/code-review high` und `/security-review` (🔒).
     - Security-Review ohne Befund.
 
 **Fertig, wenn:** ein Bestand aus einer Portfolio-Performance-CSV über den Port ins Depot kommt
-(mit D8.5).
+(mit D8.5). Erreicht am 06.12.2026: Der E2E-Test von D8.5 importiert eine Vermögensaufstellung im
+UI über depot-gateway.
