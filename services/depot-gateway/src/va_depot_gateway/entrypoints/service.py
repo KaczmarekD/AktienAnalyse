@@ -7,6 +7,9 @@ JetStream an ``rpc.va.bank.…`` zustellt, bleibt so ohne Wirkung.
 - ``bank.sources`` und ``bank.file.parse`` (D8.3): Dateien in fremdem Format, nichts wird
   gespeichert.
 - ``bank.connections.*`` (D9.1): die Bankverbindungen im Schema ``bank`` (Rolle ``va_bank``).
+- Quellen (D9.2): Dateien immer, die DKB über FinTS nur mit eigener Produktnummer und Schlüssel
+  für den Zustand (``DEPOT_GATEWAY_FINTS_PRODUCT_ID``, ``DEPOT_GATEWAY_STATE_KEY``). Abrufe bei
+  der Bank kommen mit D9.3.
 """
 
 from __future__ import annotations
@@ -24,7 +27,9 @@ from va_contracts.rpc.v1 import (
     BANK_SOURCES,
 )
 from va_depot_gateway.adapters.files import PortfolioPerformanceCsv
+from va_depot_gateway.adapters.fints import DKB, FintsDepotSource
 from va_depot_gateway.adapters.postgres.store import PostgresConnectionStore
+from va_depot_gateway.adapters.state import StateCipher
 from va_depot_gateway.application.connections import Connections
 from va_depot_gateway.entrypoints.rpc import BankRpc, ConnectionRpc
 from va_depot_gateway.entrypoints.settings import DepotGatewaySettings, load_settings
@@ -43,9 +48,16 @@ NAME = "depot-gateway"
 QUEUE = "depot-gateway"
 
 
-def default_sources() -> tuple[DepotSource, ...]:
-    """Die Quellen des Dienstes; in D8 nur Dateien, Banken kommen mit D9."""
-    return (PortfolioPerformanceCsv(),)
+def default_sources(settings: DepotGatewaySettings | None = None) -> tuple[DepotSource, ...]:
+    """Die Quellen des Dienstes: Dateien, mit Produktnummer und Schlüssel auch die DKB (D9.2)."""
+    sources: list[DepotSource] = [PortfolioPerformanceCsv()]
+    if settings is not None:
+        product_id = settings.depot_gateway_fints_product_id
+        state_key = settings.depot_gateway_state_key
+        if product_id and state_key is not None:
+            cipher = StateCipher(state_key.get_secret_value())
+            sources.append(FintsDepotSource(DKB, product_id=product_id, cipher=cipher))
+    return tuple(sources)
 
 
 def wire(bus: NatsBus, rpc: BankRpc, connections: ConnectionRpc, key: RpcKey) -> None:
@@ -62,7 +74,7 @@ def wire(bus: NatsBus, rpc: BankRpc, connections: ConnectionRpc, key: RpcKey) ->
 
 def setup(settings: DepotGatewaySettings) -> Callable[[NatsBus, Engine], None]:
     key = RpcKey(settings.bank_rpc_key.get_secret_value())
-    sources = default_sources()
+    sources = default_sources(settings)
     rpc = BankRpc(sources)
 
     def wired(bus: NatsBus, engine: Engine) -> None:

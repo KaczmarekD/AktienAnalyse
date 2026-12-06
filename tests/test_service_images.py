@@ -109,8 +109,8 @@ class TestSmokeScript:
 
 class TestDepotGatewayImage:
     """D8.3: depot-gateway hat ein eigenes Image und steht nicht im App-Image (Batch, Worker,
-    Migration). Seine Fremdpakete sind eine Teilmenge des App-Images; dessen J4125-Pruefung
-    (make check-j4125, CI) deckt sie mit ab, wie bei den anderen Service-Images."""
+    Migration). Seit D9.2 bringt es Pakete mit, die das App-Image nicht hat, und bekommt eine
+    eigene J4125-Pruefung (make check-j4125, CI)."""
 
     LOCK = tomllib.loads((ROOT / "uv.lock").read_text(encoding="utf-8"))
     PYPROJECT = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
@@ -143,11 +143,30 @@ class TestDepotGatewayImage:
             _requirement(r) for r in self.PYPROJECT["dependency-groups"]["dev"]
         ]
 
-    def test_its_packages_are_checked_with_the_app_image(self):
+    def test_its_own_packages_get_their_own_j4125_check(self):
+        """D9.2: python-fints und cryptography stehen nicht im App-Image, dessen Pruefung deckt
+        sie nicht ab. Das Image von depot-gateway hat deshalb eine eigene Stufe mit derselben
+        Emulation (run.sh), die Makefile und CI bauen und starten."""
         gateway = self._closure([("va-depot-gateway", ())]) - {"va-depot-gateway"}
-        assert "pydantic-core" in gateway  # eine native Erweiterung, die Pruefung greift
-        missing = gateway - self._app_image()
-        assert not missing, f"nicht im App-Image und damit ohne J4125-Pruefung: {missing}"
+        assert {"fints", "cryptography"} <= gateway - self._app_image()
+        stage = DOCKERFILE[DOCKERFILE.index("FROM depot-gateway AS j4125-check-depot-gateway") :]
+        stage = stage[: stage.index("\nFROM ", 1)]
+        assert "check_depot_gateway.py" in stage
+        assert "run.sh" in stage
+        assert "avx2_probe.py" in stage
+        assert "qemu-user" in stage
+        makefile = (ROOT / "Makefile").read_text(encoding="utf-8")
+        check = makefile[makefile.index("check-j4125:") :]
+        assert "--target j4125-check-depot-gateway" in check[: check.index("\n\n")]
+        assert "target: j4125-check-depot-gateway" in WORKFLOW
+        assert "docker run --rm va-depot-gateway:j4125-check" in WORKFLOW
+
+    def test_its_check_covers_the_bank(self):
+        script = (ROOT / "docker" / "j4125-check" / "check_depot_gateway.py").read_text(
+            encoding="utf-8"
+        )
+        for needle in ("cpuid", "Fernet", "FinTS3Parser", "parse_mt535", "default_sources"):
+            assert needle in script
 
 
 def _requirement(spec: str) -> tuple[str, tuple[str, ...]]:

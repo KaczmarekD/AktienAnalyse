@@ -30,7 +30,7 @@ Container. Betrieb und Updates: [betrieb-synology.md](docs/architecture/betrieb-
 | `scoring` | Cross-sektionales Ranking, Scoring-Profile, Vorschau | `va-scoring` |
 | `notification` | HTML + CSV, SMTP, Healthcheck | `va-notification` |
 | `portfolio` | Depots und Depotstände (D3.1, ADR-0013), Request/Reply, eigene Events, seit D3.4 Bewertung aus Kopien der Marktdaten | `va-portfolio` |
-| `depot-gateway` | Bestände aus fremden Dateien, später Banken, nur lesend (D8, ADR-0014); seit D9.1 Bankverbindungen im Schema `bank`, nur Request/Reply mit Signatur | `va-depot-gateway` |
+| `depot-gateway` | Bestände aus fremden Dateien und Banken, nur lesend (D8, ADR-0014); seit D9.1 Bankverbindungen im Schema `bank`, seit D9.2 der FinTS-Adapter (DKB), nur Request/Reply mit Signatur | `va-depot-gateway` |
 | `web-api` | REST, WebSocket, Projektionen, Runs mit Scheduler und Watchdog, Anmeldung (D1.1) | `va-web-api` |
 | `frontend` | Angular hinter nginx, einziger Port (8080 über `UI_LAN_BIND`) | `va-frontend` |
 | `value-analyzer` | Batch und Werkzeuge, nur auf Wunsch (Profil `run`) | App-Image |
@@ -257,8 +257,9 @@ Datenbank, Stream und Consumer, `BusSettings`) mit den RPCs `bank.sources` und
 braucht eine gültige Signatur (`va_platform.signing`: HMAC-SHA256 über Subject, Zeitpunkt,
 Nonce und Inhalt, höchstens 60 s alt, jede Nonce einmal, `BANK_RPC_KEY` mindestens 32
 Zeichen), sonst antwortet er nicht. NATS-Nutzer `depot-gateway`: liest nur `rpc.va.bank.>`,
-sendet nur Antworten, nur das web-api fragt. Die Pakete des Image stehen alle im App-Image
-(Test in `tests/test_service_images.py`), dessen J4125-Prüfung deckt es ab. Seit D8.4 fragt
+sendet nur Antworten, nur das web-api fragt. Seit D9.2 hat das Image Pakete, die nicht im
+App-Image stehen (python-fints, cryptography), und eine eigene J4125-Prüfung (Stufe
+`j4125-check-depot-gateway`, `docker/j4125-check/check_depot_gateway.py`). Seit D8.4 fragt
 das web-api (`RemoteBank`, Schlüssel `WEB_API_BANK_RPC_KEY`, in Compose aus `BANK_RPC_KEY`).
 Seit D9.1 mit Datenbank (`va_platform.service.rpc_main`, `RpcServiceSettings`: ohne Stream und
 Consumer; Schema `bank`, Rolle `va_bank`, Migration 0041): Bankverbindungen
@@ -271,6 +272,27 @@ signiert, je Nutzer; fremd ist `not_found`, im Log einer Ausnahme nur ihr Typ). 
 stehen nicht in `src.db.models`: `migrations/env.py` nimmt `bank` aus `alembic check`
 (`SEPARATE_SCHEMAS`), die Migration schreibt die Tabellen selbst,
 `tests/db/depot_gateway/test_models.py` vergleicht beides.
+Seit D9.2 der FinTS-Adapter ohne Bank (`adapters.fints.FintsDepotSource`, Quelle `dkb-fints`,
+nur mit `DEPOT_GATEWAY_FINTS_PRODUCT_ID` und `DEPOT_GATEWAY_STATE_KEY`, in der `.env`
+`FINTS_PRODUCT_ID` und `BANK_STATE_KEY`; sonst nur Dateien in `bank.sources`). Nur dieses Modul
+importiert python-fints (import-linter). Der Adapter funktioniert so:
+- `GuardedConnection` ersetzt das Senden von python-fints und prüft jedes Segment, auch
+  verschachtelte, gegen `ALLOWED_SEGMENTS` (HKIDN, HKVVB, HKSYN, HKTAN, HKEND, HKSPA, HKWPD,
+  HKSAL, dazu die Hülle), sonst `ForbiddenSegment` ohne Netz. Zeitlimit 10/120 s.
+- Freigaben: entkoppelt vor chipTAN, nie 999, nie optisch, nie mit TAN-Medium; jede neue
+  Freigabe hat eine neue `Challenge.number` (neue Frist im `SyncRunner`).
+- Depots kommen aus den Kontodaten (UPD, Kontoart 30 bis 39 und 60 bis 69), dann HKWPD direkt
+  (nicht `get_holdings`, das den Einstand verliert), 3010 ohne Aufstellung ist ein leeres Depot. Daraus liest `domain.mt535.parse_mt535` den Bestand mit dem Einstand im
+  DK-Format von `:70E:`.
+- Fehler werden zu `SyncFailed` ohne Wiederholung (BANK-14).
+- Der Zustand ist `deconstruct(including_private=False)`, verschlüsselt mit
+  `adapters.state.StateCipher` (Fernet, `<key_id>.<Token>`); ist er unlesbar, beginnt der
+  Abruf ohne ihn.
+- Der Logger `fints` steht auf CRITICAL. PIN und TAN gibt es nur als `Secret`.
+- Getestet gegen python-fints mit `FakeBank` (`tests/conftest.py` des Dienstes) statt
+  `requests.Session`.
+
+Abrufe starten erst mit D9.3.
 
 **Batch, nur auf Wunsch:** `src/main.py` (Profil `run`, `make docker-run`) startet dieselbe Kette
 im Prozess (`va_platform.bus.InProcessBus`). `src/composition.py` verdrahtet sie mit denselben
@@ -668,7 +690,9 @@ Gemergt wird erst nach Abnahme durch den User. Abgehakt wird in
   „Docker Build + J4125-Pruefung“) und liegen in GHCR. Seit P5.1 sind das das App-Image
   (`value-analyzer`), `va-frontend` und je Service ein Image (`va-market-data`, `va-scoring`,
   `va-notification`, `va-web-api`, Dockerfile-Stufen mit `uv sync --package`). Sie enthalten
-  dieselben Pakete wie das App-Image, dessen J4125-Prüfung deckt sie mit ab. Die NAS zieht sie
+  dieselben Pakete wie das App-Image, dessen J4125-Prüfung deckt sie mit ab. Ausnahme seit D9.2
+  ist `va-depot-gateway` (python-fints, cryptography): `make check-j4125` und die CI prüfen es
+  in der eigenen Stufe `j4125-check-depot-gateway`. Die NAS zieht sie
   (`make pull`) und baut nichts selbst. Node/Bun laufen nie auf der NAS.
 
 ## Was NICHT in dieses Projekt gehört

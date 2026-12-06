@@ -1,0 +1,724 @@
+"""FinTS-Adapter (D9.2, BANK-01, 04, 05, 10, 14; depot/bankanbindung.md, DKB).
+
+Bestände einer Bank über FinTS 3.0 PIN/TAN. Das Protokoll spricht python-fints 5 (LGPL-3.0);
+nur dieses Modul importiert es (import-linter).
+
+- **Nur lesen (BANK-01):** Jede Nachricht geht durch ``GuardedConnection``. Hinaus dürfen nur
+  der Umschlag (``ENVELOPE``) und die Geschäftsvorfälle aus ``ALLOWED_SEGMENTS``, auch im
+  verschlüsselten Teil. Alles andere wirft ``ForbiddenSegment``, bevor etwas das Netz erreicht:
+  eine Überweisung, die python-fints sonst senden könnte, ebenso wie Abfragen außerhalb der Liste
+  (TAN-Medien). HKSAL (Saldo) steht auf der Liste, gefragt wird er noch nicht: Ob das Guthaben
+  des Verrechnungskontos Kasse ist, entscheidet D9.3.
+- **Ablauf:** TAN-Verfahren holen (Vorgespräch, beim ersten Mal mit System-ID), ein Verfahren
+  wählen (entkoppelt in der App zuerst, sonst chipTAN, nie optisch oder mit TAN-Medium), Dialog
+  eröffnen. Verlangt die Bank eine Freigabe, liefert ``start`` eine ``Challenge`` (jede neue mit
+  neuer ``number``); ``resume`` fragt bei der App nach (``3956``: noch offen, dieselbe
+  Challenge) oder schickt die TAN. Dann je Depot aus den Kontodaten der Bank (UPD: Kontoart 30
+  bis 39 oder 60 bis 69 mit HKWPD) die Depotaufstellung (HKWPD, mit Aufsetzpunkt), gelesen mit
+  dem eigenen Parser für MT535 (``domain.mt535``: python-fints verliert den Einstand); 3010 ohne
+  Aufstellung ist ein leeres Depot. Zuletzt Dialogende und der neue Zustand.
+- **PIN und TAN (BANK-04):** nur im Client von python-fints, solange der Abruf läuft. Nach dem
+  Ende, einem Fehler oder dem Abbruch ist der Client verworfen. Im Log steht nie eine Nachricht
+  der Bank: Der Logger ``fints`` steht auf CRITICAL (python-fints schreibt dort Rückmeldungen der
+  Bank, die Kontonummern nennen können, und mit DEBUG ganze Nachrichten). Eigene Zeilen nennen
+  nur den Typ einer Ausnahme und die Rückmeldecodes der Bank.
+- **Kein Retry (BANK-14):** Jeder Fehler beendet den Abruf (``SyncFailed``). Lehnt die Bank im
+  Vorgespräch Anmeldung oder Signatur ab, auch mit einem Code, den python-fints nicht kennt, geht
+  die PIN kein zweites Mal hinaus.
+- **Zustand:** ``deconstruct()`` ohne private Teile (keine Konten, keine Namen), verschlüsselt
+  mit ``StateCipher``. Ein unlesbarer Zustand zählt als keiner.
+- **Grenzen:** Jede Anfrage an die Bank hat ein Zeitlimit (``HTTP_TIMEOUT``) und folgt keiner
+  Umleitung. Ein Verfahren mit TAN-Medium wählt der Adapter nicht (HKTAB steht nicht auf der
+  Liste).
+"""
+
+from __future__ import annotations
+
+import base64
+import contextlib
+import logging
+import re
+import threading
+import warnings
+from collections import OrderedDict
+from collections.abc import Callable, Generator, Mapping
+from dataclasses import dataclass, field
+from datetime import datetime
+from typing import Any, Final
+from zoneinfo import ZoneInfo
+
+import requests
+from fints.client import FinTS3PinTanClient, FinTSOperations, NeedTANResponse
+from fints.connection import FinTSHTTPSConnection
+from fints.exceptions import (
+    FinTSClientPINError,
+    FinTSClientTemporaryAuthError,
+    FinTSConnectionError,
+    FinTSError,
+    FinTSUnsupportedOperation,
+)
+from fints.formals import Account2, Account3, BankIdentifier, DescriptionRequired
+from fints.message import FinTSInstituteMessage, FinTSMessage
+from fints.segments.depot import HKWPD5, HKWPD6
+from fints.segments.dialog import HIRMG2, HIRMS2
+
+from va_contracts.bank import HoldingsStatementV1, SourceCapability, SourceInfoV1
+from va_contracts.portfolio import MAX_TEXT
+from va_depot_gateway.adapters.state import StateCipher, StateUnreadable
+from va_depot_gateway.application.ports import (
+    Challenge,
+    ChallengeAnswer,
+    FailReason,
+    HoldingsResult,
+    SyncFailed,
+    SyncHandle,
+    SyncRequest,
+    SyncStep,
+)
+from va_depot_gateway.domain.accounts import mask_account
+from va_depot_gateway.domain.mt535 import Mt535Rejected, parse_mt535
+
+__all__ = [
+    "ALLOWED_SEGMENTS",
+    "DKB",
+    "ENVELOPE",
+    "FintsBank",
+    "FintsDepotSource",
+    "ForbiddenSegment",
+    "GuardedConnection",
+    "fints_client",
+]
+
+_log = logging.getLogger(__name__)
+
+# Geschäftsvorfälle, die hinaus dürfen (BANK-01): Anmeldung, System-ID, TAN, Ende, Konten,
+# Depotaufstellung, Saldo. Ein Test hält die Liste fest.
+ALLOWED_SEGMENTS: Final = frozenset(
+    {"HKIDN", "HKVVB", "HKSYN", "HKTAN", "HKEND", "HKSPA", "HKWPD", "HKSAL"}
+)
+# Umschlag jeder Nachricht: Kopf, Ende, Verschlüsselung und Signatur
+ENVELOPE: Final = frozenset({"HNHBK", "HNHBS", "HNVSK", "HNVSD", "HNSHK", "HNSHA"})
+
+HTTP_TIMEOUT: Final = (10.0, 120.0)  # Verbindung, Antwort (Depotaufstellungen dauern)
+BANK_TIME: Final = ZoneInfo("Europe/Berlin")  # Fristen der Bank sind Ortszeit
+# Kontoart laut FinTS: 30 bis 39 Wertpapierdepot, 60 bis 69 Fondsdepot (50 bis 59 sind
+# Kreditkarten)
+DEPOT_TYPES: Final = frozenset((*range(30, 40), *range(60, 70)))
+EMPTY_DEPOT: Final = "3010"  # „Es liegen keine Einträge vor“
+# Was im Vorgespräch die Anmeldung trifft: Ablehnungen dieser Segmente beenden den Abruf
+LOGIN_SEGMENTS: Final = frozenset({"HKIDN", "HNSHK", "HNSHA"})
+MAX_EARLY_CANCELS: Final = 256  # gemerkte Abbrüche, die vor dem Start kamen
+# Rückmeldecodes der Bank, die Anmeldung oder Freigabe ablehnen (PIN, TAN, Sperre)
+AUTH_CODES: Final = frozenset({"3938", "9340", "9910", "9930", "9931", "9941", "9942"})
+CAPABILITIES: Final[tuple[SourceCapability, ...]] = ("holdings", "cost_basis")
+
+TEXTS: Final = {
+    "auth": "Die Bank hat die Anmeldung abgelehnt. Bitte Anmeldename und PIN prüfen.",
+    "tan": "Die Bank hat die Freigabe abgelehnt. Bitte den Abruf neu starten.",
+    "locked": "Der Zugang ist bei der Bank gesperrt. Bitte bei der Bank entsperren.",
+    "missing": "Für den Abruf sind Anmeldename und PIN nötig.",
+    "bank_error": "Die Bank hat einen Fehler gemeldet. Bitte später erneut versuchen.",
+    "no_connection": "Die Bank ist nicht erreichbar. Bitte später erneut versuchen.",
+    "no_method": "Die Bank bietet kein unterstütztes Freigabeverfahren an.",
+    "no_depot": "Die Bank meldet für diesen Zugang kein Depot.",
+    "unsupported": "Die Bank unterstützt den Abruf der Depotaufstellung nicht.",
+    "forbidden": "Diese Anfrage an die Bank ist nicht erlaubt.",
+    "unknown": "Diesen Abruf gibt es nicht mehr. Bitte neu starten.",
+    "cancelled": "Der Abruf wurde abgebrochen.",
+    "decoupled": "Bitte den Abruf in der App der Bank freigeben.",
+    "tan_needed": "Bitte die TAN eingeben.",
+}
+
+_TAGS = re.compile(r"<[^>]*>")
+_BREAKS = re.compile(r"<\s*(?:br|/p)\s*/?\s*>", re.IGNORECASE)
+_CONTROL = re.compile(r"[\x00-\x08\x0b-\x1f\x7f]")
+
+
+@dataclass(frozen=True, slots=True)
+class FintsBank:
+    """Eine Bank mit FinTS: Adapter-ID, Name im UI, Bankleitzahl und Adresse (nur HTTPS)."""
+
+    source_id: str
+    name: str
+    blz: str
+    url: str
+
+    def __post_init__(self) -> None:
+        if not self.url.startswith("https://"):
+            msg = "FinTS nur über HTTPS"
+            raise ValueError(msg)
+
+
+DKB: Final = FintsBank(
+    source_id="dkb-fints", name="DKB", blz="12030000", url="https://fints.dkb.de/fints"
+)
+
+
+class ForbiddenSegment(Exception):
+    """Eine Nachricht enthielt einen Geschäftsvorfall außerhalb der Erlaubnisliste. Bewusst kein
+    ``FinTSError``: python-fints soll sie nicht abfangen oder umdeuten."""
+
+    def __init__(self, kinds: list[str]) -> None:
+        self.kinds = kinds
+        super().__init__(f"Nicht erlaubt: {', '.join(kinds)}")
+
+
+class _BankRejected(Exception):
+    """Die Bank hat mit einem Fehlercode (9xxx) geantwortet."""
+
+    def __init__(self, codes: list[str]) -> None:
+        self.codes = codes
+        super().__init__(", ".join(codes))
+
+
+def _all_segments(message: Any) -> list[Any]:
+    """Alle Segmente, auch im verschlüsselten Teil (HNVSD enthält eine Segmentfolge)."""
+    return list(message.find_segments(callback=lambda _segment: True, recurse=True))
+
+
+def forbidden_kinds(message: Any) -> list[str]:
+    """Die Geschäftsvorfälle einer Nachricht, die nicht hinaus dürfen."""
+    allowed = ALLOWED_SEGMENTS | ENVELOPE
+    return sorted({s.header.type for s in _all_segments(message)} - allowed)
+
+
+def _quiet_fints() -> None:
+    """python-fints schreibt Rückmeldungen der Bank ins Log, mit DEBUG ganze Nachrichten samt
+    PIN, und meldet Unlesbares per ``warnings`` mit Teilen der Antwort: beides bleibt still."""
+    logging.getLogger("fints").setLevel(logging.CRITICAL)
+    warnings.filterwarnings("ignore", module=r"fints(\.|$)")
+
+
+class GuardedConnection(FinTSHTTPSConnection):
+    """Die HTTP-Schicht zur Bank mit Erlaubnisliste und Zeitlimit. Ersetzt ``send`` von
+    python-fints ganz: Das schreibt jede Nachricht mit DEBUG ins Log und wartet ohne Zeitlimit.
+    Merkt sich die Rückmeldecodes der Bank mit dem Segment, auf das sie antworten
+    (``take_codes``, ``None`` für die ganze Nachricht), ohne ihre Texte; ``since_mark`` alle seit
+    ``mark``."""
+
+    def __init__(self, url: str, session: requests.Session) -> None:
+        super().__init__(url)
+        self.session = session
+        self._codes: list[tuple[str, str | None]] = []
+        self._since_mark: list[str] = []
+
+    def send(self, msg: FinTSMessage) -> FinTSInstituteMessage:
+        kinds = forbidden_kinds(msg)
+        if kinds:
+            raise ForbiddenSegment(kinds)
+        numbers = {s.header.number: s.header.type for s in _all_segments(msg)}
+        try:
+            reply = self.session.post(
+                self.url,
+                data=base64.b64encode(msg.render_bytes()),
+                headers={"Content-Type": "text/plain"},
+                timeout=HTTP_TIMEOUT,
+                # eine Umleitung nähme die PIN im Körper mit, womöglich ohne HTTPS: Fehler statt
+                allow_redirects=False,
+            )
+        except requests.RequestException, OSError:
+            # ohne den Text: er nennt die Adresse und manchmal Teile der Anfrage
+            raise FinTSConnectionError("Bank nicht erreichbar") from None
+        if not 200 <= reply.status_code <= 299:
+            msg_text = f"HTTP {reply.status_code}"
+            raise FinTSConnectionError(msg_text)
+        try:
+            response = FinTSInstituteMessage(
+                segments=base64.b64decode(reply.content.decode("iso-8859-1"))
+            )
+        except Exception:  # Antwort ohne FinTS darin, der Text bleibt draußen
+            raise FinTSConnectionError("Antwort der Bank nicht lesbar") from None
+        for segment in response.find_segments((HIRMG2, HIRMS2)):
+            kind = numbers.get(segment.header.reference) if isinstance(segment, HIRMS2) else None
+            codes = [str(answer.code) for answer in segment.responses]
+            self._codes += [(code, kind) for code in codes]
+            self._since_mark += codes
+        return response
+
+    def take_codes(self) -> list[tuple[str, str | None]]:
+        codes, self._codes = self._codes, []
+        return codes
+
+    def mark(self) -> None:
+        self._since_mark = []
+
+    def since_mark(self) -> list[str]:
+        return list(self._since_mark)
+
+
+def fints_client(
+    bank: FintsBank,
+    *,
+    login: str,
+    pin: str,
+    product_id: str,
+    state: bytes | None,
+    session: requests.Session,
+) -> FinTS3PinTanClient:
+    """Ein Client von python-fints, der nur über ``GuardedConnection`` spricht."""
+    client = FinTS3PinTanClient(
+        bank.blz,
+        login,
+        pin,
+        bank.url,
+        product_id=product_id,
+        from_data=state,
+    )
+    client.connection = GuardedConnection(bank.url, session)
+    return client
+
+
+def _clean(text: str | None) -> str:
+    """Text der Bank für das UI: ohne HTML, ohne Steuerzeichen, gekürzt."""
+    if not text:
+        return ""
+    plain = _TAGS.sub("", _BREAKS.sub("\n", text))
+    plain = _CONTROL.sub("", plain).strip()
+    return plain if len(plain) <= MAX_TEXT else plain[: MAX_TEXT - 1] + "…"
+
+
+def _deadline(tan_request: Any) -> datetime | None:
+    valid = getattr(tan_request, "challenge_valid_until", None)
+    if valid is None or valid.date is None or valid.time is None:
+        return None
+    return datetime.combine(valid.date, valid.time, tzinfo=BANK_TIME)
+
+
+def _challenge(response: NeedTANResponse, number: int) -> Challenge:
+    deadline = _deadline(response.tan_request)
+    if response.decoupled:
+        text = _clean(response.challenge) or TEXTS["decoupled"]
+        return Challenge(kind="decoupled", text=text, deadline=deadline, number=number)
+    image = None
+    matrix = response.challenge_matrix
+    if matrix and matrix[0] == "image/png" and matrix[1]:
+        image = bytes(matrix[1])
+    text = _clean(response.challenge) or TEXTS["tan_needed"]
+    return Challenge(kind="tan", text=text, image=image, deadline=deadline, number=number)
+
+
+def _usable(parameters: Any) -> bool:
+    """Nicht optisch (den Flackercode kann das UI nicht zeigen) und ohne TAN-Medium (dessen
+    Abfrage HKTAB ist gesperrt; python-fints schickte sonst einen leeren Namen)."""
+    names = ("tech_id", "zka_id", "zka_version")
+    marker = " ".join(str(getattr(parameters, name, None) or "") for name in names).upper()
+    if "OPT" in marker:
+        return False
+    media = getattr(parameters, "supported_media_number", None)
+    required = getattr(parameters, "description_required", None)
+    must = DescriptionRequired.MUST  # pyright: ignore[reportAttributeAccessIssue] - Enum von python-fints
+    return not (media is not None and media > 1 and required == must)
+
+
+def _choose_mechanism(mechanisms: Mapping[str, Any]) -> str | None:
+    """Entkoppelt (Freigabe in der App) vor allem anderen, sonst ein Verfahren mit TAN; nie das
+    Ein-Schritt-Verfahren 999, nie eines, dessen Freigabe der Abruf nicht zeigen kann."""
+    usable = {key: value for key, value in mechanisms.items() if key != "999" and _usable(value)}
+    for key, parameters in usable.items():
+        if getattr(parameters, "decoupled_max_poll_number", None) is not None:
+            return key
+    for key, parameters in usable.items():
+        if getattr(parameters, "tan_process", None) == "2":
+            return key
+    return None
+
+
+@dataclass(frozen=True, slots=True)
+class _Depot:
+    """Ein Depot laut Kontodaten der Bank (UPD): Nummer, Unterkonto, Institut."""
+
+    number: str
+    subaccount: str | None
+    bank: BankIdentifier
+
+
+@dataclass
+class _Session:
+    """Ein Abruf, wie der Adapter ihn hält. ``lock`` schützt den Client: Er wird nie von zwei
+    Threads zugleich benutzt. ``cancelled`` setzt ``cancel`` auch während eines Schritts."""
+
+    client: FinTS3PinTanClient | None = field(repr=False)
+    connection: GuardedConnection = field(repr=False)
+    flow: Generator[NeedTANResponse, Any, tuple[HoldingsStatementV1, ...]] | None = field(
+        default=None, repr=False
+    )
+    pending: NeedTANResponse | None = field(default=None, repr=False)
+    challenge: Challenge | None = field(default=None, repr=False)
+    entered: bool = False
+    cancelled: bool = False
+    approvals: int = 0  # Nummer der aktuellen Freigabe
+    lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
+
+
+class _Cancelled(Exception):
+    """Der Abruf wurde abgebrochen, während der Adapter arbeitete."""
+
+
+class _Unsupported(Exception):
+    """Die Bank bietet nicht, was der Abruf braucht; ``text`` für den Nutzer."""
+
+    def __init__(self, text: str) -> None:
+        self.text = text
+        super().__init__(text)
+
+
+class FintsDepotSource:
+    """``DepotSource`` für eine Bank mit FinTS (D9.2). ``session_factory`` liefert die
+    HTTP-Sitzung je Abruf (Tests: eine nachgebildete Bank)."""
+
+    def __init__(
+        self,
+        bank: FintsBank,
+        *,
+        product_id: str,
+        cipher: StateCipher,
+        session_factory: Callable[[], requests.Session] = requests.Session,
+    ) -> None:
+        _quiet_fints()
+        self.info = SourceInfoV1(
+            id=bank.source_id,
+            name=bank.name,
+            kind="bank",
+            auth="pin_tan",
+            capabilities=list(CAPABILITIES),
+        )
+        self._bank = bank
+        self._product_id = product_id
+        self._cipher = cipher
+        self._session_factory = session_factory
+        self._sessions: dict[str, _Session] = {}
+        # Abbrüche, die vor dem Start ankamen (der SyncRunner startet in einem eigenen Thread)
+        self._early_cancels: OrderedDict[str, None] = OrderedDict()
+        self._lock = threading.Lock()
+
+    def __repr__(self) -> str:
+        return f"FintsDepotSource({self.info.id})"
+
+    # --- Port ----------------------------------------------------------------------------
+    def start(self, handle: SyncHandle, request: SyncRequest) -> SyncStep:
+        if not request.login_name or request.pin is None:
+            return SyncFailed(reason="auth", text=TEXTS["missing"])
+        _quiet_fints()
+        connection = GuardedConnection(self._bank.url, self._session_factory())
+        session = _Session(client=None, connection=connection)
+        with self._lock:
+            if handle.sync_id in self._early_cancels:
+                del self._early_cancels[handle.sync_id]
+                return SyncFailed(reason="bank_error", text=TEXTS["cancelled"])
+            if handle.sync_id in self._sessions:
+                return SyncFailed(reason="bank_error", text=TEXTS["unknown"])
+            self._sessions[handle.sync_id] = session
+        with session.lock:
+            try:
+                session.client = self._client(request, connection)
+                session.flow = self._flow(session)
+                return self._advance(handle, session, None)
+            except Exception as error:
+                return self._fail(handle, session, error)
+
+    def resume(self, handle: SyncHandle, answer: ChallengeAnswer | None) -> SyncStep:
+        with self._lock:
+            session = self._sessions.get(handle.sync_id)
+        if session is None:
+            return SyncFailed(reason="bank_error", text=TEXTS["unknown"])
+        with session.lock:
+            if session.cancelled or session.client is None or session.pending is None:
+                return SyncFailed(reason="bank_error", text=TEXTS["unknown"])
+            pending = session.pending
+            tan = answer.tan if answer is not None else None
+            if not pending.decoupled and tan is None:
+                # ohne TAN nichts senden
+                return session.challenge or _challenge(pending, session.approvals)
+            try:
+                # entkoppelt prüft die Bank die Freigabe in der App, die TAN bleibt leer
+                result = session.client.send_tan(pending, tan.reveal() if tan is not None else "")
+                session.client._pending_tan = None
+                self._check(session)
+                return self._advance(handle, session, result)
+            except Exception as error:
+                return self._fail(handle, session, error)
+
+    def cancel(self, handle: SyncHandle) -> None:
+        with self._lock:
+            session = self._sessions.get(handle.sync_id)
+            if session is None:  # noch nicht gestartet (oder schon vorbei): merken
+                self._early_cancels[handle.sync_id] = None
+                while len(self._early_cancels) > MAX_EARLY_CANCELS:
+                    self._early_cancels.popitem(last=False)
+                return
+        session.cancelled = True
+        if not session.lock.acquire(blocking=False):
+            # Ein Schritt arbeitet am Client und schließt selbst. Kam der Abbruch nach seiner
+            # letzten Prüfung, bleibt der Abruf eingetragen: Das zweite ``cancel`` des
+            # SyncRunner (Challenge nach dem Ende) schließt ihn dann.
+            return
+        try:
+            self._close(session)
+            self._forget(handle, session)
+        finally:
+            session.lock.release()
+
+    # --- Ablauf --------------------------------------------------------------------------
+    def _client(self, request: SyncRequest, connection: GuardedConnection) -> FinTS3PinTanClient:
+        state = None
+        if request.state:
+            try:
+                state = self._cipher.open(request.state)
+            except StateUnreadable:
+                _log.info("Zustand der Verbindung nicht lesbar, Abruf ohne ihn")
+        assert request.login_name is not None
+        assert request.pin is not None
+        try:
+            client = fints_client(
+                self._bank,
+                login=request.login_name,
+                pin=request.pin.reveal(),
+                product_id=self._product_id,
+                state=state,
+                session=connection.session,
+            )
+        except ValueError, KeyError, TypeError:  # Zustand kaputt: ohne ihn
+            _log.info("Zustand der Verbindung nicht verwendbar, Abruf ohne ihn")
+            client = fints_client(
+                self._bank,
+                login=request.login_name,
+                pin=request.pin.reveal(),
+                product_id=self._product_id,
+                state=None,
+                session=connection.session,
+            )
+        client.connection = connection
+        return client
+
+    def _flow(
+        self, session: _Session
+    ) -> Generator[NeedTANResponse, Any, tuple[HoldingsStatementV1, ...]]:
+        """Der ganze Abruf; liefert jede Freigabe, die die Bank verlangt, und bekommt die Antwort
+        von ``send_tan`` zurück."""
+        client = session.client
+        assert client is not None
+        if not client.allowed_security_functions:
+            # Der Zustand kennt die Verfahren nicht (ohne private Teile gespeichert): neu fragen
+            client.selected_security_function = None
+        _stop_if_cancelled(session)
+        client.fetch_tan_mechanisms()
+        # Auch das Vorgespräch trägt die PIN: Lehnt die Bank Anmeldung oder Signatur mit einem
+        # Code ab, den python-fints nicht kennt, darf der Dialog sie nicht ein zweites Mal
+        # senden (BANK-14). Andere Fehler duldet python-fints dort, etwa beim Dialogende.
+        self._check(session, login_only=True)
+        mechanism = _choose_mechanism(client.get_tan_mechanisms())
+        if mechanism is None:
+            raise _Unsupported(TEXTS["no_method"])
+        client.set_tan_mechanism(mechanism)
+        _stop_if_cancelled(session)
+        client.__enter__()
+        session.entered = True
+        self._check(session)
+        if client.init_tan_response is not None:
+            pending, client.init_tan_response = client.init_tan_response, None
+            yield from self._approved(pending)
+        depots = self._depots(client)
+        if not depots:
+            raise _Unsupported(TEXTS["no_depot"])
+        statements = []
+        for account in depots:
+            _stop_if_cancelled(session)
+            session.connection.mark()
+            responses = yield from self._approved(self._holdings(client, account))
+            self._check(session)
+            text = "".join(_holdings_text(response) for response in responses)
+            if not text.strip() and EMPTY_DEPOT in session.connection.since_mark():
+                # leeres Depot: keine Aufstellung, nur „keine Einträge“
+                today = datetime.now(BANK_TIME).date()
+                statement = HoldingsStatementV1(source=self.info.id, as_of=today)
+            else:
+                statement = parse_mt535(text, source=self.info.id)
+            statements.append(
+                statement.model_copy(update={"account_ref": mask_account(account.number)})
+            )
+        return tuple(statements)
+
+    @staticmethod
+    def _approved(result: Any) -> Generator[NeedTANResponse, Any, Any]:
+        while isinstance(result, NeedTANResponse):
+            result = yield result
+        return result
+
+    @staticmethod
+    def _depots(client: FinTS3PinTanClient) -> list[_Depot]:
+        """Die Depots laut Kontodaten der Bank (UPD), jedes einmal: Kontoart Depot und HKWPD
+        erlaubt (nennt das Konto keine Geschäftsvorfälle, genügt die Kontoart); ohne Kontoart
+        entscheidet HKWPD allein."""
+        depots: dict[str, _Depot] = {}
+        for account in client.get_information().get("accounts", []):
+            number = account.get("account_number")
+            kind = account.get("type")
+            bank = account.get("bank_identifier")
+            operations = account.get("supported_operations", {})
+            holdings = bool(operations.get(FinTSOperations.GET_HOLDINGS))
+            if isinstance(kind, int):
+                depot = kind in DEPOT_TYPES and (holdings or not any(operations.values()))
+            else:
+                depot = holdings
+            if not number or not depot or not isinstance(bank, BankIdentifier):
+                continue
+            depots.setdefault(
+                number, _Depot(number, account.get("subaccount_number") or None, bank)
+            )
+        return list(depots.values())
+
+    @staticmethod
+    def _holdings(client: FinTS3PinTanClient, depot: _Depot) -> Any:
+        """HKWPD wie ``get_holdings`` von python-fints, aber mit den rohen Antworten (dessen
+        Parser verliert den Einstand) und dem Depot aus den Kontodaten (dessen Weg über ein
+        SEPA-Konto braucht eine BIC, die ein Depot nicht hat)."""
+        hkwpd: Any = client._find_highest_supported_command(HKWPD5, HKWPD6)
+        if hkwpd is HKWPD5:
+            account: Any = Account2(
+                account_number=depot.number,
+                subaccount_number=depot.subaccount,
+                country_identifier=depot.bank.country_identifier,
+                bank_code=depot.bank.bank_code,
+            )
+        else:
+            account = Account3(
+                account_number=depot.number,
+                subaccount_number=depot.subaccount,
+                bank_identifier=depot.bank,
+            )
+        with client._get_dialog() as dialog:
+            return client._fetch_with_touchdowns(
+                dialog,
+                lambda touchdown: hkwpd(account=account, touchdown_point=touchdown),
+                lambda responses: responses,
+                "HIWPD",
+            )
+
+    def _advance(self, handle: SyncHandle, session: _Session, value: Any) -> SyncStep:
+        """Den Ablauf bis zur nächsten Freigabe oder zum Ende treiben."""
+        assert session.flow is not None
+        try:
+            pending = session.flow.send(value)
+        except StopIteration as done:
+            statements: tuple[HoldingsStatementV1, ...] = done.value
+            return self._finish(handle, session, statements)
+        # Eine neue Freigabe bekommt eine neue Nummer (und im SyncRunner eine neue Frist);
+        # „noch offen“ (3956) wiederholt dieselbe Anfrage, also dieselbe Challenge
+        if session.pending is None or pending.command_seg is not session.pending.command_seg:
+            session.approvals += 1
+        session.pending = pending
+        session.challenge = _challenge(pending, session.approvals)
+        _stop_if_cancelled(session)  # abgebrochen während dieses Schritts: Dialog schließen
+        return session.challenge
+
+    def _finish(
+        self, handle: SyncHandle, session: _Session, statements: tuple[HoldingsStatementV1, ...]
+    ) -> SyncStep:
+        client = session.client
+        assert client is not None
+        session.entered = False
+        try:
+            client.__exit__(None, None, None)
+        except Exception as error:
+            _log.info("Dialogende nicht bestätigt: %s", type(error).__name__)
+        state = self._cipher.seal(client.deconstruct(including_private=False))
+        self._forget(handle, session)
+        if session.cancelled:
+            return SyncFailed(reason="bank_error", text=TEXTS["cancelled"])
+        return HoldingsResult(statements=statements, state=state)
+
+    @staticmethod
+    def _check(session: _Session, *, login_only: bool = False) -> None:
+        """Fehlercodes der Bank seit der letzten Prüfung beenden den Abruf; mit ``login_only``
+        nur solche, die Anmeldung, PIN oder Signatur ablehnen."""
+        codes = session.connection.take_codes()
+        if login_only:
+            errors = [
+                code
+                for code, kind in codes
+                if code in AUTH_CODES or (code.startswith("9") and kind in LOGIN_SEGMENTS)
+            ]
+        else:
+            errors = [code for code, _ in codes if code.startswith("9")]
+        if errors:
+            raise _BankRejected(errors)
+
+    def _fail(self, handle: SyncHandle, session: _Session, error: Exception) -> SyncFailed:
+        reason, text = _failure(error)
+        codes = error.codes if isinstance(error, _BankRejected) else []
+        _log.log(
+            logging.INFO if isinstance(error, _Cancelled) else logging.WARNING,
+            "FinTS-Abruf gescheitert: %s%s",
+            type(error).__name__,
+            f" (Codes {', '.join(codes)})" if codes else "",
+        )
+        self._close(session)
+        self._forget(handle, session)
+        return SyncFailed(reason=reason, text=text)
+
+    def _forget(self, handle: SyncHandle, session: _Session) -> None:
+        with self._lock:
+            if self._sessions.get(handle.sync_id) is session:
+                del self._sessions[handle.sync_id]
+        session.client = None
+        session.flow = None
+        session.pending = None
+
+    @staticmethod
+    def _close(session: _Session) -> None:
+        """Den Dialog beenden (HKEND), falls offen, und alles verwerfen; Fehler dabei zählen
+        nicht mehr."""
+        client = session.client
+        if client is not None:
+            client._pending_tan = None
+        if client is not None and session.entered:
+            session.entered = False
+            with contextlib.suppress(Exception):
+                client.__exit__(None, None, None)
+        if session.flow is not None:
+            with contextlib.suppress(Exception):
+                session.flow.close()
+        session.client = None
+        session.flow = None
+        session.pending = None
+
+
+def _stop_if_cancelled(session: _Session) -> None:
+    if session.cancelled:
+        raise _Cancelled
+
+
+def _holdings_text(response: Any) -> str:
+    holdings = getattr(response, "holdings", None)
+    if isinstance(holdings, bytes):
+        return holdings.decode("iso-8859-1")
+    return holdings or ""
+
+
+def _failure(error: Exception) -> tuple[FailReason, str]:  # noqa: PLR0911 - ein Fall je Fehler
+    if isinstance(error, _Cancelled):
+        return "bank_error", TEXTS["cancelled"]
+    if isinstance(error, _BankRejected):
+        if AUTH_CODES.intersection(error.codes):
+            return "auth", TEXTS["tan" if "9941" in error.codes else "auth"]
+        return "bank_error", TEXTS["bank_error"]
+    if isinstance(error, FinTSClientTemporaryAuthError):
+        return "auth", TEXTS["locked"]
+    if isinstance(error, FinTSClientPINError):
+        return "auth", TEXTS["auth"]
+    if isinstance(error, _Unsupported):
+        return "unsupported", error.text
+    if isinstance(error, FinTSUnsupportedOperation):
+        return "unsupported", TEXTS["unsupported"]
+    if isinstance(error, ForbiddenSegment):
+        return "unsupported", TEXTS["forbidden"]
+    if isinstance(error, Mt535Rejected):
+        return "parse_error", str(error)
+    if isinstance(error, FinTSConnectionError):
+        return "bank_error", TEXTS["no_connection"]
+    if isinstance(error, FinTSError):
+        cause = error.__cause__
+        if isinstance(cause, ForbiddenSegment):
+            return "unsupported", TEXTS["forbidden"]
+        return "bank_error", TEXTS["bank_error"]
+    return "bank_error", TEXTS["bank_error"]

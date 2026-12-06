@@ -1,20 +1,39 @@
 """Settings von depot-gateway (D8.3): NATS und der Schluessel der Signaturen, seit D9.1 die
-Datenbank (Schema ``bank``, Rolle ``va_bank``)."""
+Datenbank (Schema ``bank``, Rolle ``va_bank``), seit D9.2 Produktnummer und Schluessel fuer FinTS."""
 
 from __future__ import annotations
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 
+from va_depot_gateway.adapters.state import valid_state_key
 from va_platform.service import RpcServiceSettings
 from va_platform.signing import MIN_KEY_LENGTH
+
+# Produktnummer der FinTS-Registrierung (HKVVB: hoechstens 25 Zeichen)
+PRODUCT_ID_PATTERN = r"^[A-Za-z0-9]{1,25}$"
 
 
 class DepotGatewaySettings(RpcServiceSettings):
     """``BANK_RPC_KEY``: gemeinsamer Schluessel mit dem web-api, nur diese beiden haben ihn.
     ``DATABASE_URL`` (D9.1): die Rolle ``va_bank``, die nur das Schema ``bank`` sieht. Ohne beides
-    startet der Dienst nicht (Exit 2)."""
+    startet der Dienst nicht (Exit 2).
+
+    D9.2: ``DEPOT_GATEWAY_FINTS_PRODUCT_ID`` ist die eigene Produktnummer der FinTS-Registrierung
+    (bankanbindung.md, DKB), ``DEPOT_GATEWAY_STATE_KEY`` der Fernet-Schluessel fuer den Zustand
+    der Bankverbindungen. Fehlt eins, gibt es keine Bank in ``bank.sources``, nur Dateien.
+    Ungueltige Werte verhindern den Start."""
 
     bank_rpc_key: SecretStr = Field(min_length=MIN_KEY_LENGTH)
+    depot_gateway_fints_product_id: str | None = Field(default=None, pattern=PRODUCT_ID_PATTERN)
+    depot_gateway_state_key: SecretStr | None = None
+
+    @field_validator("depot_gateway_state_key")
+    @classmethod
+    def _fernet_key(cls, value: SecretStr | None) -> SecretStr | None:
+        if value is not None and not valid_state_key(value.get_secret_value()):
+            msg = "DEPOT_GATEWAY_STATE_KEY ist kein Fernet-Schluessel (32 Byte Base64)"
+            raise ValueError(msg)
+        return value
 
 
 def load_settings() -> DepotGatewaySettings:

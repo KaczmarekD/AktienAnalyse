@@ -11,6 +11,7 @@ from __future__ import annotations
 from typing import Any
 
 import pytest
+from cryptography.fernet import Fernet
 from pydantic import ValidationError
 
 from va_contracts.rpc.v1 import RPCS
@@ -23,12 +24,20 @@ from va_platform.signing import RpcKey
 
 KEY = "k" * 32
 DB = "postgresql+psycopg://va_bank:pw@db:5432/value_analyzer"
+STATE_KEY = Fernet.generate_key().decode()
+PRODUCT = "9FA6681DEC0CF3046BFC2F8A6"
 
 
 @pytest.fixture
 def clean_env(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)  # keine .env
-    for name in ("BANK_RPC_KEY", "NATS_URL", "DATABASE_URL"):
+    for name in (
+        "BANK_RPC_KEY",
+        "NATS_URL",
+        "DATABASE_URL",
+        "DEPOT_GATEWAY_FINTS_PRODUCT_ID",
+        "DEPOT_GATEWAY_STATE_KEY",
+    ):
         monkeypatch.delenv(name, raising=False)
     return monkeypatch
 
@@ -51,6 +60,8 @@ class TestSettings:
             "otel_traces_exporter",
             "database_url",
             "bank_rpc_key",
+            "depot_gateway_fints_product_id",  # D9.2
+            "depot_gateway_state_key",  # D9.2
         }
 
     def test_without_a_key_no_start(self, clean_env):
@@ -106,3 +117,53 @@ class TestWire:
         assert len(bus.served) == len(served) == 8
         assert all(queue == QUEUE for _, queue, _ in bus.served)
         assert all(served is key for _, _, served in bus.served)
+
+
+class TestBankSource:
+    """D9.2: Die DKB über FinTS gibt es nur mit eigener Produktnummer und Schlüssel für den
+    Zustand. Ohne beides fehlt sie in ``bank.sources``, der Dienst startet trotzdem."""
+
+    def _settings(self, clean_env, **env: str) -> DepotGatewaySettings:
+        clean_env.setenv("BANK_RPC_KEY", KEY)
+        clean_env.setenv("DATABASE_URL", DB)
+        for name, value in env.items():
+            clean_env.setenv(name, value)
+        return load_settings()
+
+    def test_with_product_id_and_key(self, clean_env):
+        settings = self._settings(
+            clean_env,
+            DEPOT_GATEWAY_FINTS_PRODUCT_ID=PRODUCT,
+            DEPOT_GATEWAY_STATE_KEY=STATE_KEY,
+        )
+        assert [s.info.id for s in default_sources(settings)] == [
+            "file-portfolio-performance",
+            "dkb-fints",
+        ]
+        assert STATE_KEY not in repr(settings)
+
+    @pytest.mark.parametrize(
+        "env",
+        [
+            {},
+            {"DEPOT_GATEWAY_FINTS_PRODUCT_ID": PRODUCT},
+            {"DEPOT_GATEWAY_STATE_KEY": STATE_KEY},
+            # Compose reicht nicht gesetzte Variablen leer durch: leer heisst nicht gesetzt
+            {"DEPOT_GATEWAY_FINTS_PRODUCT_ID": "", "DEPOT_GATEWAY_STATE_KEY": ""},
+        ],
+    )
+    def test_without_one_of_them_no_bank(self, clean_env, env):
+        settings = self._settings(clean_env, **env)
+        assert [s.info.id for s in default_sources(settings)] == ["file-portfolio-performance"]
+
+    @pytest.mark.parametrize(
+        ("name", "value"),
+        [
+            ("DEPOT_GATEWAY_STATE_KEY", "kein-fernet-schluessel"),
+            ("DEPOT_GATEWAY_FINTS_PRODUCT_ID", "mit Leerzeichen"),
+            ("DEPOT_GATEWAY_FINTS_PRODUCT_ID", "X" * 26),
+        ],
+    )
+    def test_invalid_values_stop_the_start(self, clean_env, name, value):
+        with pytest.raises(ValidationError):
+            self._settings(clean_env, **{name: value})

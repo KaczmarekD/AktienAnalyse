@@ -5348,6 +5348,36 @@ Geschnitten am 06.12.2026 in fünf Pakete. Jedes Paket bekommt `/code-review hig
   depot-gateway dann nicht mehr ab. Das Paket ergänzt `make check-j4125` und die CI um das Image
   von depot-gateway und passt `tests/test_service_images.py` an.
 - **Review:** `/code-review high`, `/security-review`.
+- **Umgesetzt D9.2 (06.12.2026):** wie geschnitten, keine Migration
+  ([Stand D9.2](depot/bankanbindung.md#stand-d92-fints-adapter-ohne-bank)), dazu:
+  - Abhängigkeiten von depot-gateway: `fints>=5.0.1,<6`, `cryptography`, `requests` (HTTP mit
+    Zeitlimit). import-linter: nur `va_depot_gateway.adapters.fints` importiert `fints`.
+  - HKWPD direkt statt `get_holdings`. Dessen Parser verliert den Einstand, und sein Weg über ein
+    SEPA-Konto braucht eine BIC, die ein Depot nicht hat. Die Depots kommen aus den Kontodaten
+    (UPD), HKSPA ruft der Adapter nicht auf. HKSAL steht in der Erlaubnisliste, bleibt aber
+    ungenutzt, bis D9.3 die Kasse entscheidet.
+  - Die Erlaubnisliste sitzt in der HTTP-Schicht (`GuardedConnection`): Sie ersetzt das Senden
+    von python-fints (Zeitlimit, kein Log der Nachricht), liest die Rückmeldecodes für die
+    Fehlerabbildung und prüft auch verschachtelte Segmente.
+  - TAN-Medien (HKTAB) bleiben gesperrt, ein Verfahren mit Medium ist `unsupported`.
+  - Der Schlüssel des Zustands kommt wie `BANK_RPC_KEY` aus der `.env` (`BANK_STATE_KEY`), nicht
+    als Docker-Secret: Compose ohne Swarm kennt Secrets nur als Dateien auf dem Host, und alle
+    anderen Geheimnisse stehen schon in der `.env`. Ungültige Werte verhindern den Start
+    (Exit 2), leere schalten die Bank ab.
+  - `sca_timeout` setzt der `SyncRunner` (D8.1), der Adapter nicht.
+  - J4125: eigene Stufe `j4125-check-depot-gateway` mit `docker/j4125-check/check_depot_gateway.py`
+    (ohne numpy, CPUID per Maschinencode wie die AVX2-Gegenprobe). Lokal unter QEMU grün, ohne
+    Emulation meldet sie AVX.
+  - Review: Depots sind Kontoart 30 bis 39 und 60 bis 69 (zuerst irrtümlich 50 bis 59, das sind
+    Kreditkarten). „Keine Einträge“ (3010) ist ein leeres Depot statt `parse_error`. Jede neue
+    Freigabe hat eine eigene `Challenge.number` (Port), sonst behielte der `SyncRunner` bei der
+    zweiten Freigabe in der App die alte Frist. `cancel` lässt einen laufenden Abruf eingetragen,
+    bis das zweite `cancel` ihn schließt; ein Abbruch vor dem Start wird gemerkt; Prüfung vor
+    jedem Dialog und Depot. Keine Umleitung (PIN im Körper). Im Vorgespräch beenden Ablehnungen
+    von Anmeldung oder Signatur den Abruf, auch mit unbekanntem Code (sonst ginge die PIN ein
+    zweites Mal hinaus). Andere Fehler duldet es wie python-fints. Optisches chipTAN und
+    Verfahren mit TAN-Medium werden nicht gewählt. Warnungen von python-fints bleiben still.
+    `_merge` übernimmt den Kurs mit Währung und Datum.
 
 **D9.3 Abruf durch die Dienste** (BANK-04, 06, 07, 08, 14; NUT-08; HIN-D02)
 - **Test:** signierte RPCs `bank.sync.start` (mit PIN, nur Core-NATS), `.answer` (TAN),

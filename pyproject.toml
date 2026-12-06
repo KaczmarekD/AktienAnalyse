@@ -174,6 +174,25 @@ type = "forbidden"
 source_modules = ["src"]
 forbidden_modules = ["va_depot_gateway"]
 
+[[tool.importlinter.contracts]]
+# D9.2: Mit der Bank spricht nur der FinTS-Adapter; seine Erlaubnisliste gilt nur, wenn niemand
+# sonst python-fints benutzt
+name = "Nur va_depot_gateway.adapters.fints importiert python-fints"
+type = "forbidden"
+source_modules = [
+    "va_contracts",
+    "va_platform",
+    "va_market_data",
+    "va_scoring",
+    "va_notification",
+    "va_portfolio",
+    "va_web_api",
+    "va_depot_gateway",
+    "src",
+]
+forbidden_modules = ["fints"]
+ignore_imports = ["va_depot_gateway.adapters.fints -> fints"]
+
 # ----------------------------------------------------------------------------
 # Ruff: Linting + Formatting (ersetzt black/isort/flake8/pyupgrade)
 # ----------------------------------------------------------------------------

@@ -106,9 +106,12 @@ nats-provision: ## Stream und Consumer im lokalen NATS anlegen bzw. angleichen (
 # J4125 der NAS (ADR-0008): kein AVX/AVX2. Die Stufe j4125-check im Dockerfile ist das
 # App-Image plus QEMU; Python laeuft dort mit einem CPU-Modell ohne AVX. Braucht ein Paket
 # x86-64-v3, bricht der Lauf mit "Illegal instruction" (Exit-Code 132) ab.
-check-j4125: ## Nach make lock/upgrade und vor dem Deployment: Image unter QEMU ohne AVX pruefen
+# Seit D9.2 auch das Image von depot-gateway: Es bringt Pakete mit, die das App-Image nicht hat.
+check-j4125: ## Nach make lock/upgrade und vor dem Deployment: Images unter QEMU ohne AVX pruefen
 	docker build --platform linux/amd64 --target j4125-check -t value-analyzer:j4125-check .
 	docker run --rm --platform linux/amd64 value-analyzer:j4125-check
+	docker build --platform linux/amd64 --target j4125-check-depot-gateway -t va-depot-gateway:j4125-check .
+	docker run --rm --platform linux/amd64 va-depot-gateway:j4125-check
 
 # ---------- Docker auf Synology ---------------------------------------------
 # Die NAS baut nicht selbst (ADR-0008): Images kommen aus der CI (GHCR).

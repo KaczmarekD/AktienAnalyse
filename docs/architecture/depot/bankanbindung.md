@@ -17,7 +17,8 @@
 > portfolio (D8.4, [unten](#stand-d84-import-über-den-port)), die Wahl des Formats im UI mit
 > E2E-Abnahme (D8.5, [unten](#stand-d85-ansicht-und-abnahme)). D8 ist damit fertig.
 > Von D9: das Schema `bank` mit den Bankverbindungen (D9.1, Migration 0041,
-> [unten](#stand-d91-bankverbindungen)).
+> [unten](#stand-d91-bankverbindungen)), der FinTS-Adapter ohne Bank (D9.2, keine Migration,
+> [unten](#stand-d92-fints-adapter-ohne-bank)).
 >
 > **Schnitt vom 06.12.2026 (D9):** fünf Pakete
 > ([Implementierungsplan](../implementierungsplan.md#stufe-d9--dkb-über-fints-)). Verbindungen,
@@ -162,9 +163,10 @@ erteilen. Deshalb setzt das System die Grenze selbst, in mehreren Schichten:
 
 1. **Port:** `DepotSource` hat keine schreibende Methode. portfolio und web-api können nichts
    anderes anfordern.
-2. **Erlaubnisliste im FinTS-Adapter:** Der Adapter umhüllt den Dialog von python-fints. Erlaubt
-   sind nur Dialog- und Sicherheitsvorfälle (HKIDN, HKVVB, HKSYN, HKTAN, HKEND) und die lesenden
-   Vorfälle HKSPA, HKWPD, HKSAL, später HKWDU. Jeder andere Vorfall wirft vor dem Senden.
+2. **Erlaubnisliste im FinTS-Adapter:** Der Adapter ersetzt den HTTP-Weg von python-fints
+   (`GuardedConnection`). Erlaubt sind nur Dialog- und Sicherheitsvorfälle (HKIDN, HKVVB, HKSYN,
+   HKTAN, HKEND) und die lesenden Vorfälle HKSPA, HKWPD, HKSAL, später HKWDU. Jeder andere
+   Vorfall wirft vor dem Senden, auch einer, der in einem anderen steckt.
 3. **Import-Grenze:** Nur das Modul `va_depot_gateway.adapters.fints` darf `fints` importieren
    (import-linter, Vertrag „forbidden“).
 4. **Tests:** Ein Test versucht die schreibenden Methoden von python-fints (z. B.
@@ -180,8 +182,8 @@ erteilen. Deshalb setzt das System die Grenze selbst, in mehreren Schichten:
 | Schnittstelle | FinTS 3.0 PIN/TAN, `https://fints.dkb.de/fints`, BLZ 120 300 00 |
 | Anmeldung | Anmeldename als Benutzerkennung, Kunden-ID leer, PIN je Abruf |
 | Freigabe | DKB-App (entkoppelt, Verfahren 940) oder chipTAN manuell/QR; bei jedem Abruf |
-| Bibliothek | python-fints 5.x (LGPL-3.0), Bestand über `get_holdings`, MT535 mit eigenem Parser für den Einstand |
-| Produktnummer | eigene, kostenlose FinTS-Produktregistrierung als „Privatanwender-Software“, 10–15 Arbeitstage. Als `DEPOT_GATEWAY_FINTS_PRODUCT_ID` in der `.env`. Keine fremde Nummer nutzen. |
+| Bibliothek | python-fints 5.x (LGPL-3.0), Bestand über HKWPD wie `get_holdings`, aber mit der rohen Antwort; MT535 mit eigenem Parser für den Einstand |
+| Produktnummer | eigene, kostenlose FinTS-Produktregistrierung als „Privatanwender-Software“, 10–15 Arbeitstage. Als `FINTS_PRODUCT_ID` in der `.env` (im Dienst `DEPOT_GATEWAY_FINTS_PRODUCT_ID`). Keine fremde Nummer nutzen. |
 | Risiko | Umzug der Wertpapierabwicklung zu Upvest (Neukunden 2026, Bestandskunden 2027). Danach den Adapter erneut prüfen. Datei-Adapter bleiben als Rückfallweg. |
 
 **Erster Schritt von D9 ist ein Spike** mit dem Konto des Users: Bankparameter auf HIWPDS und
@@ -197,8 +199,8 @@ Gerät sein (PIN, Freigabe).
   oder eine Lücke im Bankcode erreicht die Depots aller Nutzer nicht. Ein Wechsel der Bank betrifft
   nur diesen Dienst, so wie ein Wechsel des Datenanbieters nur market-data betrifft.
 - Gespeichert wird nur, was ohne PIN nutzlos ist: Verbindung, Anmeldename, Zustand von
-  python-fints. Der Zustand wird verschlüsselt (Fernet, Schlüssel als Docker-Secret
-  `DEPOT_GATEWAY_STATE_KEY`), sofern `cryptography` die J4125-Prüfung besteht.
+  python-fints. Der Zustand wird verschlüsselt (Fernet, Schlüssel `DEPOT_GATEWAY_STATE_KEY`, in
+  der `.env` `BANK_STATE_KEY`; seit D9.2, `cryptography` besteht die J4125-Prüfung).
 
 ### Stand D8.3: Dienst ohne Datenbank
 
@@ -320,6 +322,95 @@ UI ─ POST /depots/{id}/import (If-Match, dieselbe Datei) ─► … ─ …sta
   `va_depot_gateway` nicht importieren. Ausführen darf sie nur der Besitzer der Tabellen.
 - **Konten** (`account`) entstehen erst mit dem Abruf (D9.3). Die Datenbank nimmt nur einen
   HMAC-SHA256 als Schlüssel und höchstens vier Zeichen der Nummer an.
+
+### Stand D9.2: FinTS-Adapter ohne Bank
+
+- **Adapter:** `va_depot_gateway.adapters.fints.FintsDepotSource` hinter dem Port `DepotSource`,
+  Quelle `dkb-fints` (Bestand und Einstand, Anmeldung PIN/TAN). depot-gateway bietet ihn nur an,
+  wenn Produktnummer und Schlüssel gesetzt sind (`DEPOT_GATEWAY_FINTS_PRODUCT_ID`,
+  `DEPOT_GATEWAY_STATE_KEY`, in der `.env` `FINTS_PRODUCT_ID` und `BANK_STATE_KEY`). Sonst
+  nennt `bank.sources` nur Dateien, und eine Bankverbindung lässt sich nicht anlegen. Einen
+  Abruf startet noch niemand: Die RPCs dafür kommen mit D9.3.
+- **Ablauf eines Abrufs:**
+  1. `start` mit Anmeldename und PIN holt Bankparameter und TAN-Verfahren in einem
+     Vorgespräch (eigener Dialog). Eine System-ID vergibt die Bank nur beim ersten Kontakt;
+     danach kommt sie aus dem Zustand.
+  2. Die Wahl des Verfahrens: entkoppelt (Freigabe in der App) vor jedem anderen
+     Zwei-Schritt-Verfahren. Nie gewählt werden das Ein-Schritt-Verfahren 999, optisches chipTAN
+     (den Flackercode kann der Abruf nicht zeigen) und ein Verfahren, das den Namen eines
+     TAN-Mediums verlangt (dessen Abfrage HKTAB ist gesperrt). Bleibt keines, ist der Abruf
+     `unsupported`. Ob die DKB für ihre App ein Medium verlangt, zeigt der Spike in D9.5; dann
+     käme HKTAB (nur lesend) auf die Liste.
+  3. Dann folgt der eigentliche Dialog mit der ersten Freigabe. `Challenge` ist entkoppelt mit
+     der Frist der Bank in Europe/Berlin, oder chipTAN mit Text und, falls die Bank eines
+     schickt, Bild. Jede neue Freigabe hat eine neue Nummer (`Challenge.number`), damit der
+     `SyncRunner` ihre Frist neu startet; „noch nicht freigegeben“ (3956) wiederholt dieselbe.
+  4. Die Depots kommen aus den Kontodaten der Bank (UPD): Kontoart 30 bis 39 (Wertpapierdepot)
+     oder 60 bis 69 (Fondsdepot) mit HKWPD (nennt das Konto keine Geschäftsvorfälle, genügt die
+     Kontoart). Girokonten und Kreditkarten (50 bis 59) bleiben außen vor. Je Depot folgt HKWPD in
+     Version 5 oder 6, mit Aufsetzpunkten und, wenn die Bank sie verlangt, einer weiteren
+     Freigabe. Daraus entsteht je Depot ein `HoldingsStatementV1`, die Depotnummer nur maskiert.
+     Antwortet die Bank mit „keine Einträge“ (3010) ohne Aufstellung, ist das Depot leer.
+  5. `resume` schickt die TAN, beim entkoppelten Verfahren fragt es nach. Bei chipTAN ohne TAN
+     sendet es nichts und nennt dieselbe Freigabe noch einmal.
+  6. `cancel` beendet den Dialog mit HKEND. Arbeitet gerade ein Schritt, prüft er den Abbruch
+     vor jedem Dialog, vor jedem Depot und vor seiner Antwort und schließt selbst. Kommt der
+     Abbruch danach, bleibt der Abruf eingetragen, bis das zweite `cancel` des `SyncRunner` ihn
+     schließt. Ein Abbruch vor dem Start wird gemerkt.
+- **Nur lesen:** `GuardedConnection` ersetzt das Senden von python-fints und prüft vor jedem
+  Senden alle Segmente, auch verschachtelte, gegen `ALLOWED_SEGMENTS` (dazu die Hülle HNHBK,
+  HNHBS, HNVSK, HNVSD, HNSHK, HNSHA). Ein anderes wirft `ForbiddenSegment`, ohne dass etwas das
+  Netz erreicht. HKTAB (TAN-Medien) gehört nicht dazu. Zeitlimit: 10 s für die Verbindung, 120 s für die Antwort. Einer Umleitung
+  folgt sie nicht, denn die PIN steht im Körper der Anfrage.
+- **MT535** (`va_depot_gateway.domain.mt535.parse_mt535`, reine Funktion):
+  - Gelesen werden Stichtag, Depot (maskiert), ISIN, WKN, Name, Menge in Stück oder Nennwert,
+    Kurs (in Prozent ohne Währung), Kursdatum, Marktwert und Einstand.
+  - Der Einstand steht im Format der Deutschen Kreditwirtschaft in `:70E::HOLD//`. Mit Kaufdatum
+    (DKB, python-fints #195) oder mehreren Einständen gibt es Kaufposten, sonst ist er der
+    Durchschnittskurs.
+  - Dasselbe Wertpapier in zwei Lagerstellen wird zusammengezählt, mit Warnung.
+  - Eine Position ohne gültige ISIN oder lesbaren Bestand wird mit ihrer Zeile abgelehnt.
+    Unlesbare Werte bleiben leer, mit Warnung.
+  - Warnungen zitieren nichts aus der Aufstellung.
+  - Höchstens 1000 Positionen.
+- **Fehler** werden zu `SyncFailed`, ohne Geheimnisse und ohne Wiederholung. Die PIN geht je
+  Abruf zweimal hinaus (Vorgespräch und Dialog), nach einer Ablehnung nie wieder (BANK-14).
+  Jeder Fehlercode der Bank (9xxx) im Dialog beendet den Abruf. Im Vorgespräch duldet
+  python-fints Fehler, etwa beim Dialogende; dort beenden ihn die bekannten Codes der Anmeldung
+  und jeder 9xxx, der auf HKIDN oder die Signatur antwortet, auch einer, den python-fints nicht
+  kennt:
+
+  | Fehler | Grund |
+  |---|---|
+  | PIN falsch oder gesperrt (9340, 9910, 9930, 9931, 9942, 3938), TAN falsch (9941) | `auth` |
+  | kein passendes Verfahren, kein Depot, verbotener Vorfall | `unsupported` |
+  | Netz, HTTP, Umleitung, andere Fehler der Bank, Abbruch | `bank_error` |
+  | MT535 unlesbar | `parse_error` |
+
+  `sca_timeout` setzt der `SyncRunner` (D8.1, fünf Minuten ohne Freigabe).
+- **Zustand:**
+  - Inhalt: `deconstruct(including_private=False)`, also System-ID, Bankparameter und gewähltes
+    Verfahren. Er enthält weder PIN noch Kontodaten.
+  - Verschlüsselt mit `va_depot_gateway.adapters.state.StateCipher` (Fernet) als
+    `<key_id>.<Token>`. Die `key_id` ist ein HMAC des Schlüssels und verrät ihn nicht.
+  - Mit einem anderen Schlüssel, verändert oder kaputt beginnt der Abruf ohne Zustand, und die
+    Bank vergibt eine neue System-ID.
+  - Gespeichert wird er mit D9.3 (`connection_state`).
+- **Geheimnisse:**
+  - PIN und TAN gibt es nur als `Secret`. Sie stehen nie im Zustand, im Log oder in `repr`.
+  - Der Logger `fints` steht auf CRITICAL, denn python-fints schreibt sonst Texte der Bank und
+    bei DEBUG ganze Nachrichten. Seine Warnungen (`warnings`, sie zitieren Teile unlesbarer
+    Antworten) bleiben ebenso still.
+  - Das Log einer Ausnahme enthält nur ihren Typ und die Rückmeldecodes der Bank.
+- **J4125:** python-fints, cryptography und requests stehen nicht im App-Image. Das Image von
+  depot-gateway hat deshalb eine eigene Stufe `j4125-check-depot-gateway`, die
+  `make check-j4125` und die CI bauen und starten. Das Skript
+  `docker/j4125-check/check_depot_gateway.py` prüft per CPUID, dass AVX fehlt, lädt alle nativen
+  Erweiterungen und rechnet dann mit Fernet, einer FinTS-Nachricht und MT535.
+- **Tests:** python-fints spricht mit einer nachgebildeten Bank
+  (`services/depot-gateway/tests/conftest.py`: `FakeBank` statt `requests.Session`). Abgedeckt
+  sind Bankparameter und Kontodaten, entkoppelt und chipTAN, Aufsetzpunkte, mehrere Depots und
+  Fehlercodes. Für MT535 gibt es synthetische Proben. Nichts davon geht ins Netz.
 
 ### Datenmodell (Schema `bank`)
 

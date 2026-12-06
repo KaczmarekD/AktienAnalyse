@@ -181,7 +181,12 @@ seit D9.1 `VA_BANK_PASSWORD`,
 seit D1.5 die `NATS_*_PASSWORD` (seit D8.3 sieben, mit `NATS_PORTFOLIO_PASSWORD` und
 `NATS_DEPOT_GATEWAY_PASSWORD`) (nur Buchstaben, Ziffern und Bindestrich, sie stehen in URLs),
 seit D8.3 `BANK_RPC_KEY` (mindestens 32 Zeichen, `openssl rand -hex 32`; damit signiert das
-web-api seit D8.4 seine Anfragen an depot-gateway, Compose gibt ihn beiden), dazu
+web-api seit D8.4 seine Anfragen an depot-gateway, Compose gibt ihn beiden), seit D9.2 optional
+`FINTS_PRODUCT_ID` (eigene Produktnummer der FinTS-Registrierung) und `BANK_STATE_KEY`
+(Fernet-Schlüssel für den Zustand der Bankverbindungen, nur depot-gateway bekommt ihn; erzeugen
+mit `docker compose run --rm --no-deps --entrypoint python depot-gateway -c "from
+cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`). Fehlt eins, bietet
+depot-gateway keine Bank an, nur Dateien. Ein ungültiger Wert verhindert seinen Start. Dazu
 `SMTP_USER`, `SMTP_PASSWORD` und `MAIL_TO`. Fehlt ein
 Passwort, bricht Compose mit einem Hinweis wie „VA_WEB_PASSWORD in .env setzen“ ab. Fehlen die
 Angaben für die Mail, startet `notification` nicht und nennt das Feld in

@@ -48,12 +48,16 @@ class SyncRequest:
 @dataclass(frozen=True, slots=True)
 class Challenge:
     """Die Bank verlangt eine Freigabe: in der App (``decoupled``) oder per TAN, bei chipTAN QR
-    mit Bild. ``deadline``: Frist laut Bank, falls sie eine nennt."""
+    mit Bild. ``deadline``: Frist laut Bank, falls sie eine nennt. ``number``: die wievielte
+    Freigabe des Abrufs (D9.2); wiederholt der Adapter dieselbe (warten auf die App), bleibt sie
+    gleich, eine neue Freigabe ist so von der vorigen verschieden und bekommt im SyncRunner eine
+    neue Frist."""
 
     kind: ChallengeKind
     text: str = ""
     image: bytes | None = field(default=None, repr=False)
     deadline: datetime | None = None
+    number: int = 1
 
 
 @dataclass(frozen=True, slots=True)

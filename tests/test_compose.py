@@ -65,6 +65,8 @@ _COMPOSE_INPUTS = (
     "NATS_DEPOT_GATEWAY_PASSWORD",
     "BANK_RPC_KEY",
     "E2E_DEPOT_GATEWAY_IMAGE",
+    "FINTS_PRODUCT_ID",
+    "BANK_STATE_KEY",
 )
 # D1.5: je NATS-Nutzer sein Passwort aus der .env
 NATS_PASSWORDS = {
@@ -501,6 +503,8 @@ class TestNasDefinition:
             "DATABASE_URL",
             "NATS_URL",
             "BANK_RPC_KEY",
+            "DEPOT_GATEWAY_FINTS_PRODUCT_ID",
+            "DEPOT_GATEWAY_STATE_KEY",
             "OTEL_TRACES_EXPORTER",
         }
         assert env["DATABASE_URL"].startswith("postgresql+psycopg://va_bank:")
@@ -531,6 +535,34 @@ class TestNasDefinition:
         }
         assert holders == {"depot-gateway", "web-api"}
         assert nas["services"]["web-api"]["environment"]["WEB_API_BANK_RPC_KEY"] == key
+
+    def test_fints_is_off_until_both_values_are_set(self, nas):
+        """D9.2: Ohne eigene Produktnummer und Schluessel bietet depot-gateway keine Bank an; die
+        .env.example laesst beides leer."""
+        env = nas["services"]["depot-gateway"]["environment"]
+        assert env["DEPOT_GATEWAY_FINTS_PRODUCT_ID"] == ""
+        assert env["DEPOT_GATEWAY_STATE_KEY"] == ""
+
+    def test_only_depot_gateway_gets_the_state_key(self, tmp_path):
+        """D9.2: Den Zustand der Bankverbindungen entschluesselt nur depot-gateway (ausgenommen
+        der Batch mit der ganzen .env, siehe oben)."""
+        key = "kM2mB0yq9a8qkq6Zr2v7nJx0rT5ZfX1Q3hW8yLdP4sE="
+        env = (
+            (ROOT / ".env.example").read_text(encoding="utf-8")
+            + REAL_LOOKING_ENV
+            + f"FINTS_PRODUCT_ID=9FA6681DEC0CF3046BFC2F8A6\nBANK_STATE_KEY={key}\n"
+        )
+        nas = _config(tmp_path, NAS, env=env)
+        gateway = nas["services"]["depot-gateway"]["environment"]
+        assert gateway["DEPOT_GATEWAY_STATE_KEY"] == key
+        assert gateway["DEPOT_GATEWAY_FINTS_PRODUCT_ID"] == "9FA6681DEC0CF3046BFC2F8A6"
+        holders = {
+            name
+            for name, service in nas["services"].items()
+            for value in (service.get("environment") or {}).values()
+            if key in str(value) and "run" not in service.get("profiles", [])
+        }
+        assert holders == {"depot-gateway"}
 
     def test_tracing_is_one_switch_for_all_services(self, nas):
         """P5.5: OTEL_TRACES_EXPORTER aus der .env gilt fuer jeden Dienst, der einen Run sieht."""

@@ -1,7 +1,7 @@
 [project]
 name = "va-depot-gateway"
 version = "0.3.0"
-description = "Service depot-gateway: liest Depotbestaende aus Dateien und spaeter Banken (D8, ADR-0014)"
+description = "Service depot-gateway: liest Depotbestaende aus Dateien und Banken (D8, D9, ADR-0014)"
 requires-python = ">=3.14"
 dependencies = [
     "va-contracts",
@@ -9,6 +9,9 @@ dependencies = [
     "pydantic>=2.13,<3",
     "pydantic-settings>=2.4,<3",
     "sqlalchemy>=2.1,<3",  # D9.1: Adapter postgres (Schema bank)
+    "fints>=5.0.1,<6",  # D9.2: FinTS (LGPL-3.0), nur adapters.fints importiert es
+    "cryptography>=46,<48",  # D9.2: Zustand der Verbindung mit Fernet
+    "requests>=2.32,<3",  # D9.2: HTTP zur Bank (wie python-fints), mit Zeitlimit
 ]
 
 [build-system]

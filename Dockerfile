@@ -5,7 +5,7 @@
 # Stufen: base (alles fuer den Lauf) -> j4125-check (base + QEMU, nur zum Pruefen)
 #         base -> runtime (Standard-Ziel, das App-Image in GHCR)
 #         service-base -> market-data, scoring, notification, portfolio (D3.1), web-api
-#         (P5.1, je ein Image), depot-gateway (D8.3)
+#         (P5.1, je ein Image), depot-gateway (D8.3) -> j4125-check-depot-gateway (D9.2)
 FROM python:3.14-slim AS base
 
 ENV PYTHONUNBUFFERED=1 \
@@ -222,9 +222,9 @@ RUN --mount=from=ghcr.io/astral-sh/uv:0.12.21,source=/uv,target=/bin/uv \
 # Ohne src: Vorschau und Profile nur ueber NATS (WEB_API_NATS_URL), ab P5.4 Standard
 ENTRYPOINT ["python", "-m", "uvicorn", "--factory", "va_web_api.main:create_app", "--host", "0.0.0.0", "--port", "8000"]
 
-# D8.3: depot-gateway (ADR-0014), nur Request/Reply mit Signatur, ohne Datenbank. Nicht im
-# App-Image (Gruppe dev); seine Fremdpakete stehen auch dort, die J4125-Pruefung deckt sie ab
-# (tests/test_service_images.py)
+# D8.3: depot-gateway (ADR-0014), nur Request/Reply mit Signatur. Nicht im App-Image (Gruppe
+# dev). Seit D9.2 mit Paketen, die das App-Image nicht hat (python-fints, cryptography): eigene
+# J4125-Pruefung in der Stufe j4125-check-depot-gateway (tests/test_service_images.py)
 FROM service-base AS depot-gateway
 RUN --mount=from=ghcr.io/astral-sh/uv:0.12.21,source=/uv,target=/bin/uv \
     --mount=type=cache,target=/root/.cache/uv \
@@ -265,6 +265,16 @@ COPY --chmod=0755 docker/j4125-check/run.sh /opt/j4125/run.sh
 # wuerde sonst bei jedem Start warnen; fuer die AVX-Frage spielt es keine Rolle.
 ENTRYPOINT ["tini", "--", "/opt/j4125/run.sh"]
 CMD ["/opt/j4125/check_imports.py"]
+
+# D9.2: depot-gateway bringt Pakete mit, die nicht im App-Image stehen (python-fints,
+# cryptography). Sein Image bekommt deshalb dieselbe Pruefung, mit eigenem Skript ohne numpy.
+FROM depot-gateway AS j4125-check-depot-gateway
+RUN apt-get update && apt-get install -y --no-install-recommends qemu-user tini \
+    && rm -rf /var/lib/apt/lists/*
+COPY docker/j4125-check/check_depot_gateway.py docker/j4125-check/avx2_probe.py /opt/j4125/
+COPY --chmod=0755 docker/j4125-check/run.sh /opt/j4125/run.sh
+ENTRYPOINT ["tini", "--", "/opt/j4125/run.sh"]
+CMD ["/opt/j4125/check_depot_gateway.py"]
 
 # ---------- Laufzeit-Image (Standard-Ziel) -------------------------------------
 FROM base AS runtime

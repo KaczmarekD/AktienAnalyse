@@ -223,6 +223,11 @@ services:
       DATABASE_URL: postgresql+psycopg://va_bank:${VA_BANK_PASSWORD:?VA_BANK_PASSWORD in .env setzen}@db:5432/value_analyzer
       NATS_URL: nats://depot-gateway:${NATS_DEPOT_GATEWAY_PASSWORD:?NATS_DEPOT_GATEWAY_PASSWORD in .env setzen}@nats:4222
       BANK_RPC_KEY: ${BANK_RPC_KEY:?BANK_RPC_KEY in .env setzen (mindestens 32 Zeichen)}
+      # D9.2: Abruf bei der Bank per FinTS (bankanbindung.md), nur mit beidem; leer: nur Dateien.
+      # Die Produktnummer vergibt die Deutsche Kreditwirtschaft, der Schluessel (Fernet)
+      # verschluesselt den gespeicherten Zustand der Bankverbindungen
+      DEPOT_GATEWAY_FINTS_PRODUCT_ID: ${FINTS_PRODUCT_ID:-}
+      DEPOT_GATEWAY_STATE_KEY: ${BANK_STATE_KEY:-}
       OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER:-}
 
   web-api:
