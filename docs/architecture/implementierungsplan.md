@@ -5206,6 +5206,30 @@ Pakete. Jedes Paket bekommt `/code-review high` und `/security-review` (🔒).
   importieren, Abgleich prüfen, übernehmen, Depotstand mit Herkunft `import` (axe hell und
   dunkel).
 - **Review:** `/code-review high`, `/security-review`.
+- **Umgesetzt D8.5 (06.12.2026):** wie geschnitten, ohne Änderung an API und Contracts:
+  - `ImportPanel`: Formatwahl als natives `select` (wie bei den News, ohne Overlay im Bundle),
+    Quellen per `bankSourcesResource`, nur `kind = file` mit `holdings`. Text je Format aus
+    `FILE_FORMATS` und den Fähigkeiten (BANK-02). `source` gilt für Abgleich und Übernehmen
+    gemeinsam, ein Formatwechsel verwirft den Abgleich. Stand laut Datei und Anmerkungen der
+    Quelle unter der Zusammenfassung.
+  - Ohne depot-gateway (Fehler bei `/bank/sources`) nur das eigene Format, mit Satz dazu; 502
+    und 503 beim Lesen haben eigene Meldungen. Ein archiviertes Depot fragt nicht.
+  - Glossar: „Dateiformat“ (Tooltip am Feld) und „Stand laut Datei“.
+  - Tests: `import-panel.spec.ts` (Formate, Text nach Fähigkeiten, `source`, Stand und
+    Anmerkungen, Wechsel, ohne depot-gateway, Fehler 422/502/503, archiviert, Tooltips); E2E in
+    `frontend/e2e/depots.spec.ts` mit einer synthetischen Vermögensaufstellung (axe hell und
+    dunkel, Depotstand mit Herkunft `import`).
+  - **Review (`/code-review high`, `/security-review`):** vier Befunde, alle behoben, mit Test:
+    - Nach Archivieren und Wiederherstellen zeigte das Feld das eigene Format, die Datei ging
+      aber mit dem vorher gewählten fremden. Jetzt beginnt die Wahl neu (`linkedSignal`), die
+      Optionen tragen die Wahl (`[selected]`), und gesendet wird nur ein angebotenes Format.
+    - Jede 503 bei fremdem Format verwies auf das eigene Format, auch ohne portfolio oder
+      Datenbank. Jetzt nur, wenn das web-api depot-gateway nennt.
+    - Eine Beobachtungsliste bot fremde Formate an, portfolio lehnt dort jeden Bestand ab. Sie
+      hat nur das eigene Format und fragt depot-gateway nicht.
+    - „Verwerfen“ ist während „Übernehmen“ gesperrt; die Meldung zum Fehler nimmt das Format
+      vor der Anfrage.
+    - Security-Review ohne Befund.
 
 **Fertig, wenn:** ein Bestand aus einer Portfolio-Performance-CSV über den Port ins Depot kommt
 (mit D8.5).

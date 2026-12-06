@@ -401,7 +401,10 @@ Depots im UI (D3.6) unter `frontend/src/app/depots/`:
   Seit D6.4 die Zeiträume von HIN-N01/N02 im Dialog „Schwellen“. Seit D6.5 der Bereich „News“
   (`NewsPanel`, Texte in `NEWS`, `NEWS_KIND`, `NEWS_PERIODS`): Hauptthemen zuerst,
   Erwähnungen eingeklappt, „neu seit dem letzten Besuch“ (setzt nach dem Laden die Marke),
-  Links nur in einem neuen Tab mit `noopener noreferrer`.
+  Links nur in einem neuen Tab mit `noopener noreferrer`. Seit D8.5 im `ImportPanel` die Wahl
+  des Formats: das eigene oder ein Datei-Adapter aus `GET /bank/sources` (nur Dateien), Text je
+  Format nach seinen Fähigkeiten (`FILE_FORMATS`, `IMPORT_TEXT`), `source` bei Abgleich und
+  Übernehmen, Stand laut Datei und Anmerkungen; ohne depot-gateway nur das eigene Format.
 - Texte in `depots/controls.ts`, Begriffe in der Glossar-Gruppe „Depots“, Beträge über die
   Pipes `eur` und `dec`.
 - Live-Aktualisierung über `user:<id>` fehlt noch.

@@ -255,7 +255,12 @@
     />
   }
 
-  <app-import-panel [depotId]="depot.id" [readonly]="archived()" (imported)="onImported()" />
+  <app-import-panel
+    [depotId]="depot.id"
+    [readonly]="archived()"
+    [watchlist]="depot.kind === 'watchlist'"
+    (imported)="onImported()"
+  />
 
   <app-section heading="Verlauf" data-history>
     @if (history(); as history) {

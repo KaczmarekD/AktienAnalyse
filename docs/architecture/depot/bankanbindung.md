@@ -14,7 +14,8 @@
 > **Umgesetzt:** Port und normierter Bestand (D8.1), Datei-Adapter für Portfolio Performance
 > (D8.2), der Dienst mit eigenem Container, `bank.sources` und `bank.file.parse` mit Signatur
 > (D8.3, [unten](#stand-d83-dienst-ohne-datenbank)), der Import über den Port im web-api und in
-> portfolio (D8.4, [unten](#stand-d84-import-über-den-port)).
+> portfolio (D8.4, [unten](#stand-d84-import-über-den-port)), die Wahl des Formats im UI mit
+> E2E-Abnahme (D8.5, [unten](#stand-d85-ansicht-und-abnahme)). D8 ist damit fertig.
 
 ## Ziel
 
@@ -251,6 +252,30 @@ UI ─ POST /depots/{id}/import (If-Match, dieselbe Datei) ─► … ─ …sta
   Ein Kurs von heute wäre für einen Kauf von damals falsch. Dann bleibt, wie ohne Einstand in
   der Quelle, der bisherige der Position (Warnung): Die Quelle löscht keinen Einstand, den der
   Nutzer eingetragen hat.
+
+### Stand D8.5: Ansicht und Abnahme
+
+- **UI** (`ImportPanel`, Bereich „Datei“ im Depot): Vor der Datei wählt man das Format, das eigene
+  (`Eigenes Format (CSV)`) oder einen Datei-Adapter aus `GET /bank/sources` (nur `kind = file`
+  mit `holdings`; Banken kommen in D9 über einen eigenen Weg). Ein Text je Format sagt, wo das
+  Programm die Datei ausgibt (`FILE_FORMATS`, ohne Eintrag der Name des Adapters) und was
+  übernommen wird, nach den Fähigkeiten (BANK-02): mit `cost_basis` ISIN, Bestand und Einstand,
+  sonst ISIN und Bestand; Notizen und Kasse bleiben wie im Depot.
+- Abgleich und Übernehmen schicken `source` mit, „Übernehmen“ dasselbe Format wie der Abgleich.
+  Ein anderes Format verwirft den Abgleich. Der Abgleich zeigt dazu den Stand laut Datei
+  (`as_of`) und die Anmerkungen (`warnings`), Text nur über Interpolation.
+- Ist depot-gateway nicht erreichbar, bleibt das eigene Format mit einem Satz dazu. Fehler beim
+  Lesen in fremdem Format: 422 mit dem Grund des Adapters, 502 „ließ sich in diesem Format nicht
+  lesen“, 503 von depot-gateway „Andere Formate sind gerade nicht erreichbar“ (eine 503 von
+  portfolio oder der Datenbank nicht, dann geht auch das eigene Format nicht). Archivierte Depots
+  und Beobachtungslisten haben nur das eigene Format und fragen depot-gateway nicht; nach dem
+  Wiederherstellen beginnt die Wahl beim eigenen Format.
+- Texte in `depots/controls.ts` (`OWN_FORMAT`, `FILE_FORMATS`, `IMPORT_TEXT`), Begriffe
+  „Dateiformat“ und „Stand laut Datei“ in der Glossar-Gruppe „Depots“.
+- **Abnahme:** `frontend/e2e/depots.spec.ts` importiert im Wegwerf-Stack eine synthetische
+  Vermögensaufstellung (wie die Proben von D8.2) über depot-gateway: Abgleich mit zwei neuen
+  Positionen, Stichtag und Anmerkung zum Einstand, axe hell und dunkel, Übernehmen, Depotstand 1
+  mit Herkunft `import`, Menge und Einstand aus der Datei, die Notiz aus PP nicht.
 
 ### Datenmodell (Schema `bank`)
 

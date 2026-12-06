@@ -30,7 +30,7 @@ export const DEPOT_CONTROLS = {
   unit: 'Stück; bei Anleihen der Nennwert in Euro.',
   csv: 'Lädt die Positionen des neuesten Depotstands als CSV-Datei im eigenen Format herunter.',
   chooseFile:
-    'Wählt eine CSV-Datei im eigenen Format (isin;menge;einstand;notiz) und zeigt den Abgleich. Gespeichert wird erst mit „Übernehmen“.',
+    'Wählt eine Datei im eingestellten Format und zeigt den Abgleich. Gespeichert wird erst mit „Übernehmen“.',
   apply: 'Übernimmt die Datei als neuen Depotstand. Die Kasse bleibt, wie sie ist.',
   applyBlocked: 'Erst die abgelehnten Zeilen in der Datei korrigieren und sie neu wählen.',
   cancelImport: 'Verwirft den Abgleich, ohne etwas zu speichern.',
@@ -412,6 +412,30 @@ export const SOURCE = {
   manual: 'von Hand',
   import: 'aus einer Datei',
   bank: 'von der Bank',
+} as const;
+
+/** Das eigene Format der Datei (D3.5); es braucht depot-gateway nicht. */
+export const OWN_FORMAT = 'Eigenes Format (CSV)';
+
+/**
+ * Wo das Programm die Datei eines fremden Formats ausgibt, je ID des Datei-Adapters von
+ * depot-gateway (D8.5). Ein Adapter ohne Eintrag zeigt seinen Namen.
+ */
+export const FILE_FORMATS: Readonly<Record<string, string>> = {
+  'file-portfolio-performance':
+    'Vermögensaufstellung aus Portfolio Performance: Berichte → Vermögensaufstellung → „Daten exportieren“ als CSV.',
+};
+
+/** Texte zur Datei in fremdem Format (D8.5). */
+export const IMPORT_TEXT = {
+  withCost: 'Übernommen werden ISIN, Bestand und Einstand; Notizen und Kasse bleiben wie im Depot.',
+  withoutCost:
+    'Übernommen werden ISIN und Bestand; Einstand, Notizen und Kasse bleiben wie im Depot.',
+  sourcesUnavailable: 'Andere Formate sind gerade nicht erreichbar, das eigene Format geht.',
+  gatewayUnavailable:
+    'Andere Formate sind gerade nicht erreichbar. Das eigene Format geht weiterhin.',
+  adapterFailed: 'Die Datei ließ sich in diesem Format nicht lesen. Ist es das richtige Format?',
+  warnings: 'Anmerkungen zur Datei',
 } as const;
 
 /** Status einer ISIN im Abgleich einer Datei. */

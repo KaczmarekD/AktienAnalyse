@@ -579,6 +579,17 @@ export const GLOSSARY = {
     label: 'wird geprüft',
     tip: 'Für dieses Wertpapier fehlen noch die Stammdaten. Sie kommen mit dem nächsten Abruf.',
   },
+  // D8.5: Datei in fremdem Format
+  file_format: {
+    group: 'Depots',
+    label: 'Dateiformat',
+    tip: 'Aufbau der Datei für den Import: das eigene Format oder der Export eines anderen Programms, etwa die Vermögensaufstellung von Portfolio Performance.',
+  },
+  file_as_of: {
+    group: 'Depots',
+    label: 'Stand laut Datei',
+    tip: 'Tag, auf den sich die Datei bezieht, wie das Programm ihn angibt. Der neue Depotstand gilt ab dem Übernehmen.',
+  },
   // D5.4: Hinweise
   depot_hint: {
     group: 'Depots',

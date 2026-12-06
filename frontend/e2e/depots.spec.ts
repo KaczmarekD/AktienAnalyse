@@ -9,6 +9,7 @@ import { expect, test, type APIRequestContext, type Page } from '@playwright/tes
 // Seit D6.5 der Bereich „News“: Im Wegwerf-Stack holt niemand News, er zeigt den leeren Zustand.
 
 const SAP = 'DE0007164600';
+const MUNICH = 'DE0008430026';
 
 /** Befunde von axe der Stufen „serious“ und „critical“, wie in design.spec.ts. */
 async function seriousViolations(page: Page): Promise<string[]> {
@@ -169,3 +170,98 @@ test('ein Nutzer legt ein Depot an, der Wert stimmt, ein zweiter sieht es nicht'
 
   expect(errors, 'Fehler in der Konsole').toEqual([]);
 });
+
+/**
+ * Vermögensaufstellung aus Portfolio Performance (D8.5, Abnahme von D8): synthetisch wie die
+ * Proben in services/depot-gateway/tests (PP 0.90, deutsch, CRLF, ohne Spalte Währung).
+ * Summen- und Kontozeilen sind keine Position.
+ */
+const PORTFOLIO_PERFORMANCE = [
+  'Bestand;Name;ISIN;WKN;Symbol;Kurs;Kursdatum;Marktwert;Anteil in %;Einstandspreis;Notiz',
+  '"";Summe;;;;;4.643,00;100,00;3.957,90;',
+  `12;SAP SE;${SAP};716460;SAP.DE;180,25;2026-12-03;2.163,00;46,59;1.957,90;`,
+  `10;Münchener Rückversicherungs-Gesellschaft AG;${MUNICH};843002;MUV2.DE;198,00;2026-12-02;1.980,00;42,64;2.000,00;Sparplan`,
+  '"";Verrechnungskonto;;;;;500,00;10,77;;',
+  '"";Summe;;;;;4.643,00;100,00;3.957,90;',
+].join('\r\n');
+
+test('eine Vermögensaufstellung aus Portfolio Performance kommt über depot-gateway ins Depot', async ({
+  page,
+}) => {
+  test.skip(!process.env['E2E_USERNAME'], 'braucht die Anmeldung des E2E-Stacks');
+  const errors = collectErrors(page);
+  const name = `E2E-PP ${Date.now()}`;
+
+  await page.goto('/depots');
+  await page.locator('button[data-action="create"]').click();
+  await page.locator('mat-dialog-container [data-field="name"]').fill(name);
+  await page.locator('mat-dialog-container button[data-action="save"]').click();
+  await expect(page).toHaveURL(/\/depots\/\d+$/);
+  const id = Number(page.url().split('/').pop());
+
+  // Das Format kommt von depot-gateway (GET /bank/sources), daneben das eigene
+  const format = page.locator('[data-field="format"]');
+  await expect(format.locator('option[value="file-portfolio-performance"]')).toHaveText(
+    'Portfolio Performance (CSV)',
+  );
+  await format.selectOption('file-portfolio-performance');
+  await expect(page.locator('[data-format-hint]')).toContainText(
+    'Vermögensaufstellung aus Portfolio Performance',
+  );
+
+  await page.locator('[data-field="file"]').setInputFiles({
+    name: 'Vermögensaufstellung.csv',
+    mimeType: 'text/csv',
+    buffer: Buffer.from(`${PORTFOLIO_PERFORMANCE}\r\n`, 'utf-8'),
+  });
+  await expect(page.locator('[data-summary]')).toContainText('2 neu');
+  await expect(page.locator('[data-summary]')).toContainText('0 nicht erkannt');
+  await expect(page.locator(`tr[data-entry="${SAP}"]`)).toContainText('12');
+  await expect(page.locator(`tr[data-entry="${MUNICH}"]`)).toContainText('10');
+  // Stichtag ist das jüngste Kursdatum; ohne Spalte Währung gilt der Einstand als EUR
+  await expect(page.locator('[data-as-of]')).toContainText('03.12.2026');
+  await expect(page.locator('[data-warnings]')).toContainText(
+    'Einstand ohne Währung als EUR übernommen (2 Positionen)',
+  );
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+    expect(await seriousViolations(page), `axe beim Abgleich (${scheme})`).toEqual([]);
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+
+  await page.locator('button[data-action="apply"]').click();
+  await expect(page.locator('app-import-panel app-notice')).toContainText(
+    'Datei übernommen: Depotstand 1.',
+  );
+  await expect(page.locator(`tr[data-position="${SAP}"]`)).toContainText(SAP);
+  await expect(page.locator(`tr[data-position="${MUNICH}"]`)).toContainText(MUNICH);
+  await expect(page.locator('[data-history] [data-version="1"]')).toContainText('aus einer Datei');
+
+  // Gespeichert: Herkunft import, Menge und Einstand aus der Datei, die Notiz aus PP nicht
+  const response = await page.request.get(`/api/v1/depots/${id}/holdings`);
+  expect(response.ok()).toBe(true);
+  const holdings = (await response.json()) as { version: number; source: string; lines: Line[] };
+  expect([holdings.version, holdings.source]).toEqual([1, 'import']);
+  const saved = holdings.lines
+    .map(({ isin, quantity, cost_basis_eur, note }) => ({
+      isin,
+      quantity: Number(quantity),
+      cost: Number(cost_basis_eur),
+      note,
+    }))
+    .sort((a, b) => a.isin.localeCompare(b.isin));
+  expect(saved).toEqual([
+    { isin: SAP, quantity: 12, cost: 1957.9, note: null },
+    { isin: MUNICH, quantity: 10, cost: 2000, note: null },
+  ]);
+
+  expect(errors, 'Fehler in der Konsole').toEqual([]);
+});
+
+/** Eine Zeile des Depotstands (`HoldingLineOutput`). */
+interface Line {
+  isin: string;
+  quantity: string;
+  cost_basis_eur: string | null;
+  note: string | null;
+}
