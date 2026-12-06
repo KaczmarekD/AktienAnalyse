@@ -5397,6 +5397,46 @@ Geschnitten am 06.12.2026 in fünf Pakete. Jedes Paket bekommt `/code-review hig
   `DEPOT_GATEWAY_FAKE_BANK=true`, das `docker-compose.yml` nie setzt). Rechte in `nats.conf`. Ein
   Test sucht die PIN in Logs, Traces, Streams, Datenbank und Fehlertexten.
 - **Review:** `/code-review high`, `/security-review`.
+- **Geschnitten am 06.12.2026** in zwei Pakete, wie D7.6: Der Abruf berührt depot-gateway,
+  web-api, NATS und portfolio, ein Paket wäre für ein Review zu groß.
+  - **D9.3a Abruf in depot-gateway und web-api** (Migration 0042, Schema `bank`): `sync_run`
+    und `sync_event`, RPCs `bank.sync.*`, Schritte des `SyncRunner` im Hintergrund, Nachfragen
+    beim entkoppelten Verfahren im Takt der Bank, Zustand und Konten nach dem Erfolg
+    gespeichert, `live.va.bank.sync.progressed` an `user:<id>`,
+    `priv.va.bank.holdings.fetched` in `VA_PRIVATE` (noch ohne Empfänger), Endpunkte unter
+    `/bank/`, Rate-Limit, nur HTTPS für eine echte Bank, `fake-bank`, `nats.conf`, Suche nach
+    der PIN, Löschkommando und Export mit den Abrufen.
+  - **D9.3b Verknüpfung und Depotstand in portfolio** (Migration 0043, Schema `portfolio`):
+    `depot_link`, RPC und `PUT /depots/{id}/bank-link`, Consumer `portfolio-private` mit dem
+    zweiten Filter, Depotstand mit Herkunft `bank`, HIN-D02.
+  - **Schlüssel der Konten:** `account_key` ist ein HMAC der Depotnummer mit einem aus
+    `DEPOT_GATEWAY_STATE_KEY` abgeleiteten Schlüssel. Ohne diesen Schlüssel bietet depot-gateway
+    keine Bank an. Ein neuer Schlüssel ergibt neue Konten, die Depots werden neu verknüpft.
+  - **Kasse:** bleibt offen (Frage 2 an den User); bis dahin liefert der Abruf keine Kasse, sie
+    bleibt im Depotstand wie beim Datei-Import.
+- **Umgesetzt D9.3a (06.12.2026):** wie geschnitten, Migration 0042
+  ([Stand](depot/bankanbindung.md#stand-d93a-abruf-in-depot-gateway-und-web-api)), dazu:
+  - Contracts: `BankSyncV1`, `BankChallengeV1`, `BankSyncLogV1`/`BankSyncEventV1` im Export,
+    Events `BankSyncProgressedV1` (flüchtig) und `HoldingsFetchedV1` (privat, 24 h), RPCs
+    `bank.sync.*` mit PIN und TAN als `SecretStr` (nur das JSON für NATS trägt sie), Fehlercode
+    `rate_limited`. `NatsBus` antwortet auf eine unlesbare Anfrage ohne ihren Inhalt.
+  - depot-gateway: `BankSyncs`, der `SyncRunner` mit Ausführer (Schritte im Pool, ein Fehler
+    beim Einreihen beendet den Abruf) und `sync_id` von außen, `Challenge.poll`,
+    `HoldingsResult.account_numbers`, `AccountKeys`, `MemoryConnectionStore` und
+    `PostgresConnectionStore` mit Abrufen, Takt `run_ticks`, `rpc_main(..., streams=)`.
+  - web-api: Endpunkte, `RemoteBank`, `events.sync_progress`, Export mit `syncs`; OpenAPI und
+    TS-Client nur ergänzt.
+  - Prüfung über HTTPS mit `WEB_API_COOKIE_SECURE` statt des Schemas der Anfrage (nginx hinter
+    DSM meldet `http`).
+  - Review in den Tests: Ein CHECK mit NULL gilt als erfüllt, `failed` ohne `reason` ging durch
+    (jetzt `reason IS NOT NULL`). `cancel` hielt die Sperre beim Lesen des Stands (Verklemmung).
+  - Code-Review: Der Takt räumte `_meta` eines Abrufs auf, den ein Start gerade anlegte (jetzt
+    unter der Sperre der Starts). `expire` konnte einen Abruf während der Übergabe nach
+    `CALL_TIMEOUT` beenden, obwohl der Bestand schon gesendet war (`expire(spare=...)`). Der
+    FinTS-Adapter übersah `wait_before_first_poll` und `decoupled_max_poll_number` (jetzt
+    `Pace`; dieselbe Freigabe behält im `SyncRunner` ihre Frist, auch wenn sich ihr Takt
+    ändert). Dazu: Ein Start, der vor dem Anlegen scheitert, zählt nicht gegen das Limit; der
+    Abbruch während der Übergabe antwortet mit `done`; eine Sperre je Abruf statt einer für alle.
 
 **D9.4 Oberfläche und E2E** (BANK-06, 07, 08)
 - **Test:** Seite „Bankverbindungen“ (anlegen mit Depotquelle, Anmeldename und Name,

@@ -7,6 +7,7 @@ from typing import Literal, Self
 
 from pydantic import Field, model_validator
 
+from ...bank import BankSyncV1, HoldingsStatementV1, SourceId, SyncId
 from ...base import Contract, PositiveId
 from ...digest import DigestDepotV1, DigestMarketV1
 from ...news import NewsKind, NewsMatchedBy, NewsRelevance
@@ -30,6 +31,8 @@ ScoringTrigger = Literal["scheduled", "manual", "rescore"]
 Stage = Literal["market-data", "scoring", "notification", "watchdog"]
 # reason in screening.run.failed, wenn es nichts zu bewerten gab (kein leeres Ranking)
 REASON_NO_DATA = "no_data"
+# D9.3a: Depotkonten je Abruf; mehr hat kein Zugang, und das Event bleibt unter 1 MB pro Konto
+MAX_FETCHED_ACCOUNTS = 20
 
 
 class RunOptionsV1(Contract):
@@ -489,3 +492,40 @@ class SecuritiesUpdatedV1(Contract):
     as_of: date
     securities: list[SecurityV1] = Field(default_factory=list)
     missing: list[str] = Field(default_factory=list)
+
+
+class BankSyncProgressedV1(Contract):
+    """depot-gateway -> web-api (D9.3a, fluechtig): neuer Stand eines Abrufs (BANK-07).
+
+    Ueber ``live.va.`` (Core-NATS, nie gespeichert); das web-api gibt ihn nur an die Tabs des
+    Besitzers weiter (Topic ``user:<id>``). Ohne Geheimnisse und ohne das Bild einer Freigabe
+    (``challenge.has_image``, das Bild liefert ``bank.sync.status``). Geht eine Meldung
+    verloren, fragt das UI per REST nach.
+    """
+
+    user_id: PositiveId
+    sync: BankSyncV1
+
+
+class FetchedAccountV1(Contract):
+    """Ein Depotkonto eines Abrufs (D9.3a): seine ID in depot-gateway und sein Bestand."""
+
+    account_id: PositiveId
+    statement: HoldingsStatementV1
+
+
+class HoldingsFetchedV1(Contract):
+    """depot-gateway -> portfolio (D9.3a, privat): die Bestaende eines Abrufs bei der Bank.
+
+    Ueber ``priv.va.`` (Stream ``VA_PRIVATE``, nur im Speicher, 24 h): Mengen und Werte sind
+    persoenlich. Ohne Outbox, sonst laegen sie dauerhaft im Schema ``bank``. Die Depotnummern
+    nur maskiert, ``account_id`` verweist auf ``bank.account``. Je verknuepftem Depot macht
+    portfolio daraus einen Depotstand mit Herkunft ``bank`` (D9.3b).
+    """
+
+    sync_id: SyncId
+    user_id: PositiveId
+    connection_id: PositiveId
+    source: SourceId
+    fetched_at: datetime
+    accounts: list[FetchedAccountV1] = Field(min_length=1, max_length=MAX_FETCHED_ACCOUNTS)

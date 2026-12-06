@@ -5,14 +5,19 @@ unter einer Transaktionssperre (``pg_advisory_xact_lock``): Anlegen je Nutzer (k
 Verbindungen auf denselben Zugang, hoechstens ``MAX_ACTIVE``), Umbenennen und Beenden je
 Verbindung (nichts nach dem Beenden). Die zweite von zwei gleichzeitigen Anfragen sieht so, was
 die erste geschrieben hat.
+
+Seit D9.3a die Abrufe (Port ``SyncStore``): Anlegen mit Rate-Limit und Speichern des Ergebnisses
+laufen unter der Sperre der Verbindung, nach dem Beenden geht beides nicht mehr.
 """
 
 from __future__ import annotations
 
+import logging
 from collections import defaultdict
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import insert, text
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 
 from va_platform.db import session_scope
 
@@ -22,6 +27,12 @@ from ...domain.connections import (
     ConnectionHistory,
     Label,
     StatusChange,
+    SyncEvent,
+    SyncLog,
+)
+from ..state import StateCipher
+from .models import (
+    Account as AccountRow,
 )
 from .models import (
     Connection as ConnectionRow,
@@ -30,14 +41,23 @@ from .models import (
     ConnectionState,
     ConnectionStatusRow,
     ConnectionVersion,
+    SyncEventRow,
+    SyncRun,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
     from datetime import datetime
 
     from sqlalchemy import Engine
     from sqlalchemy.orm import Session
+
+    from va_contracts.bank import SyncState
+
+    from ...application.bank_syncs import SyncOpening
+    from ...application.ports import FailReason
+
+log = logging.getLogger(__name__)
 
 # Je Verbindung die juengste Zeile von Name und Status
 _CONNECTIONS = """
@@ -251,12 +271,136 @@ class PostgresConnectionStore:
                 {"ids": ids},
             ):
                 accounts[row.connection_id].append(_account(row))
+            events: dict[str, list[SyncEvent]] = defaultdict(list)
+            runs: dict[int, list[tuple[str, datetime]]] = defaultdict(list)
+            for row in conn.execute(
+                text(
+                    "SELECT id, connection_id, started_at FROM bank.sync_run"
+                    " WHERE connection_id = ANY(:ids) ORDER BY started_at, id"
+                ),
+                {"ids": ids},
+            ):
+                runs[row.connection_id].append((row.id, row.started_at))
+            for row in conn.execute(
+                text(
+                    "SELECT e.sync_id, e.state, e.reason, e.at FROM bank.sync_event e"
+                    " JOIN bank.sync_run r ON r.id = e.sync_id"
+                    " WHERE r.connection_id = ANY(:ids) ORDER BY e.id"
+                ),
+                {"ids": ids},
+            ):
+                events[row.sync_id].append(SyncEvent(row.state, row.reason, row.at))
         return [
             ConnectionHistory(
                 connection=c,
                 labels=tuple(labels[c.id]),
                 statuses=tuple(statuses[c.id]),
                 accounts=tuple(accounts[c.id]),
+                syncs=tuple(
+                    SyncLog(sync_id, started_at, tuple(events[sync_id]))
+                    for sync_id, started_at in runs[c.id]
+                ),
             )
             for c in connections
         ]
+
+    # --- D9.3a: Abrufe -------------------------------------------------------------------
+
+    def open_sync(
+        self,
+        sync_id: str,
+        *,
+        connection_id: int,
+        user_id: int,
+        at: datetime,
+        since: datetime,
+        limit: int,
+    ) -> SyncOpening:
+        with session_scope(self._engine) as session:
+            _lock(session, _CONNECTION_LOCK, connection_id)
+            if self._ended(session, connection_id):
+                return "ended"
+            recent = session.execute(
+                text(
+                    "SELECT count(*) FROM bank.sync_run"
+                    " WHERE connection_id = :id AND started_at > :since"
+                ),
+                {"id": connection_id, "since": since},
+            ).scalar_one()
+            if recent >= limit:
+                return "limited"
+            session.execute(
+                insert(SyncRun).values(
+                    id=sync_id, connection_id=connection_id, user_id=user_id, started_at=at
+                )
+            )
+        return "opened"
+
+    def record_event(
+        self, sync_id: str, *, state: SyncState, reason: FailReason | None, at: datetime
+    ) -> None:
+        with session_scope(self._engine) as session:
+            session.execute(
+                insert(SyncEventRow).values(sync_id=sync_id, state=state, reason=reason, at=at)
+            )
+
+    def state(self, connection_id: int) -> bytes | None:
+        with self._engine.connect() as conn:
+            state = conn.execute(
+                text(
+                    "SELECT state FROM bank.connection_state WHERE connection_id = :id"
+                    " ORDER BY id DESC LIMIT 1"
+                ),
+                {"id": connection_id},
+            ).scalar()
+        return None if state is None else bytes(state)
+
+    def save_result(
+        self,
+        connection_id: int,
+        *,
+        state: bytes | None,
+        accounts: Sequence[tuple[str, str]],
+        at: datetime,
+    ) -> list[Account] | None:
+        key_id = None if state is None else StateCipher.key_id_of(state)
+        if state is not None and key_id is None:
+            log.warning("Verbindung %s: Zustand ohne Schlüssel, nicht gespeichert", connection_id)
+            state = None
+        with session_scope(self._engine) as session:
+            _lock(session, _CONNECTION_LOCK, connection_id)
+            if self._ended(session, connection_id):
+                return None
+            if state is not None:
+                session.execute(
+                    insert(ConnectionState).values(
+                        connection_id=connection_id, state=state, key_id=key_id, created_at=at
+                    )
+                )
+            if not accounts:
+                return []
+            session.execute(
+                pg_insert(AccountRow)
+                .values(
+                    [
+                        {
+                            "connection_id": connection_id,
+                            "account_key": key,
+                            "masked": masked,
+                            "kind": "depot",
+                            "first_seen_at": at,
+                        }
+                        for key, masked in accounts
+                    ]
+                )
+                .on_conflict_do_nothing(constraint="uq_account_connection_id_account_key")
+            )
+            rows = session.execute(
+                text(
+                    "SELECT id, connection_id, account_key, masked, kind, first_seen_at"
+                    " FROM bank.account WHERE connection_id = :id AND account_key = ANY(:keys)"
+                ),
+                {"id": connection_id, "keys": [key for key, _ in accounts]},
+            )
+            found = {row.account_key: _account(row) for row in rows}
+        return [found[key] for key, _ in accounts]

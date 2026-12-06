@@ -12,6 +12,7 @@ import pytest
 from cryptography.fernet import Fernet
 
 from va_depot_gateway.adapters.state import StateCipher, StateUnreadable, valid_state_key
+from va_depot_gateway.domain.accounts import AccountKeys, mask_account
 
 KEY = Fernet.generate_key().decode()
 OTHER = Fernet.generate_key().decode()
@@ -61,3 +62,43 @@ class TestStateCipher:
             assert not valid_state_key(key)
             with pytest.raises(ValueError, match="Schlüssel"):
                 StateCipher(key)
+
+
+class TestAccountKeys:
+    """D9.3a: Der Schluessel eines Kontos ist ein HMAC der Nummer, abgeleitet aus demselben
+    Schluessel; gespeichert wird nur er, nie die Nummer."""
+
+    def test_the_same_number_the_same_key(self):
+        keys = StateCipher(KEY).account_keys()
+        key = keys.key("1234567890")
+        assert len(key) == 64
+        assert all(ch in "0123456789abcdef" for ch in key)
+        assert StateCipher(KEY).account_keys().key("1234 5678-90") == key
+        assert keys.key("1234567891") != key
+        assert "1234567890" not in key
+
+    def test_another_key_other_accounts(self):
+        assert StateCipher(KEY).account_keys().key("1") != StateCipher(OTHER).account_keys().key(
+            "1"
+        )
+
+    def test_not_the_key_of_the_state(self):
+        """Ein eigener Zweck: weder der Schluessel noch die key_id des Zustands."""
+        cipher = StateCipher(KEY)
+        assert cipher.account_keys().key("1")[:16] != cipher.key_id
+
+    def test_nothing_in_repr(self):
+        keys = AccountKeys(b"s" * 32)
+        assert repr(keys) == "AccountKeys(***)"
+
+    @pytest.mark.parametrize("secret", [b"", b"x" * 31])
+    def test_a_short_secret_is_rejected(self, secret):
+        with pytest.raises(ValueError, match="mindestens"):
+            AccountKeys(secret)
+
+    def test_a_number_without_digits_is_rejected(self):
+        with pytest.raises(ValueError, match="ohne Ziffern"):
+            AccountKeys(b"s" * 32).key(" - ")
+
+    def test_masked_still_four(self):
+        assert mask_account("DE12 5001 0517 0648 4898 90") == "…9890"

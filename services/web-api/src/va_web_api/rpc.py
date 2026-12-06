@@ -40,6 +40,10 @@ from va_contracts.rpc.v1 import (
     BANK_CONNECTIONS_RENAME,
     BANK_FILE_PARSE,
     BANK_SOURCES,
+    BANK_SYNC_ANSWER,
+    BANK_SYNC_CANCEL,
+    BANK_SYNC_START,
+    BANK_SYNC_STATUS,
     DEPOTS_ANALYSIS,
     DEPOTS_ARCHIVE,
     DEPOTS_COMPARISON,
@@ -91,6 +95,10 @@ from va_contracts.rpc.v1 import (
     BankExportRequestV1,
     BankFileParseRequestV1,
     BankSourcesRequestV1,
+    BankSyncAnswerRequestV1,
+    BankSyncRefRequestV1,
+    BankSyncReplyV1,
+    BankSyncStartRequestV1,
     ComparisonRequestV1,
     DepotCreateRequestV1,
     DepotExportRequestV1,
@@ -144,6 +152,9 @@ from .ports import (
     BankConnectionNotFound,
     BankFailed,
     BankFileInvalid,
+    BankSyncConflict,
+    BankSyncLimited,
+    BankSyncNotFound,
     BankUnavailable,
     DepotArchived,
     DepotConflict,
@@ -167,11 +178,14 @@ if TYPE_CHECKING:
     from collections.abc import Callable, Sequence
     from datetime import datetime
 
+    from pydantic import SecretStr
+
     from va_contracts import Contract, Envelope
     from va_contracts.bank import (
         BankAccountV1,
         BankConnectionExportV1,
         BankConnectionV1,
+        BankSyncV1,
         HoldingsStatementV1,
         SourceInfoV1,
     )
@@ -779,6 +793,45 @@ class RemoteBank:
         reply = self._call(BANK_CONNECTIONS_EXPORT, BankExportRequestV1(user_id=user_id))
         _raise_connection_error(reply.error)
         return list(reply.connections)
+
+    # --- D9.3a: Abrufe ------------------------------------------------------------------
+    # Die PIN und die TAN reisen als ``SecretStr`` (``repr`` zeigt ``**********``), nur das JSON
+    # fuer NATS traegt sie; nichts davon steht in einem Log oder einer Antwort.
+
+    def start_sync(self, user_id: int, connection_id: int, *, pin: SecretStr) -> BankSyncV1:
+        request = BankSyncStartRequestV1(user_id=user_id, connection_id=connection_id, pin=pin)
+        return _sync_of(self._call(BANK_SYNC_START, request), BankConnectionNotFound)
+
+    def sync(self, user_id: int, sync_id: str) -> BankSyncV1:
+        request = BankSyncRefRequestV1(user_id=user_id, sync_id=sync_id)
+        return _sync_of(self._call(BANK_SYNC_STATUS, request), BankSyncNotFound)
+
+    def answer_sync(self, user_id: int, sync_id: str, *, tan: SecretStr | None) -> BankSyncV1:
+        request = BankSyncAnswerRequestV1(user_id=user_id, sync_id=sync_id, tan=tan)
+        return _sync_of(self._call(BANK_SYNC_ANSWER, request), BankSyncNotFound)
+
+    def cancel_sync(self, user_id: int, sync_id: str) -> BankSyncV1:
+        request = BankSyncRefRequestV1(user_id=user_id, sync_id=sync_id)
+        return _sync_of(self._call(BANK_SYNC_CANCEL, request), BankSyncNotFound)
+
+
+def _sync_of(reply: BankSyncReplyV1, missing: type[LookupError]) -> BankSyncV1:
+    """D9.3a: die Fehler eines Abrufs als Ausnahmen des Ports; ``missing`` fuer ``not_found``
+    (beim Start die Verbindung, sonst der Abruf)."""
+    error = reply.error
+    if error is not None:
+        match error.code:
+            case "not_found":
+                raise missing
+            case "conflict":
+                raise BankSyncConflict(error.message)
+            case "rate_limited":
+                raise BankSyncLimited(error.message)
+            case _:
+                _raise_connection_error(error)
+    if reply.sync is None:  # pragma: no cover - depot-gateway antwortet mit Abruf
+        raise BankFailed("Antwort ohne Abruf")
+    return reply.sync
 
 
 def _raise_connection_error(error: RpcErrorV1 | None) -> None:

@@ -110,6 +110,11 @@ class TestCatalog:
             "bank.connections.end",
             "bank.connections.accounts",
             "bank.connections.export",
+            # D9.3a: Abrufe bei der Bank, mit PIN und TAN
+            "bank.sync.start",
+            "bank.sync.answer",
+            "bank.sync.cancel",
+            "bank.sync.status",
         }
         assert RPCS["scoring.preview"] is SCORING_PREVIEW
 
@@ -437,7 +442,44 @@ class TestBank:
             "bank.connections.end",
             "bank.connections.accounts",
             "bank.connections.export",
+            "bank.sync.start",
+            "bank.sync.answer",
+            "bank.sync.cancel",
+            "bank.sync.status",
         }
+
+    def test_every_sync_command_names_its_user(self):
+        """D9.3a: Ein Abruf gehoert dem Nutzer, der ihn startete; jede Anfrage nennt ihn."""
+        syncs = [spec for name, spec in RPCS.items() if name.startswith("bank.sync.")]
+        assert len(syncs) == 4
+        assert all("user_id" in spec.request.model_fields for spec in syncs)
+
+    def test_pin_and_tan_only_in_the_json_for_nats(self):
+        """D9.3a, BANK-04: ``repr`` und ``str`` zeigen PIN und TAN nicht, das JSON fuer NATS
+        traegt sie, und zurueck gelesen sind sie dieselben."""
+        from va_contracts.rpc.v1 import BankSyncAnswerRequestV1, BankSyncStartRequestV1
+
+        start = BankSyncStartRequestV1(user_id=1, connection_id=2, pin="40711")  # pyright: ignore[reportArgumentType]
+        answer = BankSyncAnswerRequestV1(user_id=1, sync_id="a" * 32, tan="918273")  # pyright: ignore[reportArgumentType]
+        for request, secret in ((start, "40711"), (answer, "918273")):
+            assert secret not in repr(request)
+            assert secret not in str(request)
+            assert secret in request.model_dump_json()
+            assert type(request).model_validate_json(request.model_dump_json()) == request
+        assert (
+            BankSyncAnswerRequestV1(user_id=1, sync_id="a" * 32)
+            .model_dump_json()
+            .endswith('"tan":null}')
+        )
+
+    @pytest.mark.parametrize("pin", ["", "1" * 65])
+    def test_a_pin_has_bounds(self, pin):
+        from pydantic import ValidationError
+
+        from va_contracts.rpc.v1 import BankSyncStartRequestV1
+
+        with pytest.raises(ValidationError):
+            BankSyncStartRequestV1(user_id=1, connection_id=2, pin=pin)  # pyright: ignore[reportArgumentType]
 
     def test_every_connection_command_names_its_user(self):
         """D9.1: depot-gateway prueft den Besitz selbst, jede Anfrage nennt den Nutzer."""

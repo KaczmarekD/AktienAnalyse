@@ -9,10 +9,14 @@ import type {
   AcknowledgeHintResponse,
   ActivateProfileVersionData,
   ActivateProfileVersionResponse,
+  AnswerSyncData,
+  AnswerSyncResponse,
   ArchiveDepotData,
   ArchiveDepotResponse,
   BankSourcesData,
   BankSourcesResponse,
+  CancelSyncData,
+  CancelSyncResponse,
   ChangePasswordData,
   ChangePasswordResponse,
   ConfirmEmailData,
@@ -72,6 +76,8 @@ import type {
   GetRunResponse,
   GetSecurityData,
   GetSecurityResponse,
+  GetSyncData,
+  GetSyncResponse,
   GetTargetAllocationData,
   GetTargetAllocationResponse,
   GetValueHistoryData,
@@ -145,6 +151,8 @@ import type {
   SendReportNowResponse,
   StartRunData,
   StartRunResponse,
+  StartSyncData,
+  StartSyncResponse,
   UpdateDepotData,
   UpdateDepotResponse,
   UpdateProfileData,
@@ -368,6 +376,24 @@ export const endConnectionRequest = <ThrowOnError extends boolean = false>(
   });
 
 /**
+ * Start Sync
+ *
+ * Startet einen Abruf mit der PIN (BANK-06). Die Antwort kommt sofort, der Abruf laeuft in
+ * depot-gateway weiter; seinen Stand meldet der WebSocket an ``user:<id>``, sonst
+ * ``GET /bank/syncs/{id}``. Die PIN wird nie gespeichert. Ein zweiter Abruf derselben
+ * Verbindung ist 409, mehr als drei je Stunde 429 (BANK-14).
+ */
+export const startSyncRequest = <ThrowOnError extends boolean = false>(
+  options: Options<StartSyncData, ThrowOnError>,
+): HttpRequest<StartSyncResponse> =>
+  (options?.client ?? client).requestOptions<StartSyncResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'POST',
+    url: '/api/v1/bank/connections/{connection_id}/syncs',
+    ...options,
+  });
+
+/**
  * Bank Sources
  *
  * Die Depotquellen von depot-gateway (BANK-02); in D8 nur Dateien in fremdem Format.
@@ -379,6 +405,53 @@ export const bankSourcesRequest = <ThrowOnError extends boolean = false>(
     responseStyle: 'data',
     method: 'GET',
     url: '/api/v1/bank/sources',
+    ...options,
+  });
+
+/**
+ * Get Sync
+ *
+ * Der Stand eines eigenen Abrufs, bei chipTAN QR mit Bild; ein fremder ist 404 wie ein
+ * unbekannter. Nach dem Ende vergisst depot-gateway den Abruf (dann 404).
+ */
+export const getSyncRequest = <ThrowOnError extends boolean = false>(
+  options: Options<GetSyncData, ThrowOnError>,
+): HttpRequest<GetSyncResponse> =>
+  (options?.client ?? client).requestOptions<GetSyncResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'GET',
+    url: '/api/v1/bank/syncs/{sync_id}',
+    ...options,
+  });
+
+/**
+ * Cancel Sync
+ *
+ * Bricht den Abruf ab. War der Bestand schon unterwegs, endet er trotzdem mit ``done``.
+ */
+export const cancelSyncRequest = <ThrowOnError extends boolean = false>(
+  options: Options<CancelSyncData, ThrowOnError>,
+): HttpRequest<CancelSyncResponse> =>
+  (options?.client ?? client).requestOptions<CancelSyncResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'POST',
+    url: '/api/v1/bank/syncs/{sync_id}/cancel',
+    ...options,
+  });
+
+/**
+ * Answer Sync
+ *
+ * Antwort auf die Freigabe: die TAN, ohne TAN „in der App freigegeben“. Wartet der Abruf
+ * gerade auf keine Antwort, 409.
+ */
+export const answerSyncRequest = <ThrowOnError extends boolean = false>(
+  options: Options<AnswerSyncData, ThrowOnError>,
+): HttpRequest<AnswerSyncResponse> =>
+  (options?.client ?? client).requestOptions<AnswerSyncResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'POST',
+    url: '/api/v1/bank/syncs/{sync_id}/tan',
     ...options,
   });
 
@@ -1448,6 +1521,22 @@ export const endConnectionResource = <ThrowOnError extends boolean = false>(
   });
 
 /**
+ * Start Sync
+ *
+ * Startet einen Abruf mit der PIN (BANK-06). Die Antwort kommt sofort, der Abruf laeuft in
+ * depot-gateway weiter; seinen Stand meldet der WebSocket an ``user:<id>``, sonst
+ * ``GET /bank/syncs/{id}``. Die PIN wird nie gespeichert. Ein zweiter Abruf derselben
+ * Verbindung ist 409, mehr als drei je Stunde 429 (BANK-14).
+ */
+export const startSyncResource = <ThrowOnError extends boolean = false>(
+  options: () => Options<StartSyncData, ThrowOnError> | undefined,
+) =>
+  httpResource<StartSyncResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? startSyncRequest(opts) : undefined;
+  });
+
+/**
  * Bank Sources
  *
  * Die Depotquellen von depot-gateway (BANK-02); in D8 nur Dateien in fremdem Format.
@@ -1458,6 +1547,47 @@ export const bankSourcesResource = <ThrowOnError extends boolean = false>(
   httpResource<BankSourcesResponse>(() => {
     const opts = options ? options() : undefined;
     return opts ? bankSourcesRequest(opts) : undefined;
+  });
+
+/**
+ * Get Sync
+ *
+ * Der Stand eines eigenen Abrufs, bei chipTAN QR mit Bild; ein fremder ist 404 wie ein
+ * unbekannter. Nach dem Ende vergisst depot-gateway den Abruf (dann 404).
+ */
+export const getSyncResource = <ThrowOnError extends boolean = false>(
+  options: () => Options<GetSyncData, ThrowOnError> | undefined,
+) =>
+  httpResource<GetSyncResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? getSyncRequest(opts) : undefined;
+  });
+
+/**
+ * Cancel Sync
+ *
+ * Bricht den Abruf ab. War der Bestand schon unterwegs, endet er trotzdem mit ``done``.
+ */
+export const cancelSyncResource = <ThrowOnError extends boolean = false>(
+  options: () => Options<CancelSyncData, ThrowOnError> | undefined,
+) =>
+  httpResource<CancelSyncResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? cancelSyncRequest(opts) : undefined;
+  });
+
+/**
+ * Answer Sync
+ *
+ * Antwort auf die Freigabe: die TAN, ohne TAN „in der App freigegeben“. Wartet der Abruf
+ * gerade auf keine Antwort, 409.
+ */
+export const answerSyncResource = <ThrowOnError extends boolean = false>(
+  options: () => Options<AnswerSyncData, ThrowOnError> | undefined,
+) =>
+  httpResource<AnswerSyncResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? answerSyncRequest(opts) : undefined;
   });
 
 /**

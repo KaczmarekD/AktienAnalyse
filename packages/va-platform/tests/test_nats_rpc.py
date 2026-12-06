@@ -105,6 +105,25 @@ def test_an_invalid_request_is_rejected(server, nats_url):
     reply = ActivateReplyV1.model_validate_json(asyncio.run(raw()))
     assert reply.error is not None
     assert reply.error.code == "invalid"
+    # D9.3a: ohne die Eingaben (bei einem fehlenden Feld nennte pydantic die ganze Anfrage)
+    assert "version" in reply.error.message
+    assert "input" not in reply.error.message
+
+
+def test_the_reason_of_an_invalid_request_quotes_nothing():
+    """D9.3a, BANK-04: Fehlt ein Feld, zitiert ``str(ValidationError)`` die ganze Anfrage, mit
+    einer PIN darin. Die Antwort nennt nur Ort und Art."""
+    from pydantic import ValidationError
+
+    from va_contracts.rpc.v1 import BankSyncStartRequestV1
+    from va_platform.nats.bus import invalid_message
+
+    with pytest.raises(ValidationError) as caught:
+        BankSyncStartRequestV1.model_validate_json('{"connection_id": 2, "pin": "geheim-4711"}')
+    assert "geheim-4711" in str(caught.value)
+    message = invalid_message(caught.value)
+    assert "geheim-4711" not in message
+    assert message == "Anfrage ungueltig: user_id: missing"
 
 
 def test_without_a_server_the_call_fails_fast(client):
@@ -317,6 +336,7 @@ class TestSigned:
                 await js.publish("tamper.replay", payload, headers=used)
                 await asyncio.sleep(1.0)
                 info = await jsm.consumer_info("TAMPER", "tamper")
+                assert info.delivered is not None
                 assert info.delivered.stream_seq == 2  # zugestellt hat JetStream beide
             finally:
                 with contextlib.suppress(Exception):

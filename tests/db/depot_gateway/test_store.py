@@ -41,6 +41,8 @@ TABLES = (
     "connection_status",
     "connection_state",
     "account",
+    "sync_run",  # D9.3a
+    "sync_event",
     "inbox",
     "outbox",
 )

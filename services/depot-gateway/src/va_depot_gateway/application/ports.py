@@ -15,7 +15,7 @@ Verbindung: Sie landen sonst ueber eine Ausnahme oder ein Debug-Log im Protokoll
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Literal, Protocol
 
 from va_contracts.bank import HoldingsStatementV1, SourceInfoV1
@@ -50,14 +50,17 @@ class Challenge:
     """Die Bank verlangt eine Freigabe: in der App (``decoupled``) oder per TAN, bei chipTAN QR
     mit Bild. ``deadline``: Frist laut Bank, falls sie eine nennt. ``number``: die wievielte
     Freigabe des Abrufs (D9.2); wiederholt der Adapter dieselbe (warten auf die App), bleibt sie
-    gleich, eine neue Freigabe ist so von der vorigen verschieden und bekommt im SyncRunner eine
-    neue Frist."""
+    gleich und die Freigabe behaelt ihre Frist im SyncRunner, auch wenn sich ``poll`` aendert;
+    eine neue Freigabe hat eine neue Nummer und eine neue Frist. ``poll`` (D9.3a): Bei der
+    Freigabe in der App fragt depot-gateway nach diesem Abstand selbst nach (``resume`` ohne
+    TAN), wenn die Bank es erlaubt; ohne bestaetigt der Nutzer die Freigabe."""
 
     kind: ChallengeKind
     text: str = ""
     image: bytes | None = field(default=None, repr=False)
     deadline: datetime | None = None
     number: int = 1
+    poll: timedelta | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -70,10 +73,13 @@ class ChallengeAnswer:
 @dataclass(frozen=True, slots=True)
 class HoldingsResult:
     """Fertig: die Bestaende je Depot und der neue Zustand der Verbindung (bei FinTS System-ID,
-    Bankparameter, TAN-Verfahren)."""
+    Bankparameter, TAN-Verfahren). ``account_numbers`` (D9.3a, nur Banken): je Bestand die
+    Depotnummer, aus der depot-gateway den Schluessel des Kontos bildet; sie verlaesst den
+    Dienst nie, gespeichert wird nur ihr HMAC."""
 
     statements: tuple[HoldingsStatementV1, ...] = field(default=(), repr=False)
     state: bytes | None = field(default=None, repr=False)
+    account_numbers: tuple[str, ...] = field(default=(), repr=False)
 
 
 @dataclass(frozen=True, slots=True)

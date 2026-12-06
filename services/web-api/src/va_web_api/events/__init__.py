@@ -25,6 +25,7 @@ from pydantic import BaseModel
 
 from va_contracts.events.v1 import (
     ANALYSIS_COMPLETED,
+    BANK_SYNC_PROGRESSED,
     DEPOT_CHANGED,
     DIGEST_SENT,
     EVENTS,
@@ -175,6 +176,17 @@ def plain(data: Any) -> dict[str, Any]:
 type Handler = Callable[[Envelope[Any]], object]
 
 
+def sync_progress(broadcaster: Broadcaster) -> Callable[[Envelope[Any]], None]:
+    """D9.3a: der Fortschritt eines Abrufs bei der Bank, fluechtig (ohne seq) und nur an die Tabs
+    des Besitzers (``user:<id>``); ohne Bild der Freigabe, das liefert ``GET /bank/syncs/{id}``."""
+
+    def deliver(env: Envelope[Any]) -> None:
+        data = env.data
+        broadcaster.publish(EventMessage(f"user:{data.user_id}", env.type, None, plain(data.sync)))
+
+    return deliver
+
+
 def event_handler(
     manager: EventManager, handlers: Mapping[str, Handler] | None = None
 ) -> Callable[[Envelope[Any]], None]:
@@ -238,6 +250,7 @@ def open_event_consumer(
             if not spec.volatile and not spec.private:
                 bus.subscribe(spec, CONSUMER, handle)
         bus.subscribe(FETCH_PROGRESSED, CONSUMER, progress)
+        bus.subscribe(BANK_SYNC_PROGRESSED, CONSUMER, sync_progress(broadcaster))
     except BaseException:
         bus.close()
         raise

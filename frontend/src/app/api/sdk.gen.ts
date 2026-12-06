@@ -11,12 +11,18 @@ import type {
   ActivateProfileVersionData,
   ActivateProfileVersionErrors,
   ActivateProfileVersionResponses,
+  AnswerSyncData,
+  AnswerSyncErrors,
+  AnswerSyncResponses,
   ArchiveDepotData,
   ArchiveDepotErrors,
   ArchiveDepotResponses,
   BankSourcesData,
   BankSourcesErrors,
   BankSourcesResponses,
+  CancelSyncData,
+  CancelSyncErrors,
+  CancelSyncResponses,
   ChangePasswordData,
   ChangePasswordErrors,
   ChangePasswordResponses,
@@ -106,6 +112,9 @@ import type {
   GetSecurityData,
   GetSecurityErrors,
   GetSecurityResponses,
+  GetSyncData,
+  GetSyncErrors,
+  GetSyncResponses,
   GetTargetAllocationData,
   GetTargetAllocationErrors,
   GetTargetAllocationResponses,
@@ -216,6 +225,9 @@ import type {
   StartRunData,
   StartRunErrors,
   StartRunResponses,
+  StartSyncData,
+  StartSyncErrors,
+  StartSyncResponses,
   UpdateDepotData,
   UpdateDepotErrors,
   UpdateDepotResponses,
@@ -232,9 +244,14 @@ import {
   zActivateProfileVersionBody,
   zActivateProfileVersionPath,
   zActivateProfileVersionResponse,
+  zAnswerSyncBody,
+  zAnswerSyncPath,
+  zAnswerSyncResponse,
   zArchiveDepotPath,
   zArchiveDepotResponse,
   zBankSourcesResponse,
+  zCancelSyncPath,
+  zCancelSyncResponse,
   zChangePasswordBody,
   zChangePasswordResponse,
   zConfirmEmailBody,
@@ -295,6 +312,8 @@ import {
   zGetSecurityPath,
   zGetSecurityQuery,
   zGetSecurityResponse,
+  zGetSyncPath,
+  zGetSyncResponse,
   zGetTargetAllocationPath,
   zGetTargetAllocationResponse,
   zGetValueHistoryPath,
@@ -373,6 +392,9 @@ import {
   zSendReportNowResponse,
   zStartRunBody,
   zStartRunResponse,
+  zStartSyncBody,
+  zStartSyncPath,
+  zStartSyncResponse,
   zUpdateDepotBody,
   zUpdateDepotPath,
   zUpdateDepotResponse,
@@ -743,6 +765,35 @@ export const endConnection = <ThrowOnError extends boolean = false>(
   });
 
 /**
+ * Start Sync
+ *
+ * Startet einen Abruf mit der PIN (BANK-06). Die Antwort kommt sofort, der Abruf laeuft in
+ * depot-gateway weiter; seinen Stand meldet der WebSocket an ``user:<id>``, sonst
+ * ``GET /bank/syncs/{id}``. Die PIN wird nie gespeichert. Ein zweiter Abruf derselben
+ * Verbindung ist 409, mehr als drei je Stunde 429 (BANK-14).
+ */
+export const startSync = <ThrowOnError extends boolean = false>(
+  options: Options<StartSyncData, ThrowOnError>,
+): RequestResult<StartSyncResponses, StartSyncErrors, ThrowOnError> =>
+  (options.client ?? client).post<StartSyncResponses, StartSyncErrors, ThrowOnError>({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zStartSyncBody,
+          path: zStartSyncPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zStartSyncResponse.parseAsync(data),
+    url: '/api/v1/bank/connections/{connection_id}/syncs',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+/**
  * Bank Sources
  *
  * Die Depotquellen von depot-gateway (BANK-02); in D8 nur Dateien in fremdem Format.
@@ -762,6 +813,78 @@ export const bankSources = <ThrowOnError extends boolean = false>(
     responseValidator: async (data) => await zBankSourcesResponse.parseAsync(data),
     url: '/api/v1/bank/sources',
     ...options,
+  });
+
+/**
+ * Get Sync
+ *
+ * Der Stand eines eigenen Abrufs, bei chipTAN QR mit Bild; ein fremder ist 404 wie ein
+ * unbekannter. Nach dem Ende vergisst depot-gateway den Abruf (dann 404).
+ */
+export const getSync = <ThrowOnError extends boolean = false>(
+  options: Options<GetSyncData, ThrowOnError>,
+): RequestResult<GetSyncResponses, GetSyncErrors, ThrowOnError> =>
+  (options.client ?? client).get<GetSyncResponses, GetSyncErrors, ThrowOnError>({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zGetSyncPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zGetSyncResponse.parseAsync(data),
+    url: '/api/v1/bank/syncs/{sync_id}',
+    ...options,
+  });
+
+/**
+ * Cancel Sync
+ *
+ * Bricht den Abruf ab. War der Bestand schon unterwegs, endet er trotzdem mit ``done``.
+ */
+export const cancelSync = <ThrowOnError extends boolean = false>(
+  options: Options<CancelSyncData, ThrowOnError>,
+): RequestResult<CancelSyncResponses, CancelSyncErrors, ThrowOnError> =>
+  (options.client ?? client).post<CancelSyncResponses, CancelSyncErrors, ThrowOnError>({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zCancelSyncPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zCancelSyncResponse.parseAsync(data),
+    url: '/api/v1/bank/syncs/{sync_id}/cancel',
+    ...options,
+  });
+
+/**
+ * Answer Sync
+ *
+ * Antwort auf die Freigabe: die TAN, ohne TAN „in der App freigegeben“. Wartet der Abruf
+ * gerade auf keine Antwort, 409.
+ */
+export const answerSync = <ThrowOnError extends boolean = false>(
+  options: Options<AnswerSyncData, ThrowOnError>,
+): RequestResult<AnswerSyncResponses, AnswerSyncErrors, ThrowOnError> =>
+  (options.client ?? client).post<AnswerSyncResponses, AnswerSyncErrors, ThrowOnError>({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zAnswerSyncBody,
+          path: zAnswerSyncPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zAnswerSyncResponse.parseAsync(data),
+    url: '/api/v1/bank/syncs/{sync_id}/tan',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
   });
 
 /**

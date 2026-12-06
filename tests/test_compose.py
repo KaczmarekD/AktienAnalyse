@@ -543,6 +543,14 @@ class TestNasDefinition:
         assert env["DEPOT_GATEWAY_FINTS_PRODUCT_ID"] == ""
         assert env["DEPOT_GATEWAY_STATE_KEY"] == ""
 
+    def test_the_fake_bank_never_on_the_nas(self, nas):
+        """D9.3a: Die Testbank (``DEPOT_GATEWAY_FAKE_BANK``) gibt es nur in Tests, nie auf der
+        NAS und nie im lokalen Stack: Ihre PIN steht im Code, ihre Bestaende sind erfunden."""
+        for name in (NAS, LOCAL):
+            assert "FAKE_BANK" not in (ROOT / name).read_text(encoding="utf-8"), name
+        for service in nas["services"].values():
+            assert "DEPOT_GATEWAY_FAKE_BANK" not in (service.get("environment") or {})
+
     def test_only_depot_gateway_gets_the_state_key(self, tmp_path):
         """D9.2: Den Zustand der Bankverbindungen entschluesselt nur depot-gateway (ausgenommen
         der Batch mit der ganzen .env, siehe oben)."""

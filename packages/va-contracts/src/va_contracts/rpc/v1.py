@@ -2,7 +2,8 @@
 
 Seit D2.1 Wertpapiere und seit F3.2b die Wertlinie bei market-data, seit D3.1 Depots bei
 portfolio, seit D8.3 Dateien in fremdem Format bei depot-gateway (``rpc.va.bank.*``, nur mit
-Signatur, ``va_platform.signing``), seit D9.1 dort auch die Bankverbindungen.
+Signatur, ``va_platform.signing``), seit D9.1 dort auch die Bankverbindungen, seit D9.3a die
+Abrufe (``bank.sync.*``, mit PIN und TAN).
 
 Subjects ``rpc.va.<name>`` liegen auf Core-NATS, ausserhalb des Streams (events.md). Jede Antwort
 traegt ein optionales ``error``: Fehler gehen als Antwort zurueck, nicht als Ausnahme im Transport.
@@ -13,19 +14,22 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
-from pydantic import ConfigDict, Field
+from pydantic import ConfigDict, Field, SecretStr, field_serializer
 
 from ..bank import (
+    MAX_SECRET,
     BankAccountV1,
     BankConnectionExportV1,
     BankConnectionV1,
+    BankSyncV1,
     ConnectionLabel,
     HoldingsStatementV1,
     LoginName,
     SourceId,
     SourceInfoV1,
+    SyncId,
 )
 from ..base import Contract, PositiveId
 from ..digest import DigestDepotV1, DigestMarketV1
@@ -64,7 +68,8 @@ from ..value_history import ValueHistoryV1
 # no_data: noch kein Bewertungslauf fuer die Vorschau; invalid: Anfrage passt nicht zum Modell;
 # internal: Exception beim Antwortenden (Details nur im Log des Workers). Seit D3.1: not_found
 # (kein Depot dieses Nutzers), archived (archiviertes Depot ist schreibgeschuetzt; seit D9.1 auch
-# eine beendete Bankverbindung)
+# eine beendete Bankverbindung). Seit D9.3a: rate_limited (zu viele Abrufe einer
+# Bankverbindung in der letzten Stunde)
 RpcErrorCode = Literal[
     "no_data",
     "unknown_profile",
@@ -74,6 +79,7 @@ RpcErrorCode = Literal[
     "internal",
     "not_found",
     "archived",
+    "rate_limited",
 ]
 
 
@@ -642,6 +648,51 @@ class BankExportReplyV1(RpcReplyV1):
     connections: list[BankConnectionExportV1] = Field(default_factory=list)
 
 
+# D9.3a: PIN und TAN. ``SecretStr`` zeigt sich in ``repr`` und ``str`` als ``**********``; nur
+# das JSON fuer NATS traegt den Wert (Core-NATS, nie gespeichert, signiert)
+Secret = Annotated[SecretStr, Field(min_length=1, max_length=MAX_SECRET)]
+
+
+class BankSyncStartRequestV1(Contract):
+    """D9.3a: einen Abruf bei der Bank starten (BANK-06). Die PIN reist nur hier, ueber
+    Core-NATS, und wird nie gespeichert (BANK-04). Eine fremde oder unbekannte Verbindung ist
+    ``not_found``, eine beendete ``archived``, ein laufender Abruf derselben Verbindung
+    ``conflict``, zu viele Abrufe in der letzten Stunde ``rate_limited``. Die Antwort kommt
+    sofort, der Abruf laeuft im Hintergrund weiter."""
+
+    user_id: PositiveId
+    connection_id: PositiveId
+    pin: Secret
+
+    @field_serializer("pin", when_used="json")
+    def _reveal(self, pin: SecretStr) -> str:
+        return pin.get_secret_value()
+
+
+class BankSyncAnswerRequestV1(Contract):
+    """D9.3a: Antwort auf eine Freigabe: die TAN, ohne TAN „in der App freigegeben, bitte
+    pruefen“. Wartet der Abruf gerade auf keine Antwort, ``conflict``."""
+
+    user_id: PositiveId
+    sync_id: SyncId
+    tan: Secret | None = None
+
+    @field_serializer("tan", when_used="json")
+    def _reveal(self, tan: SecretStr | None) -> str | None:
+        return None if tan is None else tan.get_secret_value()
+
+
+class BankSyncRefRequestV1(Contract):
+    """D9.3a: Stand eines Abrufs lesen oder ihn abbrechen; ein fremder ist ``not_found``."""
+
+    user_id: PositiveId
+    sync_id: SyncId
+
+
+class BankSyncReplyV1(RpcReplyV1):
+    sync: BankSyncV1 | None = None
+
+
 class StatementPreviewRequestV1(Contract):
     """D8.4: ein normierter Bestand aus depot-gateway fuer den Abgleich mit dem Depotstand,
     wie eine Datei im eigenen Format; nichts wird gespeichert. portfolio kennt weder Datei noch
@@ -770,6 +821,11 @@ BANK_CONNECTIONS_ACCOUNTS = RpcSpec(
     "bank.connections.accounts", BankConnectionRefRequestV1, BankAccountsReplyV1
 )
 BANK_CONNECTIONS_EXPORT = RpcSpec("bank.connections.export", BankExportRequestV1, BankExportReplyV1)
+# D9.3a: Abrufe bei der Bank
+BANK_SYNC_START = RpcSpec("bank.sync.start", BankSyncStartRequestV1, BankSyncReplyV1)
+BANK_SYNC_ANSWER = RpcSpec("bank.sync.answer", BankSyncAnswerRequestV1, BankSyncReplyV1)
+BANK_SYNC_CANCEL = RpcSpec("bank.sync.cancel", BankSyncRefRequestV1, BankSyncReplyV1)
+BANK_SYNC_STATUS = RpcSpec("bank.sync.status", BankSyncRefRequestV1, BankSyncReplyV1)
 
 RPCS: dict[str, RpcSpec[Any, Any]] = {
     spec.name: spec
@@ -823,6 +879,10 @@ RPCS: dict[str, RpcSpec[Any, Any]] = {
         BANK_CONNECTIONS_END,
         BANK_CONNECTIONS_ACCOUNTS,
         BANK_CONNECTIONS_EXPORT,
+        BANK_SYNC_START,
+        BANK_SYNC_ANSWER,
+        BANK_SYNC_CANCEL,
+        BANK_SYNC_STATUS,
     )
 }
 
@@ -835,6 +895,10 @@ __all__ = [
     "BANK_CONNECTIONS_RENAME",
     "BANK_FILE_PARSE",
     "BANK_SOURCES",
+    "BANK_SYNC_ANSWER",
+    "BANK_SYNC_CANCEL",
+    "BANK_SYNC_START",
+    "BANK_SYNC_STATUS",
     "DEPOTS_ANALYSIS",
     "DEPOTS_ARCHIVE",
     "DEPOTS_COMPARISON",
@@ -892,6 +956,10 @@ __all__ = [
     "BankFileParseRequestV1",
     "BankSourcesReplyV1",
     "BankSourcesRequestV1",
+    "BankSyncAnswerRequestV1",
+    "BankSyncRefRequestV1",
+    "BankSyncReplyV1",
+    "BankSyncStartRequestV1",
     "DepotCreateRequestV1",
     "DepotExportReplyV1",
     "DepotExportRequestV1",

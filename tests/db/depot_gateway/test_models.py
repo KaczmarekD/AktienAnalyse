@@ -1,4 +1,4 @@
-"""Modelle von depot-gateway und Migration 0041 stimmen ueberein (D9.1).
+"""Modelle von depot-gateway und Migrationen 0041 und 0042 stimmen ueberein (D9.1, D9.3a).
 
 Die Modelle stehen nicht in ``src.db.models`` (depot-gateway gehoert nicht ins App-Image), deshalb
 nimmt ``migrations/env.py`` das Schema ``bank`` aus ``alembic check`` und ``--autogenerate``. Dieser
@@ -34,7 +34,7 @@ def _only_bank(name: str | None, type_: str, _parent_names: object) -> bool:
 
 def test_the_models_are_the_migrated_tables(engine: Engine):
     metadata = _bank_metadata()
-    assert len(metadata.tables) == 7
+    assert len(metadata.tables) == 9
     with engine.connect() as conn:
         context = MigrationContext.configure(
             conn,

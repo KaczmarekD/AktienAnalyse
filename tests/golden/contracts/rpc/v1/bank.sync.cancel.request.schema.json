@@ -1,0 +1,21 @@
+{
+  "description": "D9.3a: Stand eines Abrufs lesen oder ihn abbrechen; ein fremder ist ``not_found``.",
+  "properties": {
+    "sync_id": {
+      "pattern": "^[0-9a-f]{32}$",
+      "title": "Sync Id",
+      "type": "string"
+    },
+    "user_id": {
+      "minimum": 1,
+      "title": "User Id",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "user_id",
+    "sync_id"
+  ],
+  "title": "BankSyncRefRequestV1",
+  "type": "object"
+}

@@ -27,6 +27,13 @@ nur dieses Modul importiert es (import-linter).
   die PIN kein zweites Mal hinaus.
 - **Zustand:** ``deconstruct()`` ohne private Teile (keine Konten, keine Namen), verschlüsselt
   mit ``StateCipher``. Ein unlesbarer Zustand zählt als keiner.
+- **Seit D9.3a:** Erlaubt das Verfahren automatische Statusabfragen, trägt die Freigabe in der App
+  den Takt der Bank (``Challenge.poll``: zuerst ``wait_before_first_poll``, dann
+  ``wait_before_next_poll``, begrenzt auf ``POLL_LIMITS``); sonst bestätigt der Nutzer. Mehr als
+  ``decoupled_max_poll_number`` Statusabfragen je Freigabe gehen nie hinaus: Die letzte bleibt
+  dem Nutzer (danach ohne Takt), eine weitere beendet den Abruf (``sca_timeout``). Das Ergebnis
+  nennt je Bestand die Depotnummer
+  (``HoldingsResult.account_numbers``), aus der depot-gateway den Schlüssel des Kontos bildet.
 - **Grenzen:** Jede Anfrage an die Bank hat ein Zeitlimit (``HTTP_TIMEOUT``) und folgt keiner
   Umleitung. Ein Verfahren mit TAN-Medium wählt der Adapter nicht (HKTAB steht nicht auf der
   Liste).
@@ -43,7 +50,7 @@ import warnings
 from collections import OrderedDict
 from collections.abc import Callable, Generator, Mapping
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any, Final
 from zoneinfo import ZoneInfo
 
@@ -111,6 +118,9 @@ MAX_EARLY_CANCELS: Final = 256  # gemerkte Abbrüche, die vor dem Start kamen
 # Rückmeldecodes der Bank, die Anmeldung oder Freigabe ablehnen (PIN, TAN, Sperre)
 AUTH_CODES: Final = frozenset({"3938", "9340", "9910", "9930", "9931", "9941", "9942"})
 CAPABILITIES: Final[tuple[SourceCapability, ...]] = ("holdings", "cost_basis")
+# Takt der Nachfragen bei der Freigabe in der App (D9.3a): laut Bank, ohne Angabe DEFAULT_POLL
+DEFAULT_POLL: Final = 3
+POLL_LIMITS: Final = (1, 60)  # Sekunden
 
 TEXTS: Final = {
     "auth": "Die Bank hat die Anmeldung abgelehnt. Bitte Anmeldename und PIN prüfen.",
@@ -127,6 +137,7 @@ TEXTS: Final = {
     "cancelled": "Der Abruf wurde abgebrochen.",
     "decoupled": "Bitte den Abruf in der App der Bank freigeben.",
     "tan_needed": "Bitte die TAN eingeben.",
+    "polls": "Die Bank nimmt zu dieser Freigabe keine Nachfrage mehr an. Bitte neu starten.",
 }
 
 _TAGS = re.compile(r"<[^>]*>")
@@ -284,17 +295,45 @@ def _deadline(tan_request: Any) -> datetime | None:
     return datetime.combine(valid.date, valid.time, tzinfo=BANK_TIME)
 
 
-def _challenge(response: NeedTANResponse, number: int) -> Challenge:
+def _challenge(response: NeedTANResponse, number: int, poll: timedelta | None = None) -> Challenge:
     deadline = _deadline(response.tan_request)
     if response.decoupled:
         text = _clean(response.challenge) or TEXTS["decoupled"]
-        return Challenge(kind="decoupled", text=text, deadline=deadline, number=number)
+        return Challenge(kind="decoupled", text=text, deadline=deadline, number=number, poll=poll)
     image = None
     matrix = response.challenge_matrix
     if matrix and matrix[0] == "image/png" and matrix[1]:
         image = bytes(matrix[1])
     text = _clean(response.challenge) or TEXTS["tan_needed"]
     return Challenge(kind="tan", text=text, image=image, deadline=deadline, number=number)
+
+
+@dataclass(frozen=True, slots=True)
+class Pace:
+    """D9.3a: Statusabfragen bei der Freigabe in der App laut Verfahren der Bank. ``first`` und
+    ``every`` (erste und folgende Nachfrage) nur, wenn sie automatische erlaubt, sonst
+    bestätigt der Nutzer jede; ``limit``: höchstens so viele je Freigabe, ohne Angabe bis zur
+    Frist."""
+
+    first: timedelta | None
+    every: timedelta | None
+    limit: int | None
+
+
+def pace(parameters: Any) -> Pace:
+    limit = getattr(parameters, "decoupled_max_poll_number", None)
+    limit = limit if isinstance(limit, int) and limit >= 0 else None
+    if getattr(parameters, "automated_polling_allowed", None) is not True:
+        return Pace(None, None, limit)
+    first = getattr(parameters, "wait_before_first_poll", None)
+    every = getattr(parameters, "wait_before_next_poll", None)
+    return Pace(_seconds(first), _seconds(every), limit)
+
+
+def _seconds(value: Any) -> timedelta:
+    """Ohne Angabe ``DEFAULT_POLL``, begrenzt auf ``POLL_LIMITS``."""
+    low, high = POLL_LIMITS
+    return timedelta(seconds=min(max(int(value or DEFAULT_POLL), low), high))
 
 
 def _usable(parameters: Any) -> bool:
@@ -344,14 +383,20 @@ class _Session:
     )
     pending: NeedTANResponse | None = field(default=None, repr=False)
     challenge: Challenge | None = field(default=None, repr=False)
+    numbers: list[str] = field(default_factory=list, repr=False)  # Depotnummern (D9.3a)
     entered: bool = False
     cancelled: bool = False
     approvals: int = 0  # Nummer der aktuellen Freigabe
+    polls: int = 0  # Statusabfragen zur aktuellen Freigabe (D9.3a)
     lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
 
 
 class _Cancelled(Exception):
     """Der Abruf wurde abgebrochen, während der Adapter arbeitete."""
+
+
+class _Exhausted(Exception):
+    """D9.3a: Die Statusabfragen, die die Bank zu einer Freigabe erlaubt, sind verbraucht."""
 
 
 class _Unsupported(Exception):
@@ -430,6 +475,8 @@ class FintsDepotSource:
                 # ohne TAN nichts senden
                 return session.challenge or _challenge(pending, session.approvals)
             try:
+                if pending.decoupled:
+                    self._within_limit(session)
                 # entkoppelt prüft die Bank die Freigabe in der App, die TAN bleibt leer
                 result = session.client.send_tan(pending, tan.reveal() if tan is not None else "")
                 session.client._pending_tan = None
@@ -536,6 +583,7 @@ class FintsDepotSource:
             statements.append(
                 statement.model_copy(update={"account_ref": mask_account(account.number)})
             )
+            session.numbers.append(account.number)
         return tuple(statements)
 
     @staticmethod
@@ -606,10 +654,43 @@ class FintsDepotSource:
         # „noch offen“ (3956) wiederholt dieselbe Anfrage, also dieselbe Challenge
         if session.pending is None or pending.command_seg is not session.pending.command_seg:
             session.approvals += 1
+            session.polls = 0
+        else:
+            session.polls += 1  # nach einer Statusabfrage noch offen
         session.pending = pending
-        session.challenge = _challenge(pending, session.approvals)
+        session.challenge = _challenge(pending, session.approvals, self._poll(session))
         _stop_if_cancelled(session)  # abgebrochen während dieses Schritts: Dialog schließen
         return session.challenge
+
+    @classmethod
+    def _poll(cls, session: _Session) -> timedelta | None:
+        """Abstand bis zur nächsten Statusabfrage: zuerst ``first``, dann ``every``. Keiner, wenn
+        die Bank kein Nachfragen erlaubt oder nur noch eine Abfrage bleibt: Die bestätigt der
+        Nutzer."""
+        found = cls._pace(session)
+        if found is None or found.every is None:
+            return None
+        if found.limit is not None and found.limit - session.polls <= 1:
+            return None
+        return found.first if session.polls == 0 else found.every
+
+    @classmethod
+    def _within_limit(cls, session: _Session) -> None:
+        found = cls._pace(session)
+        if found is not None and found.limit is not None and session.polls >= found.limit:
+            raise _Exhausted
+
+    @staticmethod
+    def _pace(session: _Session) -> Pace | None:
+        client = session.client
+        if client is None:
+            return None
+        try:
+            parameters = client.get_tan_mechanisms().get(client.get_current_tan_mechanism())
+        except Exception as error:  # ohne Takt bestätigt der Nutzer
+            _log.info("Takt der Nachfragen nicht lesbar: %s", type(error).__name__)
+            return None
+        return pace(parameters)
 
     def _finish(
         self, handle: SyncHandle, session: _Session, statements: tuple[HoldingsStatementV1, ...]
@@ -622,10 +703,12 @@ class FintsDepotSource:
         except Exception as error:
             _log.info("Dialogende nicht bestätigt: %s", type(error).__name__)
         state = self._cipher.seal(client.deconstruct(including_private=False))
+        numbers = tuple(session.numbers)
+        session.numbers.clear()
         self._forget(handle, session)
         if session.cancelled:
             return SyncFailed(reason="bank_error", text=TEXTS["cancelled"])
-        return HoldingsResult(statements=statements, state=state)
+        return HoldingsResult(statements=statements, state=state, account_numbers=numbers)
 
     @staticmethod
     def _check(session: _Session, *, login_only: bool = False) -> None:
@@ -706,6 +789,8 @@ def _failure(error: Exception) -> tuple[FailReason, str]:  # noqa: PLR0911 - ein
         return "auth", TEXTS["locked"]
     if isinstance(error, FinTSClientPINError):
         return "auth", TEXTS["auth"]
+    if isinstance(error, _Exhausted):
+        return "sca_timeout", TEXTS["polls"]
     if isinstance(error, _Unsupported):
         return "unsupported", error.text
     if isinstance(error, FinTSUnsupportedOperation):

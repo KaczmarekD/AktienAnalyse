@@ -61,7 +61,7 @@ DEPOTS = "/api/v1/depots"
 REPORT_SUBSCRIPTIONS = "/api/v1/report-subscriptions"
 # D7.6: das Archiv der Depotberichte
 DIGESTS = "/api/v1/digests"
-# D8.4: Depotquellen; seit D9.1 die Bankverbindungen einer Person
+# D8.4: Depotquellen; seit D9.1 die Bankverbindungen einer Person, seit D9.3a ihre Abrufe
 BANK = "/api/v1/bank"
 PATH_VALUES = {
     "{run_id}": "1",
@@ -74,6 +74,7 @@ PATH_VALUES = {
     "{subscription_id}": "1",
     "{digest_id}": "1",
     "{connection_id}": "1",  # D9.1: Bankverbindungen
+    "{sync_id}": "0" * 32,  # D9.3a: Abrufe
 }
 
 

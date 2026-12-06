@@ -16,10 +16,13 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from datetime import date, datetime
 
+    from pydantic import SecretStr
+
     from va_contracts.bank import (
         BankAccountV1,
         BankConnectionExportV1,
         BankConnectionV1,
+        BankSyncV1,
         HoldingsStatementV1,
         SourceInfoV1,
     )
@@ -323,6 +326,20 @@ class BankConnectionInvalid(ValueError):
     """D9.1: Bank nicht angeboten oder zu viele Verbindungen (422); die Meldung ist der Grund."""
 
 
+class BankSyncNotFound(LookupError):
+    """D9.3a: kein Abruf dieses Nutzers (404 wie unbekannt); depot-gateway vergisst einen Abruf
+    nach dem Ende oder einem Neustart."""
+
+
+class BankSyncConflict(Exception):
+    """D9.3a: Fuer die Verbindung laeuft schon ein Abruf, oder der Abruf wartet auf keine Antwort
+    (409); die Meldung ist der Grund."""
+
+
+class BankSyncLimited(Exception):
+    """D9.3a: zu viele Abrufe der Verbindung in der letzten Stunde (429, BANK-14)."""
+
+
 class BankGateway(Protocol):
     """depot-gateway (D8.4, ADR-0014): Depotquellen und Dateien in fremdem Format, nichts wird
     gespeichert. Wirft ``BankUnavailable``, ``UnknownSource``, ``BankFileInvalid`` und
@@ -330,7 +347,12 @@ class BankGateway(Protocol):
 
     Seit D9.1 die Bankverbindungen, immer fuer einen Nutzer; depot-gateway prueft den Besitz
     selbst. Wirft dazu ``BankConnectionNotFound``, ``BankConnectionEnded``,
-    ``BankConnectionConflict`` und ``BankConnectionInvalid``."""
+    ``BankConnectionConflict`` und ``BankConnectionInvalid``.
+
+    Seit D9.3a die Abrufe: ``start_sync`` mit der PIN (nur als ``SecretStr``, nie gespeichert),
+    ``sync`` (Stand mit Bild der Freigabe), ``answer_sync`` (TAN oder „freigegeben“) und
+    ``cancel_sync``. Wirft dazu ``BankSyncNotFound``, ``BankSyncConflict`` und
+    ``BankSyncLimited``."""
 
     def sources(self) -> list[SourceInfoV1]: ...
 
@@ -351,6 +373,14 @@ class BankGateway(Protocol):
     def accounts(self, user_id: int, connection_id: int) -> list[BankAccountV1]: ...
 
     def export(self, user_id: int) -> list[BankConnectionExportV1]: ...
+
+    def start_sync(self, user_id: int, connection_id: int, *, pin: SecretStr) -> BankSyncV1: ...
+
+    def sync(self, user_id: int, sync_id: str) -> BankSyncV1: ...
+
+    def answer_sync(self, user_id: int, sync_id: str, *, tan: SecretStr | None) -> BankSyncV1: ...
+
+    def cancel_sync(self, user_id: int, sync_id: str) -> BankSyncV1: ...
 
 
 class ProfileConflict(Exception):

@@ -291,7 +291,8 @@
             "invalid",
             "internal",
             "not_found",
-            "archived"
+            "archived",
+            "rate_limited"
           ],
           "title": "Code",
           "type": "string"

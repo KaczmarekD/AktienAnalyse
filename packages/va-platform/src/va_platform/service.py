@@ -176,16 +176,18 @@ def run_stateless_service(
     settings: BusSettings,
     setup: Callable[[NatsBus], None],
     stop: threading.Event,
+    streams: tuple[str, ...] = (),
 ) -> None:
     """Wie ``run_service``, aber ohne Datenbank, Stream und Consumer (D8.3, depot-gateway).
 
     Der Bus legt nichts in JetStream an und braucht dort keine Rechte; der Dienst beantwortet
-    nur Anfragen ueber Core-NATS (``serve``).
+    nur Anfragen ueber Core-NATS (``serve``). ``streams`` (D9.3a): Streams, in die der Dienst
+    sendet; der Bus prueft sie beim Start (``StreamTampered``) und legt sie bei Bedarf an.
     """
     if not settings.nats_url:
         msg = f"{name} braucht NATS_URL"
         raise ValueError(msg)
-    bus = NatsBus(settings.nats_url, consumers=(), streams=())
+    bus = NatsBus(settings.nats_url, consumers=(), streams=streams)
     bus.start()
     try:
         setup(bus)
@@ -226,17 +228,26 @@ def stateless_main[S: BusSettings](
 
 
 def rpc_main[S: RpcServiceSettings](
-    name: str, load: Callable[[], S], setup: Callable[[S], Callable[[NatsBus, Engine], None]]
+    name: str,
+    load: Callable[[], S],
+    setup: Callable[[S], Callable[[NatsBus, Engine], None]],
+    *,
+    streams: tuple[str, ...] = (),
 ) -> int:
-    """D9.1: wie ``stateless_main`` (ohne Stream und Consumer), aber mit Datenbank: ``setup``
-    bekommt die Engine aus ``DATABASE_URL``; sie schliesst nach dem Stopp."""
+    """D9.1: wie ``stateless_main`` (ohne Consumer), aber mit Datenbank: ``setup`` bekommt die
+    Engine aus ``DATABASE_URL``; sie schliesst nach dem Stopp. ``streams`` (D9.3a): wie bei
+    ``run_stateless_service``."""
 
     def run(settings: S, stop: threading.Event) -> None:
         engine = create_db_engine(settings.database_url.get_secret_value())
         wired = setup(settings)
         try:
             run_stateless_service(
-                name=name, settings=settings, setup=lambda bus: wired(bus, engine), stop=stop
+                name=name,
+                settings=settings,
+                setup=lambda bus: wired(bus, engine),
+                stop=stop,
+                streams=streams,
             )
         finally:
             engine.dispose()

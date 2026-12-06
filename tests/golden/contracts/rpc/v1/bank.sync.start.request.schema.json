@@ -1,0 +1,30 @@
+{
+  "description": "D9.3a: einen Abruf bei der Bank starten (BANK-06). Die PIN reist nur hier, ueber\nCore-NATS, und wird nie gespeichert (BANK-04). Eine fremde oder unbekannte Verbindung ist\n``not_found``, eine beendete ``archived``, ein laufender Abruf derselben Verbindung\n``conflict``, zu viele Abrufe in der letzten Stunde ``rate_limited``. Die Antwort kommt\nsofort, der Abruf laeuft im Hintergrund weiter.",
+  "properties": {
+    "connection_id": {
+      "minimum": 1,
+      "title": "Connection Id",
+      "type": "integer"
+    },
+    "pin": {
+      "format": "password",
+      "maxLength": 64,
+      "minLength": 1,
+      "title": "Pin",
+      "type": "string",
+      "writeOnly": true
+    },
+    "user_id": {
+      "minimum": 1,
+      "title": "User Id",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "user_id",
+    "connection_id",
+    "pin"
+  ],
+  "title": "BankSyncStartRequestV1",
+  "type": "object"
+}

@@ -30,7 +30,7 @@ Container. Betrieb und Updates: [betrieb-synology.md](docs/architecture/betrieb-
 | `scoring` | Cross-sektionales Ranking, Scoring-Profile, Vorschau | `va-scoring` |
 | `notification` | HTML + CSV, SMTP, Healthcheck | `va-notification` |
 | `portfolio` | Depots und Depotstände (D3.1, ADR-0013), Request/Reply, eigene Events, seit D3.4 Bewertung aus Kopien der Marktdaten | `va-portfolio` |
-| `depot-gateway` | Bestände aus fremden Dateien und Banken, nur lesend (D8, ADR-0014); seit D9.1 Bankverbindungen im Schema `bank`, seit D9.2 der FinTS-Adapter (DKB), nur Request/Reply mit Signatur | `va-depot-gateway` |
+| `depot-gateway` | Bestände aus fremden Dateien und Banken, nur lesend (D8, ADR-0014); seit D9.1 Bankverbindungen im Schema `bank`, seit D9.2 der FinTS-Adapter (DKB), seit D9.3a Abrufe; Request/Reply nur mit Signatur | `va-depot-gateway` |
 | `web-api` | REST, WebSocket, Projektionen, Runs mit Scheduler und Watchdog, Anmeldung (D1.1) | `va-web-api` |
 | `frontend` | Angular hinter nginx, einziger Port (8080 über `UI_LAN_BIND`) | `va-frontend` |
 | `value-analyzer` | Batch und Werkzeuge, nur auf Wunsch (Profil `run`) | App-Image |
@@ -60,7 +60,8 @@ Container. Betrieb und Updates: [betrieb-synology.md](docs/architecture/betrieb-
   `VA_PRIVATE` (nur im Speicher, 24 h, nicht im Backup). Ihn sehen nur Sender und Empfänger, heute
   web-api (sendet die Bestätigungsmail und seit D7.3 die Anfragen der Depotberichte), notification
   (Consumer `notification-private`) und portfolio (Consumer `portfolio-private`, angelegt nur mit
-  genau seinem Filter, `ConsumerSpec.exact_filter`; sendet seit D7.4 die Bausteine). Einen
+  genau seinem Filter, `ConsumerSpec.exact_filter`; sendet seit D7.4 die Bausteine), seit D9.3a
+  depot-gateway (sendet den abgerufenen Bestand, liest nichts). Einen
   Stream, der weiterleitet, umschreibt oder anders speichert, nutzt kein Dienst
   (`StreamTampered`). Das web-api abonniert keine privaten Events. `EventSpec.max_age` gibt einem Event ein eigenes
   Höchstalter im `ReliableBus` (Bestätigung 24 h statt `RUN_TIMEOUT_MINUTES`).
@@ -193,6 +194,12 @@ Jeder Service hängt über einen `ReliableBus` am Bus. Er verarbeitet ein Event 
   ohne ihn 503. `/me/export` enthält `bank_connections` (502 statt eines halben Exports; ohne
   Schlüssel, also ohne eingerichtetes depot-gateway, leer wie die Depots ohne portfolio).
   `/api/v1/bank/` steht in `PASSWORD_PATHS`: eine 422 dort wiederholt keine Eingabe.
+  Seit D9.3a die Abrufe (`POST /bank/connections/{id}/syncs` mit PIN, 202; `GET /bank/syncs/{id}`,
+  `…/tan`, `…/cancel`; RPCs `bank.sync.*` über `RemoteBank`): fremd 404, läuft schon oder wartet
+  auf nichts 409, mehr als drei je Stunde 429. PIN und TAN nur als `SecretStr`. Eine echte Bank
+  nur mit `WEB_API_COOKIE_SECURE` (Cookie nur über HTTPS; das Schema sieht das web-api hinter DSM
+  nicht), sonst nur `fake-bank` (403). Der Fortschritt (`live.va.bank.sync.progressed`) geht über
+  `events.sync_progress` an `user:<id>`, `/me/export` enthält die Abrufe (`syncs`).
 - Rollen `va_read` (schreibgeschützte Verbindung), `va_web` und seit D1.1 `va_identity`. Die
   Zugangsdaten der Services bekommt es nie.
 - Anmeldung (D1.1, ADR-0012, `va_web_api.identity`): `POST /api/v1/auth/login` setzt ein
@@ -292,7 +299,23 @@ importiert python-fints (import-linter). Der Adapter funktioniert so:
 - Getestet gegen python-fints mit `FakeBank` (`tests/conftest.py` des Dienstes) statt
   `requests.Session`.
 
-Abrufe starten erst mit D9.3.
+Seit D9.3a der Abruf (Migration 0042, `sync_run` und `sync_event` ohne Geheimnisse und Text):
+- `application.bank_syncs.BankSyncs` um den `SyncRunner`: Besitz, Status, Quelle, höchstens drei
+  Abrufe je Verbindung und Stunde (`open_sync` unter der Sperre der Verbindung), die Schritte im
+  Pool (`SYNC_WORKERS`), der Takt `run_ticks` fragt bei der Freigabe in der App nach
+  (`Challenge.poll`: `wait_before_first_poll`, dann `wait_before_next_poll`, von
+  `decoupled_max_poll_number` Abfragen bleibt die letzte dem Nutzer) und beendet abgelaufene
+  Abrufe, nie während der Übergabe (`expire(spare=...)`). Eine Sperre je Abruf: Übergabe oder
+  Abbruch, nie beides.
+- Im letzten Schritt Zustand und Konten in einer Transaktion (`save_result`, Schlüssel der Konten
+  ein HMAC der Depotnummer, `StateCipher.account_keys`), dann `priv.va.bank.holdings.fetched`
+  (VA_PRIVATE, ohne Outbox, noch ohne Empfänger). Scheitert das, ist der Abruf `failed`.
+- RPCs `bank.sync.start`, `.answer`, `.cancel`, `.status` (`SyncRpc`); jeder Zustand als
+  `live.va.bank.sync.progressed`. NATS-Nutzer `depot-gateway` sendet nur diese beiden.
+- Testbank `adapters.fake.FakeBankSource` (`fake-bank`, nur mit `DEPOT_GATEWAY_FAKE_BANK=true`
+  und Schlüssel, nie in einer Compose-Datei).
+
+Depotstände aus dem Abruf kommen mit D9.3b.
 
 **Batch, nur auf Wunsch:** `src/main.py` (Profil `run`, `make docker-run`) startet dieselbe Kette
 im Prozess (`va_platform.bus.InProcessBus`). `src/composition.py` verdrahtet sie mit denselben

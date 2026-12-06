@@ -19,7 +19,7 @@ from __future__ import annotations
 import logging
 import threading
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 
@@ -370,6 +370,39 @@ class TestWhileTheAdapterWorks:
         assert (status.state, status.reason) == ("failed", "bank_error")
         assert source.cancels == [source.starts[0]] * 2  # beim Ablauf und nach der Challenge
 
+    def test_a_spared_sync_does_not_expire(self, clock, seen):
+        """D9.3a: Uebergibt BankSyncs gerade das Ergebnis, laeuft ``CALL_TIMEOUT`` nicht ab."""
+        source = _bank(HoldingsResult(statements=(STATEMENT,)))
+        runner = _runner(source, clock, seen)
+        expired: list[list[str]] = []
+
+        def slow(handle: SyncHandle) -> None:
+            clock.now += CALL_TIMEOUT + timedelta(seconds=1)
+            expired.append(runner.expire(spare=lambda sync_id: sync_id == handle.sync_id))
+
+        source.on_start = slow
+        status = _start(runner)
+        assert expired == [[]]
+        assert status.state == "done"
+
+    @pytest.mark.parametrize(
+        ("change", "expires"),
+        [
+            ({"poll": timedelta(seconds=2)}, True),  # nur der Takt: dieselbe Freigabe
+            ({"number": 2}, False),  # eine neue Freigabe
+        ],
+    )
+    def test_the_same_approval_keeps_its_deadline(self, clock, seen, change, expires):
+        """D9.3a: Aendert der Adapter nur den Takt einer Freigabe, bleibt ihre Frist; eine neue
+        Freigabe (neue Nummer) bekommt eine neue."""
+        paced = Challenge(kind="decoupled", text="App", poll=timedelta(seconds=5))
+        runner = _runner(_bank(paced, replace(paced, **change)), clock, seen)
+        status = _start(runner)
+        clock.now += SCA_TIMEOUT - timedelta(seconds=10)
+        assert runner.resume(status.sync_id, user_id=ANNA, answer=None).state == "challenge"
+        clock.now += timedelta(seconds=11)
+        assert runner.expire() == ([status.sync_id] if expires else [])
+
     def test_an_answer_after_the_deadline(self, clock, seen):
         source = _bank(APP, HoldingsResult(statements=(STATEMENT,)))
         runner = _runner(source, clock, seen)
@@ -421,3 +454,75 @@ class TestNoSecrets:
             assert PIN not in text
             assert TAN not in text
         assert not any(isinstance(value, Secret) for value in vars(done).values())
+
+
+class TestInTheBackground:
+    """D9.3a: Mit ``executor`` ruft eine Aufgabe den Adapter, ``start`` und ``resume`` antworten
+    sofort mit dem aktuellen Stand."""
+
+    @staticmethod
+    def _runner(source, clock, seen, tasks):
+        return SyncRunner(
+            {source.info.id: source}, clock=clock, listener=seen.append, executor=tasks.append
+        )
+
+    def test_start_answers_before_the_adapter_works(self, clock, seen):
+        tasks: list = []
+        source = _bank(APP, HoldingsResult(statements=(STATEMENT,)))
+        runner = self._runner(source, clock, seen, tasks)
+        status = _start(runner)
+        assert status.state == "started"
+        assert source.starts == []
+        assert runner.running(7)
+        with pytest.raises(AlreadyRunning):
+            _start(runner)
+        tasks.pop()()
+        assert runner.status(status.sync_id, user_id=ANNA).state == "challenge"
+        waiting = runner.resume(status.sync_id, user_id=ANNA, answer=None)
+        assert waiting.state == "challenge"  # der Adapter arbeitet noch
+        with pytest.raises(NotWaiting):
+            runner.resume(status.sync_id, user_id=ANNA, answer=None)
+        assert not runner.finished(status.sync_id)
+        tasks.pop()()
+        assert runner.status(status.sync_id, user_id=ANNA).state == "done"
+        assert runner.finished(status.sync_id)
+        assert not runner.running(7)
+        assert [s.state for s in seen] == ["started", "challenge", "done"]
+
+    def test_without_a_task_the_sync_fails(self, clock, seen):
+        def refuse(work):
+            raise RuntimeError("Pool geschlossen")
+
+        source = _bank(APP)
+        runner = SyncRunner(
+            {"fake-bank": source}, clock=clock, listener=seen.append, executor=refuse
+        )
+        status = _start(runner)
+        assert (status.state, status.reason) == ("failed", "bank_error")
+        assert source.cancels  # der Adapter schliesst
+        assert not runner.running(7)
+
+    def test_a_given_sync_id(self, clock, seen):
+        source = _bank(APP)
+        runner = _runner(source, clock, seen)
+        status = runner.start(
+            user_id=ANNA,
+            connection_id=7,
+            source_id="fake-bank",
+            request=SyncRequest(login_name="anna", pin=Secret(PIN)),
+            sync_id="ab" * 16,
+        )
+        assert status.sync_id == "ab" * 16
+        assert runner.ids() == {"ab" * 16}
+        with pytest.raises(AlreadyRunning):
+            runner.start(
+                user_id=ANNA,
+                connection_id=8,
+                source_id="fake-bank",
+                request=SyncRequest(login_name="anna", pin=Secret(PIN)),
+                sync_id="ab" * 16,
+            )
+
+    def test_an_unknown_sync_counts_as_finished(self, clock, seen):
+        runner = _runner(_bank(APP), clock, seen)
+        assert runner.finished("cd" * 16)

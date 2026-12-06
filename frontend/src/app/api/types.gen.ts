@@ -132,6 +132,18 @@ export type AllocationSlice = {
 };
 
 /**
+ * AnswerBankSync
+ *
+ * D9.3a: die TAN; ohne TAN (``null``) „in der App freigegeben, bitte pruefen“.
+ */
+export type AnswerBankSync = {
+  /**
+   * Tan
+   */
+  tan?: null;
+};
+
+/**
  * BankAccount
  *
  * D9.1: ein Konto einer Bankverbindung, nur maskiert (``…4711``).
@@ -153,6 +165,47 @@ export type BankAccount = {
    * Masked
    */
   masked: string;
+};
+
+/**
+ * BankChallenge
+ *
+ * D9.3a: Die Bank verlangt eine Freigabe: in der App (``decoupled``) oder per TAN.
+ *
+ * ``number`` zaehlt die Freigaben des Abrufs (eine neue hat eine neue Frist), ``deadline`` ist
+ * die Frist laut Bank. ``polling``: depot-gateway fragt selbst nach, ob freigegeben ist; sonst
+ * bestaetigt der Nutzer die Freigabe (``POST /bank/syncs/{id}/tan`` ohne TAN). ``image``: bei
+ * chipTAN QR das Bild als PNG in Base64, nur in ``GET /bank/syncs/{id}``.
+ */
+export type BankChallenge = {
+  /**
+   * Deadline
+   */
+  deadline: string | null;
+  /**
+   * Has Image
+   */
+  has_image: boolean;
+  /**
+   * Image
+   */
+  image: string | null;
+  /**
+   * Kind
+   */
+  kind: 'decoupled' | 'tan';
+  /**
+   * Number
+   */
+  number: number;
+  /**
+   * Polling
+   */
+  polling: boolean;
+  /**
+   * Text
+   */
+  text: string;
 };
 
 /**
@@ -196,6 +249,7 @@ export type BankConnection = {
  * BankConnectionExport
  *
  * D9.1: eine Verbindung mit allen Namen, Status und Konten, aelteste zuerst (Datenexport).
+ * Seit D9.3a mit den Abrufen (``syncs``).
  */
 export type BankConnectionExport = {
   /**
@@ -211,6 +265,10 @@ export type BankConnectionExport = {
    * Statuses
    */
   statuses: Array<BankStatusV1>;
+  /**
+   * Syncs
+   */
+  syncs?: Array<BankSyncLog>;
 };
 
 /**
@@ -273,6 +331,86 @@ export type BankStatusV1 = {
    * Status
    */
   status: 'active' | 'ended';
+};
+
+/**
+ * BankSync
+ *
+ * D9.3a: Stand eines Abrufs (BANK-07): ``started`` (verbinden, abrufen), ``challenge``
+ * (Freigabe noetig), ``done``, ``failed`` (mit ``reason`` und ``text``) oder ``cancelled``.
+ * ``accounts`` sind die Depotkonten des Abrufs, nur maskiert und nur bei ``done``. Ohne
+ * Geheimnisse.
+ */
+export type BankSync = {
+  /**
+   * Accounts
+   */
+  accounts: Array<BankAccount>;
+  challenge: BankChallenge | null;
+  /**
+   * Changed At
+   */
+  changed_at: string;
+  /**
+   * Connection Id
+   */
+  connection_id: number;
+  /**
+   * Reason
+   */
+  reason: 'auth' | 'sca_timeout' | 'unsupported' | 'bank_error' | 'parse_error' | null;
+  /**
+   * State
+   */
+  state: 'started' | 'challenge' | 'done' | 'failed' | 'cancelled';
+  /**
+   * Sync Id
+   */
+  sync_id: string;
+  /**
+   * Text
+   */
+  text: string | null;
+};
+
+/**
+ * BankSyncEvent
+ *
+ * D9.3a: ein Zustand eines Abrufs ab ``at`` (Datenexport), ohne Geheimnisse.
+ */
+export type BankSyncEvent = {
+  /**
+   * At
+   */
+  at: string;
+  /**
+   * Reason
+   */
+  reason: 'auth' | 'sca_timeout' | 'unsupported' | 'bank_error' | 'parse_error' | null;
+  /**
+   * State
+   */
+  state: 'started' | 'challenge' | 'done' | 'failed' | 'cancelled';
+};
+
+/**
+ * BankSyncLog
+ *
+ * D9.3a: ein Abruf mit seinen Zustaenden, aelteste zuerst (Datenexport).
+ */
+export type BankSyncLog = {
+  /**
+   * Events
+   */
+  events: Array<BankSyncEvent>;
+  /**
+   * Started At
+   */
+  started_at: string;
+  /**
+   * Sync Id
+   */
+  sync_id: string;
 };
 
 /**
@@ -3645,6 +3783,19 @@ export type Snapshot = {
 };
 
 /**
+ * StartBankSync
+ *
+ * D9.3a: die PIN fuer genau diesen Abruf (BANK-04). Sie geht nur an depot-gateway und wird
+ * nirgends gespeichert; ein 422 wiederholt sie nicht.
+ */
+export type StartBankSync = {
+  /**
+   * Pin
+   */
+  pin: string;
+};
+
+/**
  * TargetAllocationV1
  *
  * Zielallokation je Anlageklasse (DEP-10, HIN-A01), zusammen 100 %; leer heisst ohne Ziel.
@@ -3797,6 +3948,18 @@ export type ValuePointV1 = {
    * Shares
    */
   shares?: number | null;
+};
+
+/**
+ * AnswerBankSync
+ *
+ * D9.3a: die TAN; ohne TAN (``null``) „in der App freigegeben, bitte pruefen“.
+ */
+export type AnswerBankSyncWritable = {
+  /**
+   * Tan
+   */
+  tan?: string | null;
 };
 
 export type ListUsersData = {
@@ -4363,6 +4526,62 @@ export type EndConnectionResponses = {
 
 export type EndConnectionResponse = EndConnectionResponses[keyof EndConnectionResponses];
 
+export type StartSyncData = {
+  body: StartBankSync;
+  path: {
+    /**
+     * Connection Id
+     */
+    connection_id: number;
+  };
+  query?: never;
+  url: '/api/v1/bank/connections/{connection_id}/syncs';
+};
+
+export type StartSyncErrors = {
+  /**
+   * Nicht angemeldet
+   */
+  401: unknown;
+  /**
+   * Eine echte Bank nur ueber HTTPS
+   */
+  403: unknown;
+  /**
+   * Nicht gefunden
+   */
+  404: unknown;
+  /**
+   * Bankverbindung beendet oder Abruf laeuft schon
+   */
+  409: unknown;
+  /**
+   * Bank nicht angeboten oder Eingabe falsch
+   */
+  422: unknown;
+  /**
+   * Hoechstens drei Abrufe je Bankverbindung und Stunde
+   */
+  429: unknown;
+  /**
+   * depot-gateway kann den Abruf gerade nicht fuehren
+   */
+  502: unknown;
+  /**
+   * depot-gateway nicht erreichbar oder ohne Schluessel
+   */
+  503: unknown;
+};
+
+export type StartSyncResponses = {
+  /**
+   * Successful Response
+   */
+  202: BankSync;
+};
+
+export type StartSyncResponse = StartSyncResponses[keyof StartSyncResponses];
+
 export type BankSourcesData = {
   body?: never;
   path?: never;
@@ -4395,6 +4614,148 @@ export type BankSourcesResponses = {
 };
 
 export type BankSourcesResponse = BankSourcesResponses[keyof BankSourcesResponses];
+
+export type GetSyncData = {
+  body?: never;
+  path: {
+    /**
+     * Sync Id
+     */
+    sync_id: string;
+  };
+  query?: never;
+  url: '/api/v1/bank/syncs/{sync_id}';
+};
+
+export type GetSyncErrors = {
+  /**
+   * Nicht angemeldet
+   */
+  401: unknown;
+  /**
+   * Nicht gefunden
+   */
+  404: unknown;
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+  /**
+   * depot-gateway kann den Abruf gerade nicht fuehren
+   */
+  502: unknown;
+  /**
+   * depot-gateway nicht erreichbar oder ohne Schluessel
+   */
+  503: unknown;
+};
+
+export type GetSyncError = GetSyncErrors[keyof GetSyncErrors];
+
+export type GetSyncResponses = {
+  /**
+   * Successful Response
+   */
+  200: BankSync;
+};
+
+export type GetSyncResponse = GetSyncResponses[keyof GetSyncResponses];
+
+export type CancelSyncData = {
+  body?: never;
+  path: {
+    /**
+     * Sync Id
+     */
+    sync_id: string;
+  };
+  query?: never;
+  url: '/api/v1/bank/syncs/{sync_id}/cancel';
+};
+
+export type CancelSyncErrors = {
+  /**
+   * Nicht angemeldet
+   */
+  401: unknown;
+  /**
+   * Nicht gefunden
+   */
+  404: unknown;
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+  /**
+   * depot-gateway kann den Abruf gerade nicht fuehren
+   */
+  502: unknown;
+  /**
+   * depot-gateway nicht erreichbar oder ohne Schluessel
+   */
+  503: unknown;
+};
+
+export type CancelSyncError = CancelSyncErrors[keyof CancelSyncErrors];
+
+export type CancelSyncResponses = {
+  /**
+   * Successful Response
+   */
+  200: BankSync;
+};
+
+export type CancelSyncResponse = CancelSyncResponses[keyof CancelSyncResponses];
+
+export type AnswerSyncData = {
+  body: AnswerBankSyncWritable;
+  path: {
+    /**
+     * Sync Id
+     */
+    sync_id: string;
+  };
+  query?: never;
+  url: '/api/v1/bank/syncs/{sync_id}/tan';
+};
+
+export type AnswerSyncErrors = {
+  /**
+   * Nicht angemeldet
+   */
+  401: unknown;
+  /**
+   * Nicht gefunden
+   */
+  404: unknown;
+  /**
+   * Der Abruf wartet gerade auf keine Antwort
+   */
+  409: unknown;
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+  /**
+   * depot-gateway kann den Abruf gerade nicht fuehren
+   */
+  502: unknown;
+  /**
+   * depot-gateway nicht erreichbar oder ohne Schluessel
+   */
+  503: unknown;
+};
+
+export type AnswerSyncError = AnswerSyncErrors[keyof AnswerSyncErrors];
+
+export type AnswerSyncResponses = {
+  /**
+   * Successful Response
+   */
+  200: BankSync;
+};
+
+export type AnswerSyncResponse = AnswerSyncResponses[keyof AnswerSyncResponses];
 
 export type ListDepotsData = {
   body?: never;

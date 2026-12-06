@@ -14,23 +14,43 @@ depot-gateway liest Bestaende aus Dateien in fremdem Format, ab D9 auch von Bank
   depot-gateway speichert sie im Schema ``bank`` und prueft den Besitz selbst; eine fremde ist
   404 wie eine unbekannte. Eine beendete bleibt beendet (409 beim Umbenennen), ein zweites
   Beenden aendert nichts. Nur lesender Zugriff: Dieses System erteilt keine Auftraege.
+- Seit D9.3a die Abrufe (BANK-06, 07, 14): ``POST /bank/connections/{id}/syncs`` mit der PIN
+  startet einen (202, er laeuft in depot-gateway weiter), ``GET /bank/syncs/{id}`` liest den
+  Stand (mit dem Bild der Freigabe), ``POST …/tan`` antwortet auf die Freigabe, ``POST …/cancel``
+  bricht ab. Den Fortschritt meldet der WebSocket an ``user:<id>``. Je Verbindung ein Abruf
+  (409) und hoechstens drei je Stunde (429), beides prueft depot-gateway. PIN und TAN stehen in
+  keiner Antwort und keinem Log; ein 422 wiederholt keine Eingabe (``main.PASSWORD_PATHS``).
+  Eine echte Bank nur ueber HTTPS (NUT-07): Ohne ``WEB_API_COOKIE_SECURE`` (das Cookie nur ueber
+  HTTPS) startet ein Abruf nur bei der Testbank, sonst 403. Das Schema der Anfrage sieht das
+  web-api nicht, nginx hinter dem Reverse-Proxy von DSM meldet ``http``.
 """
 
 from __future__ import annotations
 
+import base64
 from collections.abc import Callable
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Request
 
-from va_contracts.bank import BankAccountV1, BankConnectionV1, HoldingsStatementV1
+from va_contracts.bank import (
+    SYNC_ID_PATTERN,
+    BankAccountV1,
+    BankConnectionV1,
+    BankSyncV1,
+    HoldingsStatementV1,
+)
 
 from ..models import (
+    AnswerBankSync,
     BankAccount,
+    BankChallenge,
     BankConnection,
     BankSource,
+    BankSync,
     CreateBankConnection,
     RenameBankConnection,
+    StartBankSync,
 )
 from ..ports import (
     BankConnectionConflict,
@@ -40,10 +60,13 @@ from ..ports import (
     BankFailed,
     BankFileInvalid,
     BankGateway,
+    BankSyncConflict,
+    BankSyncLimited,
+    BankSyncNotFound,
     BankUnavailable,
     UnknownSource,
 )
-from .auth import DepotOwner
+from .auth import DepotOwner, Settings
 from .deps import NOT_FOUND, not_found
 
 router = APIRouter(tags=["bank"])
@@ -66,8 +89,29 @@ CHANGE: dict[int | str, dict[str, Any]] = {
     409: {"description": "Bankverbindung beendet oder Zugang schon verbunden"},
     422: {"description": "Bank nicht angeboten, zu viele Verbindungen oder Eingabe falsch"},
 }
+# D9.3a: Abrufe
+SYNC: dict[int | str, dict[str, Any]] = {
+    **NOT_FOUND,
+    **UNAVAILABLE,
+    502: {"description": "depot-gateway kann den Abruf gerade nicht fuehren"},
+}
+START: dict[int | str, dict[str, Any]] = {
+    **SYNC,
+    403: {"description": "Eine echte Bank nur ueber HTTPS"},
+    409: {"description": "Bankverbindung beendet oder Abruf laeuft schon"},
+    422: {"description": "Bank nicht angeboten oder Eingabe falsch"},
+    429: {"description": "Hoechstens drei Abrufe je Bankverbindung und Stunde"},
+}
+ANSWER: dict[int | str, dict[str, Any]] = {
+    **SYNC,
+    409: {"description": "Der Abruf wartet gerade auf keine Antwort"},
+}
+# Ohne HTTPS nur diese Quellen: Die Testbank (nur mit DEPOT_GATEWAY_FAKE_BANK) kennt keine
+# echte PIN
+TEST_BANKS = frozenset({"fake-bank"})
 # Die ID ist ein bigint in depot-gateway
 ConnectionId = Annotated[int, Path(ge=1, le=2**63 - 1)]
+SyncId = Annotated[str, Path(pattern=SYNC_ID_PATTERN)]
 
 
 def _gateway(request: Request) -> BankGateway:
@@ -120,6 +164,12 @@ def _guarded[T](work: Callable[[], T]) -> T:
         raise HTTPException(status_code=409, detail=str(e)) from e
     except BankConnectionInvalid as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
+    except BankSyncNotFound as e:
+        raise not_found("Abruf") from e
+    except BankSyncConflict as e:
+        raise HTTPException(status_code=409, detail=str(e)) from e
+    except BankSyncLimited as e:
+        raise HTTPException(status_code=429, detail=str(e)) from e
     except BankFailed as e:
         raise HTTPException(status_code=502, detail=str(e)) from e
 
@@ -178,3 +228,81 @@ def connection_accounts(
 ) -> list[BankAccount]:
     """Die Konten der Verbindung, nur maskiert; leer bis zum ersten Abruf."""
     return [_account(a) for a in _guarded(lambda: gateway.accounts(user.id, connection_id))]
+
+
+# --- D9.3a: Abrufe ------------------------------------------------------------------------
+
+
+def _sync(sync: BankSyncV1) -> BankSync:
+    challenge = sync.challenge
+    return BankSync(
+        sync_id=sync.sync_id,
+        connection_id=sync.connection_id,
+        state=sync.state,
+        changed_at=sync.changed_at,
+        challenge=None
+        if challenge is None
+        else BankChallenge(
+            kind=challenge.kind,
+            text=challenge.text,
+            deadline=challenge.deadline,
+            number=challenge.number,
+            polling=challenge.polling,
+            has_image=challenge.has_image,
+            # Base64 wie in einer data:-URL (nicht die URL-sichere Variante von pydantic)
+            image=None if challenge.image is None else base64.b64encode(challenge.image).decode(),
+        ),
+        reason=sync.reason,
+        text=sync.text,
+        accounts=[_account(a) for a in sync.accounts],
+    )
+
+
+def _test_bank_only(gateway: BankGateway, user_id: int, connection_id: int) -> None:
+    """Ohne HTTPS (``WEB_API_COOKIE_SECURE=false``) nur die Testbank: Eine echte PIN liefe sonst
+    im Klartext durchs Netz."""
+    connections = _guarded(lambda: gateway.connections(user_id))
+    connection = next((c for c in connections if c.id == connection_id), None)
+    if connection is None:
+        raise not_found("Bankverbindung")
+    if connection.source not in TEST_BANKS:
+        raise HTTPException(status_code=403, detail="Abrufe bei einer Bank nur über HTTPS")
+
+
+@router.post("/bank/connections/{connection_id}/syncs", status_code=202, responses=START)
+def start_sync(
+    user: DepotOwner,
+    gateway: Gateway,
+    settings: Settings,
+    connection_id: ConnectionId,
+    body: StartBankSync,
+) -> BankSync:
+    """Startet einen Abruf mit der PIN (BANK-06). Die Antwort kommt sofort, der Abruf laeuft in
+    depot-gateway weiter; seinen Stand meldet der WebSocket an ``user:<id>``, sonst
+    ``GET /bank/syncs/{id}``. Die PIN wird nie gespeichert. Ein zweiter Abruf derselben
+    Verbindung ist 409, mehr als drei je Stunde 429 (BANK-14)."""
+    if not settings.cookie_secure:
+        _test_bank_only(gateway, user.id, connection_id)
+    return _sync(_guarded(lambda: gateway.start_sync(user.id, connection_id, pin=body.pin)))
+
+
+@router.get("/bank/syncs/{sync_id}", responses=SYNC)
+def get_sync(user: DepotOwner, gateway: Gateway, sync_id: SyncId) -> BankSync:
+    """Der Stand eines eigenen Abrufs, bei chipTAN QR mit Bild; ein fremder ist 404 wie ein
+    unbekannter. Nach dem Ende vergisst depot-gateway den Abruf (dann 404)."""
+    return _sync(_guarded(lambda: gateway.sync(user.id, sync_id)))
+
+
+@router.post("/bank/syncs/{sync_id}/tan", responses=ANSWER)
+def answer_sync(
+    user: DepotOwner, gateway: Gateway, sync_id: SyncId, body: AnswerBankSync
+) -> BankSync:
+    """Antwort auf die Freigabe: die TAN, ohne TAN „in der App freigegeben“. Wartet der Abruf
+    gerade auf keine Antwort, 409."""
+    return _sync(_guarded(lambda: gateway.answer_sync(user.id, sync_id, tan=body.tan)))
+
+
+@router.post("/bank/syncs/{sync_id}/cancel", responses=SYNC)
+def cancel_sync(user: DepotOwner, gateway: Gateway, sync_id: SyncId) -> BankSync:
+    """Bricht den Abruf ab. War der Bestand schon unterwegs, endet er trotzdem mit ``done``."""
+    return _sync(_guarded(lambda: gateway.cancel_sync(user.id, sync_id)))

@@ -18,7 +18,8 @@
 > E2E-Abnahme (D8.5, [unten](#stand-d85-ansicht-und-abnahme)). D8 ist damit fertig.
 > Von D9: das Schema `bank` mit den Bankverbindungen (D9.1, Migration 0041,
 > [unten](#stand-d91-bankverbindungen)), der FinTS-Adapter ohne Bank (D9.2, keine Migration,
-> [unten](#stand-d92-fints-adapter-ohne-bank)).
+> [unten](#stand-d92-fints-adapter-ohne-bank)), der Abruf in depot-gateway und web-api mit der
+> Testbank (D9.3a, Migration 0042, [unten](#stand-d93a-abruf-in-depot-gateway-und-web-api)).
 >
 > **Schnitt vom 06.12.2026 (D9):** fünf Pakete
 > ([Implementierungsplan](../implementierungsplan.md#stufe-d9--dkb-über-fints-)). Verbindungen,
@@ -129,10 +130,10 @@ Performance (`va_depot_gateway.adapters.files`).
 UI ─ POST /api/v1/bank/connections/{id}/syncs {pin} ─► web-api (Besitz prüfen, Rate-Limit)
 web-api ─ rpc.va.bank.sync.start {sync_id, user_id, connection_id, pin} ─► depot-gateway
 depot-gateway: Zustand laden, Adapter starten (Hintergrund-Aufgabe), sofort antworten
-depot-gateway ─ live.va.bank.sync.progressed {sync_id, state, challenge} ─► web-api ─WS bank-sync:<id>─► Browser
+depot-gateway ─ live.va.bank.sync.progressed {user_id, sync} ─► web-api ─WS user:<id>─► Browser
               „Bitte in der DKB-App freigeben“            (bei chipTAN: UI ─ POST …/syncs/{id}/tan ─► rpc.va.bank.sync.answer)
 depot-gateway: Bestand abrufen, normieren, Zustand speichern, PIN verwerfen
-depot-gateway ─ priv.va.bank.holdings.fetched {sync_id, user_id, connection_id, statements[]} ─► portfolio
+depot-gateway ─ priv.va.bank.holdings.fetched {sync_id, user_id, connection_id, accounts[]} ─► portfolio
 portfolio: je verknüpftem Depot ein neuer Depotstand (Herkunft bank), Analyse
 portfolio ─ va.portfolio.depot.changed ─► web-api ─WS─► Browser
 ```
@@ -412,6 +413,69 @@ UI ─ POST /depots/{id}/import (If-Match, dieselbe Datei) ─► … ─ …sta
   sind Bankparameter und Kontodaten, entkoppelt und chipTAN, Aufsetzpunkte, mehrere Depots und
   Fehlercodes. Für MT535 gibt es synthetische Proben. Nichts davon geht ins Netz.
 
+### Stand D9.3a: Abruf in depot-gateway und web-api
+
+- **Abruf:** `va_depot_gateway.application.bank_syncs.BankSyncs` um den `SyncRunner` prüft
+  Besitz, Status und Quelle, vergibt die `sync_id` (32 Hex-Zeichen) und legt `sync_run` an. Das
+  geschieht unter der Sperre der Verbindung: nach dem Beenden keiner mehr, höchstens drei je
+  Stunde, jeder Start zählt. Dann startet der Adapter mit dem gespeicherten Zustand. Seine
+  Schritte laufen in einem Pool (`SYNC_WORKERS`, 4), die RPCs antworten sofort. Jeder Zustand
+  kommt als Zeile in `sync_event` (nur Zustand, Grund und Zeit, kein Text) und als
+  `live.va.bank.sync.progressed` an das web-api.
+- **Freigabe in der App:** Erlaubt die Bank das Nachfragen (`automated_polling_allowed`), fragt
+  depot-gateway im Takt der Bank nach (zuerst nach `wait_before_first_poll`, dann alle
+  `wait_before_next_poll`, je 1 bis 60 s, sonst 3 s), bis die Frist des `SyncRunner` abläuft
+  (5 Minuten ab der Freigabe, auch wenn sich ihr Takt ändert). Sonst bestätigt der Nutzer die
+  Freigabe (`POST …/tan` ohne TAN). Mehr als `decoupled_max_poll_number` Statusabfragen je
+  Freigabe schickt der Adapter nie: Die letzte bleibt dem Nutzer (`polling` ist dann `false`),
+  eine weitere beendet den Abruf (`sca_timeout`).
+- **Ergebnis:**
+  - `BankSyncs` prüft den Bestand: 1 bis 20 Depots, zu jedem eine Nummer.
+  - Zustand und Konten speichert `save_result` in einer Transaktion. Der Schlüssel eines Kontos
+    ist ein HMAC-SHA256 der Depotnummer mit einem aus `DEPOT_GATEWAY_STATE_KEY` abgeleiteten
+    Schlüssel (`StateCipher.account_keys`). Ein bekanntes Konto bleibt, wie es ist.
+  - Dann geht `priv.va.bank.holdings.fetched` nach `VA_PRIVATE`, ohne Outbox: je Depotkonto
+    seine `account_id` und der Bestand mit maskierter Nummer. portfolio liest ihn ab D9.3b.
+  - Scheitert Speichern oder Senden, ist der Abruf `failed` (`bank_error`). Ein Abbruch während
+    der Lieferung wartet sie ab und kommt zu spät, der Abruf endet mit `done` (so antwortet
+    auch der Abbruch). Die Frist für einen hängenden Adapter (`CALL_TIMEOUT`) beendet ihn
+    während der Lieferung nicht. Nach dem Beenden der Verbindung speichert er nichts mehr.
+  - Eine Kasse liefert der Abruf noch nicht (offene Frage 2 im Implementierungsplan).
+- **RPCs:** `bank.sync.start` (mit PIN), `.answer` (TAN oder keine), `.cancel` und `.status`
+  (`SyncRpc`, signiert, je Nutzer). Die Fehlercodes:
+  - `not_found`: fremd oder unbekannt
+  - `archived`: Verbindung beendet
+  - `conflict`: läuft schon oder wartet auf nichts
+  - `rate_limited`: mehr als drei je Stunde
+  - `invalid`: Bank nicht angeboten
+  - `internal`: fester Text, im Log nur der Typ
+
+  Nach dem Ende vergisst depot-gateway einen Abruf, `status` ist dann `not_found`. Der Export
+  behält ihn.
+- **NATS:** Der Nutzer `depot-gateway` sendet nur `priv.va.bank.holdings.fetched` (dazu
+  `STREAM.INFO` und `STREAM.CREATE` von `VA_PRIVATE`, der Bus prüft den Stream beim Start) und
+  `live.va.bank.sync.progressed`. Lesen darf er dort nichts. Auf der NAS braucht das einen
+  Neustart von `nats` ([Betrieb](../betrieb-synology.md#update)).
+- **web-api:** `POST /bank/connections/{id}/syncs` (202), `GET /bank/syncs/{id}`,
+  `POST …/tan` und `POST …/cancel` über `RemoteBank`. Fremd ist 404, dazu 409, 429, 422, 502 und
+  503. Der Fortschritt geht an `user:<id>`, ohne das Bild einer Freigabe. `/me/export` enthält
+  die Abrufe (`syncs`).
+- **Nur über HTTPS:** Das web-api sieht das Schema der Anfrage nicht, hinter dem Reverse-Proxy
+  von DSM meldet nginx `http`. Es nimmt deshalb `WEB_API_COOKIE_SECURE`: Dann schickt der Browser
+  das Sitzungs-Cookie nur über HTTPS. Ohne den Schalter startet ein Abruf nur bei der Testbank,
+  bei einer anderen Bank ist er 403.
+- **Testbank:** `va_depot_gateway.adapters.fake.FakeBankSource`, Quelle `fake-bank`, nur mit
+  `DEPOT_GATEWAY_FAKE_BANK=true` und Schlüssel. Keine Compose-Datei setzt den Schalter, ein Test
+  prüft das. PIN und TAN stehen im Code. Die Endung des Anmeldenamens wählt den Weg: `-tan` ist
+  chipTAN mit TAN, `-manual` die App ohne Nachfragen, sonst die App mit Nachfragen. Sie liefert
+  zwei Depots mit drei Positionen.
+- **Löschen:** `bank.erase_user` (von Migration 0042 neu angelegt) löscht auch `sync_event` und
+  `sync_run`.
+- **Geheimnisse:** `tests/db/depot_gateway/test_sync_nats.py` führt einen Abruf mit TAN durch den
+  echten Dienst, über NATS und Postgres. Danach sucht der Test PIN, TAN und Depotnummer in
+  Datenbank, Stream, Fortschritt, Antworten und Log, den Anmeldenamen im Log. Spans tragen nur
+  Typ und ID eines Events, keine Inhalte.
+
 ### Datenmodell (Schema `bank`)
 
 | Tabelle | Inhalt | Schreibweise |
@@ -421,8 +485,8 @@ UI ─ POST /depots/{id}/import (If-Match, dieselbe Datei) ─► … ─ …sta
 | `connection_status` | connection_id, status (`active`/`ended`), at | anfügen |
 | `connection_state` | connection_id, state (verschlüsselt), key_id, created_at | anfügen, gültig ist die jüngste Zeile |
 | `account` | id, connection_id, account_key (HMAC-SHA256 der Konto- bzw. Depotnummer), masked (`…4711`), kind (`depot`/`cash`), first_seen_at | anfügen, eindeutig (connection_id, account_key) |
-| `sync_run` (D9.3) | id, connection_id, user_id, started_at | anfügen |
-| `sync_event` (D9.3) | sync_id, state, reason, detail (ohne Geheimnisse), at | anfügen |
+| `sync_run` (D9.3a) | id (32 Hex-Zeichen), connection_id, user_id, started_at | anfügen |
+| `sync_event` (D9.3a) | sync_id, state, reason (nur bei `failed`), at; ohne Text | anfügen |
 | `outbox`, `inbox` | wie in den anderen Schemas | wie dort |
 
 Die Verknüpfung von Depotkonto und Depot liegt in portfolio (`portfolio.depot_link`: depot_id,

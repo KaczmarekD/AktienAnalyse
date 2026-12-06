@@ -9,6 +9,8 @@ abgeleitet (HMAC, verrät ihn nicht) und sagt, mit welchem Schlüssel er verschl
 einem anderen Schlüssel, verändert oder kaputt ist er nicht lesbar (``StateUnreadable``); der
 Abruf beginnt dann ohne ihn, die Bank vergibt eine neue System-ID.
 
+Seit D9.3a leitet derselbe Schlüssel auch den der Konten ab (``account_keys``).
+
 Einen Schlüssel erzeugt
 ``python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"``.
 """
@@ -21,6 +23,8 @@ import hashlib
 import hmac
 
 from cryptography.fernet import Fernet, InvalidToken
+
+from va_depot_gateway.domain.accounts import AccountKeys
 
 __all__ = ["StateCipher", "StateUnreadable", "valid_state_key"]
 
@@ -44,7 +48,7 @@ def valid_state_key(key: str) -> bool:
 class StateCipher:
     """Ver- und entschlüsselt den Zustand; ``key_id`` kennzeichnet den Schlüssel."""
 
-    __slots__ = ("_fernet", "key_id")
+    __slots__ = ("_accounts", "_fernet", "key_id")
 
     def __init__(self, key: str) -> None:
         if not valid_state_key(key):
@@ -55,6 +59,7 @@ class StateCipher:
         self.key_id = hmac.new(raw, b"va-depot-gateway/state", hashlib.sha256).hexdigest()[
             :KEY_ID_LENGTH
         ]
+        self._accounts = hmac.new(raw, b"va-depot-gateway/account", hashlib.sha256).digest()
 
     def seal(self, state: bytes) -> bytes:
         return self.key_id.encode("ascii") + _SEPARATOR + self._fernet.encrypt(state)
@@ -67,6 +72,11 @@ class StateCipher:
             return self._fernet.decrypt(token)
         except InvalidToken:
             raise StateUnreadable from None
+
+    def account_keys(self) -> AccountKeys:
+        """D9.3a: Schlüssel der Konten, aus demselben Schlüssel abgeleitet (HMAC, ein eigener
+        Zweck). Ein neuer Schlüssel ergibt neue Konten; die Depots werden neu verknüpft."""
+        return AccountKeys(self._accounts)
 
     @staticmethod
     def key_id_of(sealed: bytes) -> str | None:

@@ -282,7 +282,8 @@ class TestRpcMain:
         assert rpc_main("depot-gateway", _rpc_settings, lambda s: lambda bus, e: None) == 2
 
     def test_setup_gets_the_engine_which_closes_after_the_stop(self, monkeypatch, tmp_path):
-        """Wie ``stateless_main``: ohne Stream und Consumer (``run_stateless_service``)."""
+        """Wie ``stateless_main``: ohne Consumer (``run_stateless_service``); seit D9.3a mit
+        den Streams, die der Dienst braucht."""
         monkeypatch.chdir(tmp_path)
         monkeypatch.setenv("NATS_URL", "nats://nats:4222")
         monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://va_bank:pw@db:5432/va")
@@ -299,8 +300,8 @@ class TestRpcMain:
             service_module, "create_db_engine", lambda url: seen.append(url) or engine
         )
 
-        def stateless(*, name, settings, setup, stop) -> None:
-            seen.append(name)
+        def stateless(*, name, settings, setup, stop, streams) -> None:
+            seen.append((name, streams))
             setup("bus")
 
         monkeypatch.setattr(service_module, "run_stateless_service", stateless)
@@ -308,10 +309,10 @@ class TestRpcMain:
         def setup(settings: RpcServiceSettings):
             return lambda bus, wired_engine: seen.append((bus, wired_engine))
 
-        assert rpc_main("depot-gateway", _rpc_settings, setup) == 0
+        assert rpc_main("depot-gateway", _rpc_settings, setup, streams=("VA_PRIVATE",)) == 0
         assert seen == [
             "postgresql+psycopg://va_bank:pw@db:5432/va",
-            "depot-gateway",
+            ("depot-gateway", ("VA_PRIVATE",)),
             ("bus", engine),
         ]
         assert engine.disposed

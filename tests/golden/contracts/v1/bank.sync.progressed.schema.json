@@ -1,0 +1,213 @@
+{
+  "$defs": {
+    "BankAccountV1": {
+      "description": "D9.1: ein Konto einer Bankverbindung, nur maskiert (BANK-03).",
+      "properties": {
+        "first_seen_at": {
+          "format": "date-time",
+          "title": "First Seen At",
+          "type": "string"
+        },
+        "id": {
+          "minimum": 1,
+          "title": "Id",
+          "type": "integer"
+        },
+        "kind": {
+          "enum": [
+            "depot",
+            "cash"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "masked": {
+          "pattern": "^…[A-Za-z0-9]{0,4}$",
+          "title": "Masked",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "masked",
+        "kind",
+        "first_seen_at"
+      ],
+      "title": "BankAccountV1",
+      "type": "object"
+    },
+    "BankChallengeV1": {
+      "description": "D9.3a: Die Bank verlangt eine Freigabe, in der App (``decoupled``) oder per TAN.\n\n``number``: die wievielte Freigabe des Abrufs; eine neue hat eine neue Frist. ``deadline``:\nFrist laut Bank, falls sie eine nennt. ``polling``: depot-gateway fragt selbst bei der Bank\nnach, ob freigegeben ist; sonst bestaetigt der Nutzer die Freigabe. ``image``: bei chipTAN\nQR das Bild (PNG, Base64), nur in der Antwort auf ``bank.sync.status``; ``has_image`` sagt,\nob es eines gibt (der Fortschritt traegt es nicht).",
+      "properties": {
+        "deadline": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Deadline"
+        },
+        "has_image": {
+          "default": false,
+          "title": "Has Image",
+          "type": "boolean"
+        },
+        "image": {
+          "anyOf": [
+            {
+              "format": "base64url",
+              "maxLength": 262144,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Image"
+        },
+        "kind": {
+          "enum": [
+            "decoupled",
+            "tan"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "number": {
+          "default": 1,
+          "minimum": 1,
+          "title": "Number",
+          "type": "integer"
+        },
+        "polling": {
+          "default": false,
+          "title": "Polling",
+          "type": "boolean"
+        },
+        "text": {
+          "default": "",
+          "maxLength": 500,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind"
+      ],
+      "title": "BankChallengeV1",
+      "type": "object"
+    },
+    "BankSyncV1": {
+      "description": "D9.3a: Stand eines Abrufs (BANK-07), ohne Geheimnisse.\n\n``challenge`` nur im Zustand ``challenge``, ``reason`` und ``text`` nur bei ``failed``,\n``accounts`` (die Depotkonten des Abrufs, nur maskiert) nur bei ``done``.",
+      "properties": {
+        "accounts": {
+          "items": {
+            "$ref": "#/$defs/BankAccountV1"
+          },
+          "title": "Accounts",
+          "type": "array"
+        },
+        "challenge": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BankChallengeV1"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "changed_at": {
+          "format": "date-time",
+          "title": "Changed At",
+          "type": "string"
+        },
+        "connection_id": {
+          "minimum": 1,
+          "title": "Connection Id",
+          "type": "integer"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "enum": [
+                "auth",
+                "sca_timeout",
+                "unsupported",
+                "bank_error",
+                "parse_error"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        },
+        "state": {
+          "enum": [
+            "started",
+            "challenge",
+            "done",
+            "failed",
+            "cancelled"
+          ],
+          "title": "State",
+          "type": "string"
+        },
+        "sync_id": {
+          "pattern": "^[0-9a-f]{32}$",
+          "title": "Sync Id",
+          "type": "string"
+        },
+        "text": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Text"
+        }
+      },
+      "required": [
+        "sync_id",
+        "connection_id",
+        "state",
+        "changed_at"
+      ],
+      "title": "BankSyncV1",
+      "type": "object"
+    }
+  },
+  "description": "depot-gateway -> web-api (D9.3a, fluechtig): neuer Stand eines Abrufs (BANK-07).\n\nUeber ``live.va.`` (Core-NATS, nie gespeichert); das web-api gibt ihn nur an die Tabs des\nBesitzers weiter (Topic ``user:<id>``). Ohne Geheimnisse und ohne das Bild einer Freigabe\n(``challenge.has_image``, das Bild liefert ``bank.sync.status``). Geht eine Meldung\nverloren, fragt das UI per REST nach.",
+  "properties": {
+    "sync": {
+      "$ref": "#/$defs/BankSyncV1"
+    },
+    "user_id": {
+      "minimum": 1,
+      "title": "User Id",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "user_id",
+    "sync"
+  ],
+  "title": "BankSyncProgressedV1",
+  "type": "object"
+}

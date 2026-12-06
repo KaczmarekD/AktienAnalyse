@@ -37,7 +37,7 @@
       "type": "object"
     },
     "BankConnectionExportV1": {
-      "description": "D9.1: eine Verbindung mit allen Namen, Status und Konten, aelteste zuerst (NUT-12).\nOhne den Zustand der Bank-Sitzung: Er ist verschluesselt und ohne Schluessel nicht lesbar.",
+      "description": "D9.1: eine Verbindung mit allen Namen, Status und Konten, aelteste zuerst (NUT-12).\nOhne den Zustand der Bank-Sitzung: Er ist verschluesselt und ohne Schluessel nicht lesbar.\nSeit D9.3a mit den Abrufen (``syncs``).",
       "properties": {
         "accounts": {
           "items": {
@@ -61,6 +61,13 @@
             "$ref": "#/$defs/BankStatusV1"
           },
           "title": "Statuses",
+          "type": "array"
+        },
+        "syncs": {
+          "items": {
+            "$ref": "#/$defs/BankSyncLogV1"
+          },
+          "title": "Syncs",
           "type": "array"
         }
       },
@@ -173,6 +180,80 @@
       "title": "BankStatusV1",
       "type": "object"
     },
+    "BankSyncEventV1": {
+      "description": "D9.3a: ein Zustand eines Abrufs ab ``at`` (Datenexport), ohne Geheimnisse.",
+      "properties": {
+        "at": {
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "enum": [
+                "auth",
+                "sca_timeout",
+                "unsupported",
+                "bank_error",
+                "parse_error"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Reason"
+        },
+        "state": {
+          "enum": [
+            "started",
+            "challenge",
+            "done",
+            "failed",
+            "cancelled"
+          ],
+          "title": "State",
+          "type": "string"
+        }
+      },
+      "required": [
+        "state",
+        "at"
+      ],
+      "title": "BankSyncEventV1",
+      "type": "object"
+    },
+    "BankSyncLogV1": {
+      "description": "D9.3a: ein Abruf einer Verbindung mit seinen Zustaenden, aelteste zuerst (Datenexport).",
+      "properties": {
+        "events": {
+          "items": {
+            "$ref": "#/$defs/BankSyncEventV1"
+          },
+          "title": "Events",
+          "type": "array"
+        },
+        "started_at": {
+          "format": "date-time",
+          "title": "Started At",
+          "type": "string"
+        },
+        "sync_id": {
+          "pattern": "^[0-9a-f]{32}$",
+          "title": "Sync Id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "sync_id",
+        "started_at"
+      ],
+      "title": "BankSyncLogV1",
+      "type": "object"
+    },
     "RpcErrorV1": {
       "properties": {
         "code": {
@@ -184,7 +265,8 @@
             "invalid",
             "internal",
             "not_found",
-            "archived"
+            "archived",
+            "rate_limited"
           ],
           "title": "Code",
           "type": "string"

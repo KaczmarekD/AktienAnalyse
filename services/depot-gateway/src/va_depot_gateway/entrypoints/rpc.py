@@ -1,5 +1,6 @@
 """Request/Reply fuer das web-api (D8.3): ``bank.sources`` und ``bank.file.parse``, seit D9.1
-die Bankverbindungen (``ConnectionRpc``, ``bank.connections.*``).
+die Bankverbindungen (``ConnectionRpc``, ``bank.connections.*``), seit D9.3a die Abrufe
+(``SyncRpc``, ``bank.sync.*``, mit PIN und TAN).
 
 Eine Datei liest ihr Adapter sofort (``DepotSource.start``), ohne ``SyncRunner``: Es gibt keine
 Freigabe und keinen Zustand, der Dienst behaelt nichts. Danach schliesst ``cancel`` den Abruf,
@@ -23,6 +24,8 @@ from va_contracts.bank import (
     BankConnectionV1,
     BankLabelV1,
     BankStatusV1,
+    BankSyncEventV1,
+    BankSyncLogV1,
 )
 from va_contracts.rpc.v1 import (
     BankAccountsReplyV1,
@@ -38,10 +41,15 @@ from va_contracts.rpc.v1 import (
     BankFileParseRequestV1,
     BankSourcesReplyV1,
     BankSourcesRequestV1,
+    BankSyncAnswerRequestV1,
+    BankSyncRefRequestV1,
+    BankSyncReplyV1,
+    BankSyncStartRequestV1,
     RpcErrorCode,
     RpcErrorV1,
     RpcReplyV1,
 )
+from va_depot_gateway.application.bank_syncs import RATE_LIMIT
 from va_depot_gateway.application.ports import (
     HoldingsResult,
     SyncFailed,
@@ -49,16 +57,21 @@ from va_depot_gateway.application.ports import (
     SyncRequest,
     SyncStep,
 )
+from va_depot_gateway.application.syncs import AlreadyRunning, NotWaiting, UnknownSync
 from va_depot_gateway.domain.connections import (
     ConnectionEnded,
     ConnectionNotFound,
     ConnectionRejected,
     DuplicateConnection,
+    TooManySyncs,
 )
+from va_depot_gateway.domain.secrets import Secret
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
+    from va_contracts.bank import BankSyncV1
+    from va_depot_gateway.application.bank_syncs import BankSyncs
     from va_depot_gateway.application.connections import Connections
     from va_depot_gateway.application.ports import DepotSource
     from va_depot_gateway.domain.connections import Account, Connection, ConnectionHistory
@@ -233,4 +246,86 @@ def _history(history: ConnectionHistory) -> BankConnectionExportV1:
         labels=[BankLabelV1(label=label.label, at=label.at) for label in history.labels],
         statuses=[BankStatusV1(status=s.status, at=s.at) for s in history.statuses],
         accounts=[_account(a) for a in history.accounts],
+        syncs=[
+            BankSyncLogV1(
+                sync_id=sync.sync_id,
+                started_at=sync.started_at,
+                events=[
+                    BankSyncEventV1(state=e.state, reason=e.reason, at=e.at) for e in sync.events
+                ],
+            )
+            for sync in history.syncs
+        ],
     )
+
+
+# --- D9.3a: Abrufe -------------------------------------------------------------------------
+
+SYNC_NOT_FOUND = "Abruf nicht gefunden"
+RUNNING = "Für diese Bankverbindung läuft schon ein Abruf"
+NOT_WAITING = "Der Abruf wartet gerade auf keine Antwort"
+TOO_MANY_SYNCS = f"Höchstens {RATE_LIMIT} Abrufe je Bankverbindung und Stunde"
+SYNC_FAILED = "Der Abruf ist gerade nicht möglich"
+
+
+class SyncRpc:
+    """Die Abrufe eines Nutzers (D9.3a). Jede Anfrage nennt ihn, ``BankSyncs`` prueft den
+    Besitz. PIN und TAN kommen als ``SecretStr`` und gehen als ``Secret`` weiter (BANK-04); wie
+    ``ConnectionRpc`` faengt jeder Handler selbst, das Log nennt nur den Typ einer Ausnahme."""
+
+    def __init__(self, syncs: BankSyncs) -> None:
+        self._syncs = syncs
+
+    def start(self, request: BankSyncStartRequestV1) -> BankSyncReplyV1:
+        return self._one(
+            "bank.sync.start",
+            lambda: self._syncs.start(
+                request.user_id,
+                request.connection_id,
+                pin=Secret(request.pin.get_secret_value()),
+            ),
+        )
+
+    def answer(self, request: BankSyncAnswerRequestV1) -> BankSyncReplyV1:
+        tan = request.tan
+        return self._one(
+            "bank.sync.answer",
+            lambda: self._syncs.answer(
+                request.user_id,
+                request.sync_id,
+                tan=None if tan is None else Secret(tan.get_secret_value()),
+            ),
+        )
+
+    def cancel(self, request: BankSyncRefRequestV1) -> BankSyncReplyV1:
+        return self._one(
+            "bank.sync.cancel", lambda: self._syncs.cancel(request.user_id, request.sync_id)
+        )
+
+    def status(self, request: BankSyncRefRequestV1) -> BankSyncReplyV1:
+        return self._one(
+            "bank.sync.status", lambda: self._syncs.status(request.user_id, request.sync_id)
+        )
+
+    @staticmethod
+    def _one(name: str, work: Callable[[], BankSyncV1]) -> BankSyncReplyV1:
+        try:
+            return BankSyncReplyV1(sync=work())
+        except ConnectionNotFound:
+            error = RpcErrorV1(code="not_found", message=NOT_FOUND)
+        except UnknownSync:
+            error = RpcErrorV1(code="not_found", message=SYNC_NOT_FOUND)
+        except ConnectionEnded:
+            error = RpcErrorV1(code="archived", message=ENDED)
+        except AlreadyRunning:
+            error = RpcErrorV1(code="conflict", message=RUNNING)
+        except NotWaiting:
+            error = RpcErrorV1(code="conflict", message=NOT_WAITING)
+        except TooManySyncs:
+            error = RpcErrorV1(code="rate_limited", message=TOO_MANY_SYNCS)
+        except ConnectionRejected as e:
+            error = RpcErrorV1(code="invalid", message=str(e))
+        except Exception as e:
+            log.error("%s: Anfrage nicht beantwortet (%s)", name, type(e).__name__)
+            error = RpcErrorV1(code="internal", message=SYNC_FAILED)
+        return BankSyncReplyV1(error=error)

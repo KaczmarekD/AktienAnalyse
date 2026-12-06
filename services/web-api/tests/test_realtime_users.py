@@ -175,6 +175,36 @@ class TestTopics:
             _publish(client, "ranking")
             assert [e["topic"] for e in _until_pong(ws)] == ["ranking"]
 
+    def test_the_progress_of_a_bank_sync_only_to_its_owner(self):
+        """D9.3a: fluechtig (ohne seq), nur an ``user:<id>``, ohne den Nutzer im Inhalt."""
+        from va_contracts import new_envelope
+        from va_contracts.bank import BankChallengeV1, BankSyncV1
+        from va_contracts.events.v1 import BANK_SYNC_PROGRESSED, BankSyncProgressedV1
+        from va_web_api.events import sync_progress
+
+        sent: list[EventMessage] = []
+
+        class Recorder:
+            def publish(self, message: EventMessage) -> None:
+                sent.append(message)
+
+        sync = BankSyncV1(
+            sync_id="a" * 32,
+            connection_id=3,
+            state="challenge",
+            changed_at=datetime(2026, 12, 6, 9, tzinfo=UTC),
+            challenge=BankChallengeV1(kind="decoupled", text="Bitte in der App freigeben"),
+        )
+        data = BankSyncProgressedV1(user_id=7, sync=sync)
+        sync_progress(Recorder())(new_envelope(BANK_SYNC_PROGRESSED, data, source="va/test"))
+        [message] = sent
+        assert (message.topic, message.type, message.seq) == (
+            "user:7",
+            BANK_SYNC_PROGRESSED.type,
+            None,
+        )
+        assert message.data == sync.model_dump(mode="json")
+
     def test_lan_transition_gets_no_user_topic(self, make_client):
         client = make_client(SETTINGS.model_copy(update={"auth_required": False}))
         with _connect(client, None) as ws:

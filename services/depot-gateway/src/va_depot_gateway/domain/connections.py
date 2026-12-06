@@ -15,7 +15,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from datetime import datetime
 
-    from va_contracts.bank import AccountKind, ConnectionStatus
+    from va_contracts.bank import AccountKind, ConnectionStatus, SyncFailReason, SyncState
 
 # Aktive Verbindungen je Nutzer; mehr braucht niemand, und jede kann einen Abruf mit PIN starten
 MAX_ACTIVE = 20
@@ -61,13 +61,33 @@ class StatusChange:
 
 
 @dataclass(frozen=True)
+class SyncEvent:
+    """D9.3a: ein Zustand eines Abrufs, ohne Geheimnisse."""
+
+    state: SyncState
+    reason: SyncFailReason | None
+    at: datetime
+
+
+@dataclass(frozen=True)
+class SyncLog:
+    """D9.3a: ein Abruf mit seinen Zustaenden, aelteste zuerst."""
+
+    sync_id: str
+    started_at: datetime
+    events: tuple[SyncEvent, ...] = ()
+
+
+@dataclass(frozen=True)
 class ConnectionHistory:
-    """Eine Verbindung mit allen Namen, Status und Konten, aelteste zuerst (Datenexport)."""
+    """Eine Verbindung mit allen Namen, Status und Konten, seit D9.3a mit ihren Abrufen, aelteste
+    zuerst (Datenexport)."""
 
     connection: Connection
     labels: tuple[Label, ...]
     statuses: tuple[StatusChange, ...]
     accounts: tuple[Account, ...]
+    syncs: tuple[SyncLog, ...] = ()
 
 
 class ConnectionNotFound(LookupError):
@@ -84,6 +104,11 @@ class DuplicateConnection(Exception):
 
 class ConnectionRejected(ValueError):
     """Die Verbindung laesst sich nicht anlegen; die Meldung ist der Grund fuer den Nutzer."""
+
+
+class TooManySyncs(Exception):
+    """D9.3a: zu viele Abrufe dieser Verbindung in der letzten Stunde (falsche PINs sperren den
+    Zugang bei der Bank)."""
 
 
 def same_login(a: str, b: str) -> bool:

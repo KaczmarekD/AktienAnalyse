@@ -1,8 +1,8 @@
 """Loeschen der Bankverbindungen einer Person (D9.1, ADR-0012, nutzer.md).
 
 Bankverbindungen werden sonst nur beendet. Auf ausdruecklichen Wunsch einer Person loescht die
-SQL-Funktion ``bank.erase_user`` (Migration 0041) alle ihre Zeilen in ``bank``, Events mit ihr
-in der Outbox eingeschlossen; die anderer bleiben. ``src.erase_user`` ruft sie auf, ohne ``va_depot_gateway`` zu importieren. Nur der
+SQL-Funktion ``bank.erase_user`` (Migration 0041, seit 0042 mit den Abrufen) alle ihre Zeilen
+in ``bank``, Events mit ihr in der Outbox eingeschlossen; die anderer bleiben. ``src.erase_user`` ruft sie auf, ohne ``va_depot_gateway`` zu importieren. Nur der
 Besitzer der Tabellen darf sie ausfuehren; der Schutz ist danach wieder an.
 """
 
@@ -23,7 +23,13 @@ from va_depot_gateway.application.connections import Connections
 T0 = datetime(2026, 12, 6, 9, 0, tzinfo=UTC)
 ANNA, BEN = 1, 2
 BANK = SourceInfoV1(id="fake-bank", name="Testbank", kind="bank", auth="pin_tan", capabilities=[])
-DEPENDENTS = ("connection_version", "connection_status", "connection_state", "account")
+DEPENDENTS = (
+    "connection_version",
+    "connection_status",
+    "connection_state",
+    "account",
+    "sync_run",
+)
 
 
 def _fill(bank_engine: Engine, owner: int) -> None:
@@ -46,7 +52,23 @@ def _fill(bank_engine: Engine, owner: int) -> None:
             ),
             {"id": first.id, "key": f"{owner:064x}", "at": T0},
         )
-        # Heute sendet depot-gateway nichts; ein kuenftiges Event mit Nutzer geht mit
+        # D9.3a: ein Abruf mit zwei Zustaenden
+        sync_id = f"{owner:032x}"
+        conn.execute(
+            text(
+                "INSERT INTO bank.sync_run (id, connection_id, user_id, started_at)"
+                " VALUES (:sync, :id, :owner, :at)"
+            ),
+            {"sync": sync_id, "id": first.id, "owner": owner, "at": T0},
+        )
+        for state in ("started", "done"):
+            conn.execute(
+                text(
+                    "INSERT INTO bank.sync_event (sync_id, state, at) VALUES (:sync, :state, :at)"
+                ),
+                {"sync": sync_id, "state": state, "at": T0},
+            )
+        # Heute sendet depot-gateway nichts ueber die Outbox; ein Event mit Nutzer geht mit
         for field in ("user_id", "owner_user_id"):
             conn.execute(
                 text(
@@ -63,6 +85,8 @@ def _rows(engine: Engine, owner: int) -> dict[str, int]:
     connections = "SELECT id FROM bank.connection WHERE owner_user_id = :id"
     queries = {
         "connection": "owner_user_id = :id",
+        "sync_event": "sync_id IN (SELECT id FROM bank.sync_run WHERE connection_id IN"
+        f" ({connections}))",
         "outbox": "payload -> 'data' ->> 'owner_user_id' = CAST(:id AS text)"
         " OR payload -> 'data' ->> 'user_id' = CAST(:id AS text)",
     } | dict.fromkeys(DEPENDENTS, f"connection_id IN ({connections})")
@@ -88,6 +112,7 @@ def test_all_rows_of_the_person_and_only_them(engine, bank_engine):
     assert erased["bank.connection"] == 2
     assert erased["bank.connection_version"] == 3
     assert erased["bank.outbox"] == 2
+    assert (erased["bank.sync_run"], erased["bank.sync_event"]) == (1, 2)
     assert set(_rows(engine, ANNA).values()) == {0}
     assert _rows(engine, BEN) == ben
 
@@ -99,7 +124,7 @@ def test_a_person_without_connections(engine):
 def test_the_protection_is_back_on(engine, bank_engine):
     _fill(bank_engine, BEN)
     erase_bank(engine, ANNA)
-    for table in ("connection", "outbox", *DEPENDENTS):
+    for table in ("connection", "outbox", "sync_event", *DEPENDENTS):
         with pytest.raises(DBAPIError), engine.begin() as conn:
             conn.execute(text(f"DELETE FROM bank.{table}"))
 

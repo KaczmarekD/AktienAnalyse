@@ -129,7 +129,7 @@ Docker-Netz des Projekts, nur `frontend` hat einen Port im LAN.
 | `scoring` | `va-scoring` | wie oben | Bewertung, Scoring-Profile, Vorschau |
 | `notification` | `va-notification` | wie oben | Mails über SMTP: Report, Bestätigungen (D1.6), Depotberichte (D7.5), Sofortmeldungen (D7.7); Healthchecks.io |
 | `portfolio` | `va-portfolio` | wie oben | Depots (D3.1), ihre Bewertung (D3.4) und Hinweise (D5), News der Depots (D6.4), Inhalt der Depotberichte (D7.4) |
-| `depot-gateway` | `va-depot-gateway` | `db`, `nats`, `migrate` | liest fremde Dateiformate (seit D8.3), Bankverbindungen (seit D9.1, Rolle `va_bank`), nur für das web-api |
+| `depot-gateway` | `va-depot-gateway` | `db`, `nats`, `migrate` | liest fremde Dateiformate (seit D8.3), Bankverbindungen (seit D9.1, Rolle `va_bank`), Abrufe (seit D9.3a, noch ohne Bank), nur für das web-api |
 | `web-api` | `va-web-api` | `db`, `nats`, `migrate` | REST, WebSocket, Anmeldung, [Zeitpläne](#zeitpläne), Watchdog |
 | `frontend` | `va-frontend` | `web-api` | UI (nginx), Port 8080 |
 | `value-analyzer` | `value-analyzer` | `db` | Batch und Werkzeuge, nur mit Profil `run` |
@@ -330,7 +330,7 @@ make up            # migrate läuft zuerst, dann starten die geänderten Dienste
 
 Das Volume `./data` verdeckt die Fallback-CSV im Image, neue Fassungen kommen deshalb mit
 `git pull`. Neue Variablen nennt `.env.example`. Ändert `git pull` die Rechte in
-`docker/nats/nats.conf` (etwa D3.1, D3.4, D6.3, D7.3, D7.4, D8.3), danach
+`docker/nats/nats.conf` (etwa D3.1, D3.4, D6.3, D7.3, D7.4, D8.3, D9.3a), danach
 `docker compose restart nats`: NATS liest die Datei nur beim Start, `make up` startet den
 Container nicht neu, wenn sich nur die Datei ändert.
 

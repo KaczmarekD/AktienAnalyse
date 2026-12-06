@@ -10,19 +10,23 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, SecretStr
 
 from va_contracts.bank import (
+    MAX_SECRET,
     SOURCE_ID_PATTERN,
     AccountKind,
     BankLabelV1,
     BankStatusV1,
+    ChallengeKind,
     ConnectionLabel,
     ConnectionStatus,
     LoginName,
     SourceAuth,
     SourceCapability,
     SourceKind,
+    SyncFailReason,
+    SyncState,
 )
 from va_contracts.events.v1.ranking import ValueTrapReason
 from va_contracts.news import NewsKind, NewsMatchedBy, NewsRelevance
@@ -1070,12 +1074,80 @@ class RenameBankConnection(_Model):
     label: ConnectionLabel
 
 
+class BankSyncEvent(_Model):
+    """D9.3a: ein Zustand eines Abrufs ab ``at`` (Datenexport), ohne Geheimnisse."""
+
+    state: SyncState
+    reason: SyncFailReason | None
+    at: datetime
+
+
+class BankSyncLog(_Model):
+    """D9.3a: ein Abruf mit seinen Zustaenden, aelteste zuerst (Datenexport)."""
+
+    sync_id: str
+    started_at: datetime
+    events: list[BankSyncEvent]
+
+
 class BankConnectionExport(_Model):
-    """D9.1: eine Verbindung mit allen Namen, Status und Konten, aelteste zuerst (Datenexport)."""
+    """D9.1: eine Verbindung mit allen Namen, Status und Konten, aelteste zuerst (Datenexport).
+    Seit D9.3a mit den Abrufen (``syncs``)."""
 
     connection: BankConnection
     labels: list[BankLabelV1]
     statuses: list[BankStatusV1]
+    accounts: list[BankAccount]
+    syncs: list[BankSyncLog] = Field(default_factory=list)
+
+
+# D9.3a: PIN und TAN; ``SecretStr`` zeigt sich in ``repr`` und Logs als ``**********``
+BankSecret = Annotated[SecretStr, Field(min_length=1, max_length=MAX_SECRET)]
+
+
+class StartBankSync(_Model):
+    """D9.3a: die PIN fuer genau diesen Abruf (BANK-04). Sie geht nur an depot-gateway und wird
+    nirgends gespeichert; ein 422 wiederholt sie nicht."""
+
+    pin: BankSecret
+
+
+class AnswerBankSync(_Model):
+    """D9.3a: die TAN; ohne TAN (``null``) „in der App freigegeben, bitte pruefen“."""
+
+    tan: BankSecret | None = None
+
+
+class BankChallenge(_Model):
+    """D9.3a: Die Bank verlangt eine Freigabe: in der App (``decoupled``) oder per TAN.
+
+    ``number`` zaehlt die Freigaben des Abrufs (eine neue hat eine neue Frist), ``deadline`` ist
+    die Frist laut Bank. ``polling``: depot-gateway fragt selbst nach, ob freigegeben ist; sonst
+    bestaetigt der Nutzer die Freigabe (``POST /bank/syncs/{id}/tan`` ohne TAN). ``image``: bei
+    chipTAN QR das Bild als PNG in Base64, nur in ``GET /bank/syncs/{id}``."""
+
+    kind: ChallengeKind
+    text: str
+    deadline: datetime | None
+    number: int
+    polling: bool
+    has_image: bool
+    image: str | None
+
+
+class BankSync(_Model):
+    """D9.3a: Stand eines Abrufs (BANK-07): ``started`` (verbinden, abrufen), ``challenge``
+    (Freigabe noetig), ``done``, ``failed`` (mit ``reason`` und ``text``) oder ``cancelled``.
+    ``accounts`` sind die Depotkonten des Abrufs, nur maskiert und nur bei ``done``. Ohne
+    Geheimnisse."""
+
+    sync_id: str
+    connection_id: int
+    state: SyncState
+    changed_at: datetime
+    challenge: BankChallenge | None
+    reason: SyncFailReason | None
+    text: str | None
     accounts: list[BankAccount]
 
 

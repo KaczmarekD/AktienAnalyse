@@ -17,7 +17,7 @@ from __future__ import annotations
 import logging
 import threading
 import warnings
-from datetime import UTC, date, datetime
+from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
 
@@ -31,7 +31,9 @@ from va_depot_gateway.adapters.fints import (
     DKB,
     FintsDepotSource,
     ForbiddenSegment,
+    Pace,
     fints_client,
+    pace,
 )
 from va_depot_gateway.adapters.state import StateCipher
 from va_depot_gateway.application.ports import (
@@ -485,3 +487,102 @@ class TestSecrets:
             assert bank.PIN not in text
             assert bank.LOGIN not in text
             assert KEY not in text
+
+
+class TestSyncInTheService:
+    """D9.3a: was depot-gateway fuer den Abruf im Dienst braucht."""
+
+    def test_the_app_release_carries_the_pace_of_the_bank(self, bank):
+        """Das Verfahren 940 erlaubt automatische Statusabfragen alle 2 s."""
+        step = _source(bank).start(SyncHandle("s1", 7), _request(bank))
+        assert isinstance(step, Challenge)
+        assert step.poll == timedelta(seconds=2)
+
+    def test_a_tan_has_no_pace(self, make_bank):
+        bank = make_bank(tan_mode="chiptan")
+        step = _source(bank).start(SyncHandle("s1", 7), _request(bank))
+        assert isinstance(step, Challenge)
+        assert (step.kind, step.poll) == ("tan", None)
+
+    @pytest.mark.parametrize(
+        ("allowed", "seconds", "expected"),
+        [
+            (True, 2, timedelta(seconds=2)),
+            (True, None, timedelta(seconds=3)),  # ohne Angabe der Standard
+            (True, 0, timedelta(seconds=3)),
+            (True, 999, timedelta(seconds=60)),  # begrenzt
+            (False, 2, None),  # die Bank erlaubt kein Nachfragen: der Nutzer bestaetigt
+            (None, 2, None),
+        ],
+    )
+    def test_the_pace_only_when_the_bank_allows_it(self, allowed, seconds, expected):
+        class Parameters:
+            automated_polling_allowed = allowed
+            wait_before_first_poll = seconds
+            wait_before_next_poll = seconds
+            decoupled_max_poll_number = 7
+
+        assert pace(Parameters()) == Pace(expected, expected, 7)
+
+    @pytest.mark.parametrize(("limit", "expected"), [(5, 5), (0, 0), (None, None), (-1, None)])
+    def test_the_limit_also_without_automatic_polling(self, limit, expected):
+        """Die Hoechstzahl gilt auch fuer die Bestaetigungen des Nutzers."""
+
+        class Parameters:
+            automated_polling_allowed = False
+            decoupled_max_poll_number = limit
+
+        assert pace(Parameters()) == Pace(None, None, expected)
+
+    def test_first_and_next_poll_and_the_limit_of_the_bank(self, make_bank):
+        """Erste Nachfrage nach ``wait_before_first_poll``, dann ``wait_before_next_poll``; von
+        ``decoupled_max_poll_number`` Abfragen bleibt die letzte dem Nutzer (ohne Takt), eine
+        weitere geht nicht hinaus und beendet den Abruf."""
+        bank = make_bank(pending=10, pace=(5, 2, 3))
+        source = _source(bank)
+        handle = SyncHandle("s1", 7)
+        step = source.start(handle, _request(bank))
+        assert isinstance(step, Challenge)
+        assert step.poll == timedelta(seconds=5)
+        number = step.number
+        paces = []
+        for _ in range(3):
+            step = source.resume(handle, None)
+            assert isinstance(step, Challenge)
+            assert step.number == number  # dieselbe Freigabe
+            paces.append(step.poll)
+        assert paces == [timedelta(seconds=2), None, None]
+        queries = sum(message.count("HKTAN") for message in bank.messages)
+        failed = source.resume(handle, None)
+        assert isinstance(failed, SyncFailed)
+        assert failed.reason == "sca_timeout"
+        assert sum(message.count("HKTAN") for message in bank.messages) == queries
+        assert bank.ended == bank.dialogs  # auch dieser Dialog ist beendet
+
+    def test_a_new_approval_starts_counting_again(self, make_bank):
+        """Die Hoechstzahl gilt je Freigabe: Der Abruf des Depots mit eigener Freigabe hat
+        wieder alle Abfragen."""
+        bank = make_bank(pending=1, wpd_needs_tan=True, pace=(5, 2, 3))
+        source = _source(bank)
+        handle = SyncHandle("s1", 7)
+        step = source.start(handle, _request(bank))
+        assert isinstance(step, Challenge)
+        step = source.resume(handle, None)  # noch offen
+        assert isinstance(step, Challenge)
+        first = step.number
+        step = source.resume(handle, None)  # freigegeben, das Depot braucht eine eigene
+        assert isinstance(step, Challenge)
+        assert step.number == first + 1
+        assert step.poll == timedelta(seconds=5)
+
+    def test_the_result_names_each_depot_number(self, make_bank):
+        bank = make_bank(
+            tan_mode="none",
+            holdings=(make_bank.FIRST_PART, make_bank.SECOND_PART),
+            depots=(make_bank.DEPOT, "5550001111"),
+        )
+        result = _source(bank).start(SyncHandle("s1", 7), _request(bank))
+        assert isinstance(result, HoldingsResult)
+        assert result.account_numbers == (bank.DEPOT, "5550001111")
+        assert [s.account_ref for s in result.statements] == ["…4321", "…1111"]
+        assert bank.DEPOT not in repr(result)

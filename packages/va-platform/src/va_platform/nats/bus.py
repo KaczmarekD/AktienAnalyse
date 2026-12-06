@@ -559,10 +559,21 @@ def _answer(spec: RpcSpec[Any, Any], handler: Callable[[Any], Any], raw: bytes) 
     try:
         request = spec.request.model_validate_json(raw)
     except ValidationError as e:
-        reply = spec.reply(error=RpcErrorV1(code="invalid", message=str(e)))
+        reply = spec.reply(error=RpcErrorV1(code="invalid", message=invalid_message(e)))
     else:
         reply = answer_request(spec, handler, request)
     return reply.model_dump_json().encode()
+
+
+def invalid_message(error: ValidationError) -> str:
+    """Was an einer Anfrage nicht stimmt, ohne ihre Eingaben (D9.3a): ``str`` eines
+    ``ValidationError`` zitiert sie, bei einem fehlenden Feld die ganze Anfrage, also auch eine
+    PIN. Hier nur Ort und Art je Fehler."""
+    parts = [
+        f"{'.'.join(str(part) for part in item['loc']) or '(Anfrage)'}: {item['type']}"
+        for item in error.errors(include_url=False, include_input=False, include_context=False)
+    ]
+    return "Anfrage ungueltig: " + "; ".join(parts)
 
 
 def _too_large(spec: RpcSpec[Any, Any], size: int, limit: int) -> bytes:

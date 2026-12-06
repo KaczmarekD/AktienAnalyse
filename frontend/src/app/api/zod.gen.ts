@@ -67,6 +67,15 @@ export const zAllocation = z.object({
 });
 
 /**
+ * AnswerBankSync
+ *
+ * D9.3a: die TAN; ohne TAN (``null``) „in der App freigegeben, bitte pruefen“.
+ */
+export const zAnswerBankSync = z.object({
+  tan: z.null().optional(),
+});
+
+/**
  * BankAccount
  *
  * D9.1: ein Konto einer Bankverbindung, nur maskiert (``…4711``).
@@ -76,6 +85,26 @@ export const zBankAccount = z.object({
   id: z.int(),
   kind: z.enum(['depot', 'cash']),
   masked: z.string(),
+});
+
+/**
+ * BankChallenge
+ *
+ * D9.3a: Die Bank verlangt eine Freigabe: in der App (``decoupled``) oder per TAN.
+ *
+ * ``number`` zaehlt die Freigaben des Abrufs (eine neue hat eine neue Frist), ``deadline`` ist
+ * die Frist laut Bank. ``polling``: depot-gateway fragt selbst nach, ob freigegeben ist; sonst
+ * bestaetigt der Nutzer die Freigabe (``POST /bank/syncs/{id}/tan`` ohne TAN). ``image``: bei
+ * chipTAN QR das Bild als PNG in Base64, nur in ``GET /bank/syncs/{id}``.
+ */
+export const zBankChallenge = z.object({
+  deadline: z.iso.datetime({ offset: true }).nullable(),
+  has_image: z.boolean(),
+  image: z.string().nullable(),
+  kind: z.enum(['decoupled', 'tan']),
+  number: z.int(),
+  polling: z.boolean(),
+  text: z.string(),
 });
 
 /**
@@ -130,15 +159,58 @@ export const zBankStatusV1 = z.object({
 });
 
 /**
+ * BankSync
+ *
+ * D9.3a: Stand eines Abrufs (BANK-07): ``started`` (verbinden, abrufen), ``challenge``
+ * (Freigabe noetig), ``done``, ``failed`` (mit ``reason`` und ``text``) oder ``cancelled``.
+ * ``accounts`` sind die Depotkonten des Abrufs, nur maskiert und nur bei ``done``. Ohne
+ * Geheimnisse.
+ */
+export const zBankSync = z.object({
+  accounts: z.array(zBankAccount),
+  challenge: zBankChallenge.nullable(),
+  changed_at: z.iso.datetime({ offset: true }),
+  connection_id: z.int(),
+  reason: z.enum(['auth', 'sca_timeout', 'unsupported', 'bank_error', 'parse_error']).nullable(),
+  state: z.enum(['started', 'challenge', 'done', 'failed', 'cancelled']),
+  sync_id: z.string(),
+  text: z.string().nullable(),
+});
+
+/**
+ * BankSyncEvent
+ *
+ * D9.3a: ein Zustand eines Abrufs ab ``at`` (Datenexport), ohne Geheimnisse.
+ */
+export const zBankSyncEvent = z.object({
+  at: z.iso.datetime({ offset: true }),
+  reason: z.enum(['auth', 'sca_timeout', 'unsupported', 'bank_error', 'parse_error']).nullable(),
+  state: z.enum(['started', 'challenge', 'done', 'failed', 'cancelled']),
+});
+
+/**
+ * BankSyncLog
+ *
+ * D9.3a: ein Abruf mit seinen Zustaenden, aelteste zuerst (Datenexport).
+ */
+export const zBankSyncLog = z.object({
+  events: z.array(zBankSyncEvent),
+  started_at: z.iso.datetime({ offset: true }),
+  sync_id: z.string(),
+});
+
+/**
  * BankConnectionExport
  *
  * D9.1: eine Verbindung mit allen Namen, Status und Konten, aelteste zuerst (Datenexport).
+ * Seit D9.3a mit den Abrufen (``syncs``).
  */
 export const zBankConnectionExport = z.object({
   accounts: z.array(zBankAccount),
   connection: zBankConnection,
   labels: z.array(zBankLabelV1),
   statuses: z.array(zBankStatusV1),
+  syncs: z.array(zBankSyncLog).optional(),
 });
 
 /**
@@ -1638,6 +1710,16 @@ export const zInstrument = z.object({
 });
 
 /**
+ * StartBankSync
+ *
+ * D9.3a: die PIN fuer genau diesen Abruf (BANK-04). Sie geht nur an depot-gateway und wird
+ * nirgends gespeichert; ein 422 wiederholt sie nicht.
+ */
+export const zStartBankSync = z.object({
+  pin: z.string().min(1).max(64),
+});
+
+/**
  * TargetAllocationV1
  *
  * Zielallokation je Anlageklasse (DEP-10, HIN-A01), zusammen 100 %; leer heisst ohne Ziel.
@@ -1758,6 +1840,15 @@ export const zValueHistoryV1 = z.object({
 });
 
 /**
+ * AnswerBankSync
+ *
+ * D9.3a: die TAN; ohne TAN (``null``) „in der App freigegeben, bitte pruefen“.
+ */
+export const zAnswerBankSyncWritable = z.object({
+  tan: z.string().min(1).max(64).nullish(),
+});
+
+/**
  * Response List Users
  *
  * Successful Response
@@ -1869,12 +1960,52 @@ export const zEndConnectionPath = z.object({
  */
 export const zEndConnectionResponse = zBankConnection;
 
+export const zStartSyncBody = zStartBankSync;
+
+export const zStartSyncPath = z.object({
+  connection_id: z.int().gte(1).lte(9223372036854776000),
+});
+
+/**
+ * Successful Response
+ */
+export const zStartSyncResponse = zBankSync;
+
 /**
  * Response Bank Sources
  *
  * Successful Response
  */
 export const zBankSourcesResponse = z.array(zBankSource);
+
+export const zGetSyncPath = z.object({
+  sync_id: z.string().regex(/^[0-9a-f]{32}$/),
+});
+
+/**
+ * Successful Response
+ */
+export const zGetSyncResponse = zBankSync;
+
+export const zCancelSyncPath = z.object({
+  sync_id: z.string().regex(/^[0-9a-f]{32}$/),
+});
+
+/**
+ * Successful Response
+ */
+export const zCancelSyncResponse = zBankSync;
+
+export const zAnswerSyncBody = zAnswerBankSyncWritable;
+
+export const zAnswerSyncPath = z.object({
+  sync_id: z.string().regex(/^[0-9a-f]{32}$/),
+});
+
+/**
+ * Successful Response
+ */
+export const zAnswerSyncResponse = zBankSync;
 
 export const zListDepotsQuery = z.object({
   include_archived: z.boolean().optional().default(false),

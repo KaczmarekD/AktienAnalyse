@@ -10,6 +10,7 @@ from ...base import Contract
 from .payloads import (
     AlertRaisedV1,
     AnalysisCompletedV1,
+    BankSyncProgressedV1,
     CoverageChangedV1,
     CoverageFetchedV1,
     DepotChangedV1,
@@ -19,6 +20,7 @@ from .payloads import (
     DigestSentV1,
     EmailConfirmationRequestedV1,
     FetchProgressedV1,
+    HoldingsFetchedV1,
     NewsCollectedV1,
     NewsMatchedV1,
     NewsRequestedV1,
@@ -132,6 +134,13 @@ DIGEST_PREPARED = EventSpec(
     "portfolio.digest.prepared", DigestPreparedV1, private=True, max_age=timedelta(hours=24)
 )
 
+# D9.3a: Abruf bei der Bank. Fortschritt fluechtig an das web-api, Bestaende privat an portfolio;
+# portfolio darf sie bis zu 24 h spaeter verarbeiten (Neustart), danach wiederholt der Nutzer
+BANK_SYNC_PROGRESSED = EventSpec("bank.sync.progressed", BankSyncProgressedV1, volatile=True)
+HOLDINGS_FETCHED = EventSpec(
+    "bank.holdings.fetched", HoldingsFetchedV1, private=True, max_age=timedelta(hours=24)
+)
+
 EVENTS: dict[str, EventSpec[Any]] = {
     spec.type: spec
     for spec in (
@@ -160,6 +169,8 @@ EVENTS: dict[str, EventSpec[Any]] = {
         DIGEST_RUN_FAILED,
         DIGEST_PREPARED,
         DIGEST_SENT,
+        BANK_SYNC_PROGRESSED,
+        HOLDINGS_FETCHED,
     )
 }
 

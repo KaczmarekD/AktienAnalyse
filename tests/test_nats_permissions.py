@@ -345,7 +345,9 @@ class TestPrivateStream:
 
         _run(scenario)
 
-    @pytest.mark.parametrize("service", ["market-data", "scoring", "web-api", "portfolio"])
+    @pytest.mark.parametrize(
+        "service", ["market-data", "scoring", "web-api", "portfolio", "depot-gateway"]
+    )
     def test_nobody_else_reads_the_private_stream(self, service):
         async def scenario() -> None:
             async with Connection("web-api") as web:
@@ -605,18 +607,23 @@ class SpyRpc:
 
 
 class TestBank:
-    """D8.3: depot-gateway empfaengt nur ``rpc.va.bank.>`` und sendet nur Antworten, ohne
-    Stream und ohne Events; fragen darf dort nur das web-api. Eine Nachricht, die JetStream an
+    """D8.3: depot-gateway empfaengt nur ``rpc.va.bank.>`` und sendet Antworten, ohne Consumer;
+    fragen darf dort nur das web-api. Eine Nachricht, die JetStream an
     ``rpc.va.bank.file.parse`` zustellt (offen aus D1.5), bewirkt nichts: Ihr fehlt die
-    gueltige Signatur, und eine wiederholte Signatur gilt nicht noch einmal."""
+    gueltige Signatur, und eine wiederholte Signatur gilt nicht noch einmal.
+
+    Seit D9.3a sendet es den abgerufenen Bestand nach VA_PRIVATE und den Fortschritt fluechtig an
+    das web-api, sonst nichts; das kann auch kein anderer Dienst."""
 
     PARSE = "rpc.va.bank.file.parse"
+    HOLDINGS = "priv.va.bank.holdings.fetched"
+    PROGRESS = "live.va.bank.sync.progressed"
 
-    def test_starts_without_stream_or_consumer(self):
+    def test_starts_with_the_private_stream_only(self):
         from va_platform.nats.bus import NatsBus
 
         def start_and_stop() -> None:
-            bus = NatsBus(url("depot-gateway"), consumers=(), streams=())
+            bus = NatsBus(url("depot-gateway"), consumers=(), streams=("VA_PRIVATE",))
             bus.start()
             bus.close()
 
@@ -656,18 +663,53 @@ class TestBank:
 
         _run(scenario)
 
+    def test_depot_gateway_sends_the_holdings_and_the_progress(self):
+        async def scenario() -> None:
+            async with Connection("web-api") as web:
+                live = await web.nc.subscribe(self.PROGRESS)
+                async with Connection("depot-gateway") as gateway:
+                    js = gateway.nc.jetstream()
+                    ack = await js.publish(self.HOLDINGS, b"{}", timeout=TIMEOUT * 3)
+                    assert ack.stream == "VA_PRIVATE"
+                    await gateway.nc.publish(self.PROGRESS, b"{}")
+                    message = await live.next_msg(timeout=TIMEOUT * 3)
+                    assert message.data == b"{}"
+                    assert not await gateway.violations()
+                assert not await web.violations()
+
+        _run(scenario)
+
+    @pytest.mark.parametrize("service", SERVICES)
+    def test_nobody_else_sends_them(self, service):
+        async def scenario() -> None:
+            async with Connection(service) as c:
+                with pytest.raises(Exception):  # noqa: B017, PT011 - kein PubAck
+                    await c.nc.jetstream().publish(self.HOLDINGS, b"{}", timeout=TIMEOUT)
+                await c.nc.publish(self.PROGRESS, b"{}")
+                assert len(await c.violations()) == 2
+
+        _run(scenario)
+
     @pytest.mark.parametrize(
         "subject",
         [
             "va.screening.run.failed",
-            "priv.va.bank.holdings.fetched",
+            "va.bank.holdings.fetched",
+            "priv.va.identity.email_confirmation.requested",
+            "priv.va.portfolio.digest.prepared",
+            "priv.va.bank.other",
             "rpc.va.portfolio.depots.list",
-            "live.va.bank.sync.progressed",
+            "live.va.marketdata.prices",
+            "live.va.bank.other",
             "$JS.API.INFO",
             "$JS.API.STREAM.CREATE.VA_EVENTS",
+            "$JS.API.STREAM.UPDATE.VA_PRIVATE",
+            "$JS.API.STREAM.MSG.GET.VA_PRIVATE",
+            "$JS.API.CONSUMER.CREATE.VA_PRIVATE.depot-gateway",
+            "$JS.API.CONSUMER.DURABLE.CREATE.VA_PRIVATE.depot-gateway",
         ],
     )
-    def test_depot_gateway_sends_nothing_but_answers(self, subject):
+    def test_depot_gateway_sends_nothing_else(self, subject):
         async def scenario() -> None:
             async with Connection("depot-gateway") as c:
                 await c.nc.publish(subject, b"{}")
@@ -683,14 +725,25 @@ class TestBank:
 
         from va_contracts.rpc.v1 import BANK_FILE_PARSE, BankFileParseRequestV1
         from va_depot_gateway.adapters.memory import MemoryConnectionStore
+        from va_depot_gateway.application.bank_syncs import BankSyncs
         from va_depot_gateway.application.connections import Connections
-        from va_depot_gateway.entrypoints.rpc import ConnectionRpc
+        from va_depot_gateway.entrypoints.rpc import ConnectionRpc, SyncRpc
         from va_depot_gateway.entrypoints.service import QUEUE, wire
         from va_platform.nats.bus import NatsBus
         from va_platform.signing import RpcKey
 
         spy = SpyRpc()
         connections = ConnectionRpc(Connections(MemoryConnectionStore(), []))  # D9.1
+        syncs = SyncRpc(  # D9.3a
+            BankSyncs(
+                MemoryConnectionStore(),
+                [],
+                account_keys=None,
+                progress=lambda _: None,
+                holdings=lambda _: None,
+                executor=lambda _: None,
+            )
+        )
         csv = b"Bestand;Name;ISIN\r\n1;SAP SE;DE0007164600\r\n"
         request = BankFileParseRequestV1(source="file-portfolio-performance", content=csv)
         payload = request.model_dump_json().encode()
@@ -704,6 +757,7 @@ class TestBank:
                     gateway,
                     spy,  # type: ignore[arg-type]
                     connections,
+                    syncs,
                     RpcKey(BANK_KEY),
                 )
                 async with Connection("web-api") as web:

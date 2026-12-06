@@ -20,7 +20,7 @@ from __future__ import annotations
 from datetime import date, datetime
 from typing import Annotated, Literal
 
-from pydantic import Field
+from pydantic import ConfigDict, Field
 
 from .base import Contract, PositiveId
 from .portfolio import MAX_LINES, MAX_NAME, MAX_TEXT, Amount, HoldingUnit, Quantity
@@ -50,6 +50,15 @@ MAX_LOGIN = 64
 LOGIN_NAME_PATTERN = r"^[^\x00-\x20\x7f](?:[^\x00-\x1f\x7f]*[^\x00-\x20\x7f])?$"
 LoginName = Annotated[str, Field(min_length=1, max_length=MAX_LOGIN, pattern=LOGIN_NAME_PATTERN)]
 ConnectionLabel = Annotated[str, Field(min_length=1, max_length=MAX_NAME)]
+
+# D9.3a: Abrufe
+SyncState = Literal["started", "challenge", "done", "failed", "cancelled"]
+SyncFailReason = Literal["auth", "sca_timeout", "unsupported", "bank_error", "parse_error"]
+ChallengeKind = Literal["decoupled", "tan"]  # in der App freigeben, TAN eingeben
+SYNC_ID_PATTERN = r"^[0-9a-f]{32}$"
+SyncId = Annotated[str, Field(pattern=SYNC_ID_PATTERN)]
+MAX_CHALLENGE_IMAGE = 256 * 1024  # chipTAN QR als PNG
+MAX_SECRET = 64  # PIN und TAN
 
 
 class SourceInfoV1(Contract):
@@ -98,13 +107,67 @@ class BankStatusV1(Contract):
     at: datetime
 
 
+class BankSyncEventV1(Contract):
+    """D9.3a: ein Zustand eines Abrufs ab ``at`` (Datenexport), ohne Geheimnisse."""
+
+    state: SyncState
+    reason: SyncFailReason | None = None
+    at: datetime
+
+
+class BankSyncLogV1(Contract):
+    """D9.3a: ein Abruf einer Verbindung mit seinen Zustaenden, aelteste zuerst (Datenexport)."""
+
+    sync_id: SyncId
+    started_at: datetime
+    events: list[BankSyncEventV1] = Field(default_factory=list)
+
+
 class BankConnectionExportV1(Contract):
     """D9.1: eine Verbindung mit allen Namen, Status und Konten, aelteste zuerst (NUT-12).
-    Ohne den Zustand der Bank-Sitzung: Er ist verschluesselt und ohne Schluessel nicht lesbar."""
+    Ohne den Zustand der Bank-Sitzung: Er ist verschluesselt und ohne Schluessel nicht lesbar.
+    Seit D9.3a mit den Abrufen (``syncs``)."""
 
     connection: BankConnectionV1
     labels: list[BankLabelV1] = Field(default_factory=list)
     statuses: list[BankStatusV1] = Field(default_factory=list)
+    accounts: list[BankAccountV1] = Field(default_factory=list)
+    syncs: list[BankSyncLogV1] = Field(default_factory=list)
+
+
+class BankChallengeV1(Contract):
+    """D9.3a: Die Bank verlangt eine Freigabe, in der App (``decoupled``) oder per TAN.
+
+    ``number``: die wievielte Freigabe des Abrufs; eine neue hat eine neue Frist. ``deadline``:
+    Frist laut Bank, falls sie eine nennt. ``polling``: depot-gateway fragt selbst bei der Bank
+    nach, ob freigegeben ist; sonst bestaetigt der Nutzer die Freigabe. ``image``: bei chipTAN
+    QR das Bild (PNG, Base64), nur in der Antwort auf ``bank.sync.status``; ``has_image`` sagt,
+    ob es eines gibt (der Fortschritt traegt es nicht)."""
+
+    model_config = ConfigDict(ser_json_bytes="base64", val_json_bytes="base64")
+
+    kind: ChallengeKind
+    text: Annotated[str, Field(max_length=MAX_TEXT)] = ""
+    deadline: datetime | None = None
+    number: int = Field(default=1, ge=1)
+    polling: bool = False
+    has_image: bool = False
+    image: bytes | None = Field(default=None, max_length=MAX_CHALLENGE_IMAGE)
+
+
+class BankSyncV1(Contract):
+    """D9.3a: Stand eines Abrufs (BANK-07), ohne Geheimnisse.
+
+    ``challenge`` nur im Zustand ``challenge``, ``reason`` und ``text`` nur bei ``failed``,
+    ``accounts`` (die Depotkonten des Abrufs, nur maskiert) nur bei ``done``."""
+
+    sync_id: SyncId
+    connection_id: PositiveId
+    state: SyncState
+    changed_at: datetime
+    challenge: BankChallengeV1 | None = None
+    reason: SyncFailReason | None = None
+    text: Annotated[str, Field(max_length=MAX_TEXT)] | None = None
     accounts: list[BankAccountV1] = Field(default_factory=list)
 
 
@@ -181,14 +244,22 @@ class HoldingsStatementV1(Contract):
 __all__ = [
     "LOGIN_NAME_PATTERN",
     "MASKED_ACCOUNT_PATTERN",
+    "MAX_CHALLENGE_IMAGE",
     "MAX_LOGIN",
+    "MAX_SECRET",
     "SOURCE_ID_PATTERN",
+    "SYNC_ID_PATTERN",
     "AccountKind",
     "BankAccountV1",
+    "BankChallengeV1",
     "BankConnectionExportV1",
     "BankConnectionV1",
     "BankLabelV1",
     "BankStatusV1",
+    "BankSyncEventV1",
+    "BankSyncLogV1",
+    "BankSyncV1",
+    "ChallengeKind",
     "ConnectionLabel",
     "ConnectionStatus",
     "CurrencyCode",
@@ -204,4 +275,7 @@ __all__ = [
     "StatementHoldingV1",
     "StatementLotV1",
     "StatementRejectV1",
+    "SyncFailReason",
+    "SyncId",
+    "SyncState",
 ]

@@ -25,6 +25,7 @@ from va_contracts import Contract, Envelope, UnknownEventError, new_envelope, pa
 from va_contracts.events.v1 import (
     ALERT_RAISED,
     ANALYSIS_COMPLETED,
+    BANK_SYNC_PROGRESSED,
     COVERAGE_CHANGED,
     COVERAGE_FETCHED,
     DEPOT_CHANGED,
@@ -35,6 +36,7 @@ from va_contracts.events.v1 import (
     EMAIL_CONFIRMATION_REQUESTED,
     EVENTS,
     FETCH_PROGRESSED,
+    HOLDINGS_FETCHED,
     NEWS_COLLECTED,
     NEWS_MATCHED,
     NEWS_REQUESTED,
@@ -397,7 +399,62 @@ def _examples() -> dict[str, Contract]:
         DIGEST_SENT.type: DigestSentV1(
             digest_id=9, subscription_id=4, slot_id=17, attempt=1, owner_user_id=2
         ),
+        BANK_SYNC_PROGRESSED.type: _bank_sync_progressed(),
+        HOLDINGS_FETCHED.type: _holdings_fetched(),
     }
+
+
+def _bank_sync_progressed() -> Contract:
+    """D9.3a: Freigabe in der App noetig, ohne Bild und ohne Geheimnisse."""
+    from va_contracts.bank import BankChallengeV1, BankSyncV1
+    from va_contracts.events.v1 import BankSyncProgressedV1
+
+    challenge = BankChallengeV1(
+        kind="decoupled",
+        text="Bitte in der App freigeben",
+        deadline=datetime(2026, 12, 6, 18, 5, tzinfo=UTC),
+        number=2,
+        polling=True,
+    )
+    sync = BankSyncV1(
+        sync_id="0f" * 16,
+        connection_id=3,
+        state="challenge",
+        changed_at=datetime(2026, 12, 6, 18, 0, tzinfo=UTC),
+        challenge=challenge,
+    )
+    return BankSyncProgressedV1(user_id=2, sync=sync)
+
+
+def _holdings_fetched() -> Contract:
+    """D9.3a: der Bestand eines Depotkontos aus dem Abruf, die Nummer nur maskiert."""
+    from va_contracts.bank import HoldingsStatementV1, StatementHoldingV1
+    from va_contracts.events.v1 import FetchedAccountV1, HoldingsFetchedV1
+
+    statement = HoldingsStatementV1(
+        source="dkb-fints",
+        account_ref="…4321",
+        as_of=date(2026, 12, 6),
+        holdings=[
+            StatementHoldingV1(
+                isin="DE0007164600",
+                name="SAP SE",
+                quantity=Decimal(10),
+                price=Decimal("230.5"),
+                price_currency="EUR",
+                cost_basis=Decimal(1800),
+                cost_basis_currency="EUR",
+            )
+        ],
+    )
+    return HoldingsFetchedV1(
+        sync_id="0f" * 16,
+        user_id=2,
+        connection_id=3,
+        source="dkb-fints",
+        fetched_at=datetime(2026, 12, 6, 18, 1, tzinfo=UTC),
+        accounts=[FetchedAccountV1(account_id=5, statement=statement)],
+    )
 
 
 def _digest_prepared() -> DigestPreparedV1:
@@ -572,6 +629,9 @@ class TestEventCatalog:
             "portfolio.digest.prepared",  # D7.4: die Bausteine, privat
             "notification.digest.sent",  # D7.5: nur IDs
             "portfolio.alert.raised",  # D7.7: Anlass einer Sofortmeldung, nur IDs und Zahlen
+            # D9.3a: Abruf bei der Bank, Fortschritt fluechtig, Bestaende privat
+            "bank.sync.progressed",
+            "bank.holdings.fetched",
         }
         for event_type, spec in EVENTS.items():
             assert spec.type == event_type
@@ -581,7 +641,8 @@ class TestEventCatalog:
     def test_only_progress_is_volatile(self):
         """Fluechtige Meldungen liegen ausserhalb von va.>, sonst speichert JetStream sie."""
         for spec in EVENTS.values():
-            if spec is FETCH_PROGRESSED:
+            if spec in (FETCH_PROGRESSED, BANK_SYNC_PROGRESSED):
+                assert spec.volatile
                 assert spec.subject == f"live.va.{spec.type}"
             elif not spec.private:
                 assert spec.subject == f"va.{spec.type}"
@@ -595,6 +656,7 @@ class TestEventCatalog:
             "identity.email_confirmation.requested",
             "digest.run.requested",
             "portfolio.digest.prepared",  # D7.4: Werte und Positionen
+            "bank.holdings.fetched",  # D9.3a: Bestaende von der Bank
         }
         for event_type in private:
             spec = EVENTS[event_type]

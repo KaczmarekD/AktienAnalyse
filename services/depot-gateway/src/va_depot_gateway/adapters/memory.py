@@ -1,6 +1,7 @@
 """Bankverbindungen im Speicher (D9.1): fuer Tests, Verhalten wie ``PostgresConnectionStore``.
 
-Nur anfuegen wie im Schema ``bank``: Name, Status und Zustand sind je die juengste Zeile.
+Nur anfuegen wie im Schema ``bank``: Name, Status und Zustand sind je die juengste Zeile. Seit
+D9.3a mit den Abrufen (Port ``SyncStore``).
 """
 
 from __future__ import annotations
@@ -15,13 +16,18 @@ from ..domain.connections import (
     ConnectionHistory,
     Label,
     StatusChange,
+    SyncEvent,
+    SyncLog,
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
     from datetime import datetime
 
-    from va_contracts.bank import AccountKind
+    from va_contracts.bank import AccountKind, SyncState
+
+    from ..application.bank_syncs import SyncOpening
+    from ..application.ports import FailReason
 
 
 @dataclass
@@ -32,10 +38,20 @@ class _Row:
     states: list[bytes | None] = field(default_factory=list)
 
 
+@dataclass
+class _Sync:
+    connection_id: int
+    user_id: int
+    started_at: datetime
+    events: list[SyncEvent] = field(default_factory=list)
+
+
 class MemoryConnectionStore:
     def __init__(self) -> None:
         self._rows: dict[int, _Row] = {}
         self._accounts: list[Account] = []
+        self._keys: dict[tuple[int, str], Account] = {}
+        self._syncs: dict[str, _Sync] = {}
         self._lock = threading.Lock()
 
     def create(
@@ -119,10 +135,76 @@ class MemoryConnectionStore:
                     accounts=tuple(
                         a for a in self._accounts if a.connection_id == row.connection.id
                     ),
+                    syncs=tuple(
+                        SyncLog(sync_id, sync.started_at, tuple(sync.events))
+                        for sync_id, sync in self._syncs.items()
+                        if sync.connection_id == row.connection.id
+                    ),
                 )
                 for _, row in sorted(self._rows.items())
                 if row.connection.owner_user_id == owner_user_id
             ]
+
+    # --- D9.3a: Abrufe -------------------------------------------------------------------
+
+    def open_sync(
+        self,
+        sync_id: str,
+        *,
+        connection_id: int,
+        user_id: int,
+        at: datetime,
+        since: datetime,
+        limit: int,
+    ) -> SyncOpening:
+        with self._lock:
+            row = self._rows[connection_id]
+            if row.statuses[-1].status == "ended":
+                return "ended"
+            recent = [
+                s
+                for s in self._syncs.values()
+                if s.connection_id == connection_id and s.started_at > since
+            ]
+            if len(recent) >= limit:
+                return "limited"
+            self._syncs[sync_id] = _Sync(connection_id, user_id, at)
+            return "opened"
+
+    def record_event(
+        self, sync_id: str, *, state: SyncState, reason: FailReason | None, at: datetime
+    ) -> None:
+        with self._lock:
+            self._syncs[sync_id].events.append(SyncEvent(state, reason, at))
+
+    def save_result(
+        self,
+        connection_id: int,
+        *,
+        state: bytes | None,
+        accounts: Sequence[tuple[str, str]],
+        at: datetime,
+    ) -> list[Account] | None:
+        with self._lock:
+            row = self._rows[connection_id]
+            if row.statuses[-1].status == "ended":
+                return None
+            if state is not None:
+                row.states.append(state)
+            found = []
+            for key, masked in accounts:
+                account = self._keys.get((connection_id, key))
+                if account is None:
+                    account = Account(len(self._accounts) + 1, connection_id, masked, "depot", at)
+                    self._accounts.append(account)
+                    self._keys[connection_id, key] = account
+                found.append(account)
+            return found
+
+    def events(self, sync_id: str) -> list[SyncEvent]:
+        """Fuer Tests: die gespeicherten Zustaende eines Abrufs."""
+        with self._lock:
+            return list(self._syncs[sync_id].events)
 
     # --- fuer Tests: was erst der Abruf (D9.3) schreibt -----------------------------------
 

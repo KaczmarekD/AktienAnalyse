@@ -203,6 +203,29 @@
         "title": "AllocationSlice",
         "type": "object"
       },
+      "AnswerBankSync": {
+        "additionalProperties": false,
+        "description": "D9.3a: die TAN; ohne TAN (``null``) „in der App freigegeben, bitte pruefen“.",
+        "properties": {
+          "tan": {
+            "anyOf": [
+              {
+                "format": "password",
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string",
+                "writeOnly": true
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Tan"
+          }
+        },
+        "title": "AnswerBankSync",
+        "type": "object"
+      },
       "BankAccount": {
         "additionalProperties": false,
         "description": "D9.1: ein Konto einer Bankverbindung, nur maskiert (``…4711``).",
@@ -236,6 +259,70 @@
           "first_seen_at"
         ],
         "title": "BankAccount",
+        "type": "object"
+      },
+      "BankChallenge": {
+        "additionalProperties": false,
+        "description": "D9.3a: Die Bank verlangt eine Freigabe: in der App (``decoupled``) oder per TAN.\n\n``number`` zaehlt die Freigaben des Abrufs (eine neue hat eine neue Frist), ``deadline`` ist\ndie Frist laut Bank. ``polling``: depot-gateway fragt selbst nach, ob freigegeben ist; sonst\nbestaetigt der Nutzer die Freigabe (``POST /bank/syncs/{id}/tan`` ohne TAN). ``image``: bei\nchipTAN QR das Bild als PNG in Base64, nur in ``GET /bank/syncs/{id}``.",
+        "properties": {
+          "deadline": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Deadline"
+          },
+          "has_image": {
+            "title": "Has Image",
+            "type": "boolean"
+          },
+          "image": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Image"
+          },
+          "kind": {
+            "enum": [
+              "decoupled",
+              "tan"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "number": {
+            "title": "Number",
+            "type": "integer"
+          },
+          "polling": {
+            "title": "Polling",
+            "type": "boolean"
+          },
+          "text": {
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "kind",
+          "text",
+          "deadline",
+          "number",
+          "polling",
+          "has_image",
+          "image"
+        ],
+        "title": "BankChallenge",
         "type": "object"
       },
       "BankConnection": {
@@ -291,7 +378,7 @@
       },
       "BankConnectionExport": {
         "additionalProperties": false,
-        "description": "D9.1: eine Verbindung mit allen Namen, Status und Konten, aelteste zuerst (Datenexport).",
+        "description": "D9.1: eine Verbindung mit allen Namen, Status und Konten, aelteste zuerst (Datenexport).\nSeit D9.3a mit den Abrufen (``syncs``).",
         "properties": {
           "accounts": {
             "items": {
@@ -315,6 +402,13 @@
               "$ref": "#/components/schemas/BankStatusV1"
             },
             "title": "Statuses",
+            "type": "array"
+          },
+          "syncs": {
+            "items": {
+              "$ref": "#/components/schemas/BankSyncLog"
+            },
+            "title": "Syncs",
             "type": "array"
           }
         },
@@ -423,6 +517,170 @@
           "at"
         ],
         "title": "BankStatusV1",
+        "type": "object"
+      },
+      "BankSync": {
+        "additionalProperties": false,
+        "description": "D9.3a: Stand eines Abrufs (BANK-07): ``started`` (verbinden, abrufen), ``challenge``\n(Freigabe noetig), ``done``, ``failed`` (mit ``reason`` und ``text``) oder ``cancelled``.\n``accounts`` sind die Depotkonten des Abrufs, nur maskiert und nur bei ``done``. Ohne\nGeheimnisse.",
+        "properties": {
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/BankAccount"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "challenge": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/BankChallenge"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "changed_at": {
+            "format": "date-time",
+            "title": "Changed At",
+            "type": "string"
+          },
+          "connection_id": {
+            "title": "Connection Id",
+            "type": "integer"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "auth",
+                  "sca_timeout",
+                  "unsupported",
+                  "bank_error",
+                  "parse_error"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "state": {
+            "enum": [
+              "started",
+              "challenge",
+              "done",
+              "failed",
+              "cancelled"
+            ],
+            "title": "State",
+            "type": "string"
+          },
+          "sync_id": {
+            "title": "Sync Id",
+            "type": "string"
+          },
+          "text": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Text"
+          }
+        },
+        "required": [
+          "sync_id",
+          "connection_id",
+          "state",
+          "changed_at",
+          "challenge",
+          "reason",
+          "text",
+          "accounts"
+        ],
+        "title": "BankSync",
+        "type": "object"
+      },
+      "BankSyncEvent": {
+        "additionalProperties": false,
+        "description": "D9.3a: ein Zustand eines Abrufs ab ``at`` (Datenexport), ohne Geheimnisse.",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "reason": {
+            "anyOf": [
+              {
+                "enum": [
+                  "auth",
+                  "sca_timeout",
+                  "unsupported",
+                  "bank_error",
+                  "parse_error"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reason"
+          },
+          "state": {
+            "enum": [
+              "started",
+              "challenge",
+              "done",
+              "failed",
+              "cancelled"
+            ],
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "reason",
+          "at"
+        ],
+        "title": "BankSyncEvent",
+        "type": "object"
+      },
+      "BankSyncLog": {
+        "additionalProperties": false,
+        "description": "D9.3a: ein Abruf mit seinen Zustaenden, aelteste zuerst (Datenexport).",
+        "properties": {
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/BankSyncEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "started_at": {
+            "format": "date-time",
+            "title": "Started At",
+            "type": "string"
+          },
+          "sync_id": {
+            "title": "Sync Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "sync_id",
+          "started_at",
+          "events"
+        ],
+        "title": "BankSyncLog",
         "type": "object"
       },
       "BondPosition": {
@@ -6846,6 +7104,25 @@
         "title": "Snapshot",
         "type": "object"
       },
+      "StartBankSync": {
+        "additionalProperties": false,
+        "description": "D9.3a: die PIN fuer genau diesen Abruf (BANK-04). Sie geht nur an depot-gateway und wird\nnirgends gespeichert; ein 422 wiederholt sie nicht.",
+        "properties": {
+          "pin": {
+            "format": "password",
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Pin",
+            "type": "string",
+            "writeOnly": true
+          }
+        },
+        "required": [
+          "pin"
+        ],
+        "title": "StartBankSync",
+        "type": "object"
+      },
       "TargetAllocationV1": {
         "description": "Zielallokation je Anlageklasse (DEP-10, HIN-A01), zusammen 100 %; leer heisst ohne Ziel.\nEine Region je Klasse sieht die Spezifikation als Kann vor; sie fehlt vorerst.",
         "properties": {
@@ -7777,6 +8054,75 @@
         ]
       }
     },
+    "/api/v1/bank/connections/{connection_id}/syncs": {
+      "post": {
+        "description": "Startet einen Abruf mit der PIN (BANK-06). Die Antwort kommt sofort, der Abruf laeuft in\ndepot-gateway weiter; seinen Stand meldet der WebSocket an ``user:<id>``, sonst\n``GET /bank/syncs/{id}``. Die PIN wird nie gespeichert. Ein zweiter Abruf derselben\nVerbindung ist 409, mehr als drei je Stunde 429 (BANK-14).",
+        "operationId": "start_sync",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Connection Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StartBankSync"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankSync"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nicht angemeldet"
+          },
+          "403": {
+            "description": "Eine echte Bank nur ueber HTTPS"
+          },
+          "404": {
+            "description": "Nicht gefunden"
+          },
+          "409": {
+            "description": "Bankverbindung beendet oder Abruf laeuft schon"
+          },
+          "422": {
+            "description": "Bank nicht angeboten oder Eingabe falsch"
+          },
+          "429": {
+            "description": "Hoechstens drei Abrufe je Bankverbindung und Stunde"
+          },
+          "502": {
+            "description": "depot-gateway kann den Abruf gerade nicht fuehren"
+          },
+          "503": {
+            "description": "depot-gateway nicht erreichbar oder ohne Schluessel"
+          }
+        },
+        "summary": "Start Sync",
+        "tags": [
+          "bank"
+        ]
+      }
+    },
     "/api/v1/bank/sources": {
       "get": {
         "description": "Die Depotquellen von depot-gateway (BANK-02); in D8 nur Dateien in fremdem Format.",
@@ -7807,6 +8153,187 @@
           }
         },
         "summary": "Bank Sources",
+        "tags": [
+          "bank"
+        ]
+      }
+    },
+    "/api/v1/bank/syncs/{sync_id}": {
+      "get": {
+        "description": "Der Stand eines eigenen Abrufs, bei chipTAN QR mit Bild; ein fremder ist 404 wie ein\nunbekannter. Nach dem Ende vergisst depot-gateway den Abruf (dann 404).",
+        "operationId": "get_sync",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sync_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Sync Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankSync"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nicht angemeldet"
+          },
+          "404": {
+            "description": "Nicht gefunden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "description": "depot-gateway kann den Abruf gerade nicht fuehren"
+          },
+          "503": {
+            "description": "depot-gateway nicht erreichbar oder ohne Schluessel"
+          }
+        },
+        "summary": "Get Sync",
+        "tags": [
+          "bank"
+        ]
+      }
+    },
+    "/api/v1/bank/syncs/{sync_id}/cancel": {
+      "post": {
+        "description": "Bricht den Abruf ab. War der Bestand schon unterwegs, endet er trotzdem mit ``done``.",
+        "operationId": "cancel_sync",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sync_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Sync Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankSync"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nicht angemeldet"
+          },
+          "404": {
+            "description": "Nicht gefunden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "description": "depot-gateway kann den Abruf gerade nicht fuehren"
+          },
+          "503": {
+            "description": "depot-gateway nicht erreichbar oder ohne Schluessel"
+          }
+        },
+        "summary": "Cancel Sync",
+        "tags": [
+          "bank"
+        ]
+      }
+    },
+    "/api/v1/bank/syncs/{sync_id}/tan": {
+      "post": {
+        "description": "Antwort auf die Freigabe: die TAN, ohne TAN „in der App freigegeben“. Wartet der Abruf\ngerade auf keine Antwort, 409.",
+        "operationId": "answer_sync",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "sync_id",
+            "required": true,
+            "schema": {
+              "pattern": "^[0-9a-f]{32}$",
+              "title": "Sync Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AnswerBankSync"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankSync"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nicht angemeldet"
+          },
+          "404": {
+            "description": "Nicht gefunden"
+          },
+          "409": {
+            "description": "Der Abruf wartet gerade auf keine Antwort"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "description": "depot-gateway kann den Abruf gerade nicht fuehren"
+          },
+          "503": {
+            "description": "depot-gateway nicht erreichbar oder ohne Schluessel"
+          }
+        },
+        "summary": "Answer Sync",
         "tags": [
           "bank"
         ]

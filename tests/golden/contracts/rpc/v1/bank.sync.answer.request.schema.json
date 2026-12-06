@@ -1,0 +1,37 @@
+{
+  "description": "D9.3a: Antwort auf eine Freigabe: die TAN, ohne TAN „in der App freigegeben, bitte\npruefen“. Wartet der Abruf gerade auf keine Antwort, ``conflict``.",
+  "properties": {
+    "sync_id": {
+      "pattern": "^[0-9a-f]{32}$",
+      "title": "Sync Id",
+      "type": "string"
+    },
+    "tan": {
+      "anyOf": [
+        {
+          "format": "password",
+          "maxLength": 64,
+          "minLength": 1,
+          "type": "string",
+          "writeOnly": true
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Tan"
+    },
+    "user_id": {
+      "minimum": 1,
+      "title": "User Id",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "user_id",
+    "sync_id"
+  ],
+  "title": "BankSyncAnswerRequestV1",
+  "type": "object"
+}

@@ -1,4 +1,5 @@
-"""Schema ``bank`` (D9.1, Migration 0041): Bankverbindungen, persoenliche Daten.
+"""Schema ``bank`` (D9.1, Migration 0041): Bankverbindungen, persoenliche Daten. Seit D9.3a
+(Migration 0042) die Abrufe (``sync_run``, ``sync_event``).
 
 Alles nur zum Anfuegen (``protect_table``). Gueltig ist je Verbindung die juengste Zeile in
 ``connection_version`` (Name), ``connection_status`` und ``connection_state`` (Zustand der
@@ -18,13 +19,21 @@ from typing import get_args
 from sqlalchemy import CheckConstraint, ForeignKey, Identity, Index, LargeBinary, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
-from va_contracts.bank import AccountKind, ConnectionStatus
+from va_contracts.bank import (
+    SYNC_ID_PATTERN,
+    AccountKind,
+    ConnectionStatus,
+    SyncFailReason,
+    SyncState,
+)
 from va_platform.db import Base, in_values
 from va_platform.messaging import InboxMixin, OutboxMixin, outbox_table_args
 
 SCHEMA = "bank"
 STATUSES: tuple[str, ...] = get_args(ConnectionStatus)
 KINDS: tuple[str, ...] = get_args(AccountKind)
+SYNC_STATES: tuple[str, ...] = get_args(SyncState)
+FAIL_REASONS: tuple[str, ...] = get_args(SyncFailReason)
 
 
 class Connection(Base):
@@ -111,6 +120,46 @@ class Account(Base):
     masked: Mapped[str]
     kind: Mapped[str]
     first_seen_at: Mapped[datetime]
+
+
+class SyncRun(Base):
+    """D9.3a: ein Abruf einer Verbindung, angelegt beim Start (Rate-Limit je Verbindung)."""
+
+    __tablename__ = "sync_run"
+    __table_args__ = (
+        CheckConstraint(f"id ~ '{SYNC_ID_PATTERN}'", name="id"),
+        Index("ix_sync_run_connection_id_started_at", "connection_id", "started_at"),
+        {"schema": SCHEMA},
+    )
+
+    id: Mapped[str] = mapped_column(primary_key=True)
+    connection_id: Mapped[int] = mapped_column(ForeignKey(f"{SCHEMA}.connection.id"))
+    user_id: Mapped[int]
+    started_at: Mapped[datetime]
+
+
+class SyncEventRow(Base):
+    """D9.3a: ein Zustand eines Abrufs, ohne Geheimnisse und ohne Text; ``reason`` nur bei
+    ``failed``."""
+
+    __tablename__ = "sync_event"
+    __table_args__ = (
+        CheckConstraint(in_values("state", SYNC_STATES), name="state"),
+        # Ein CHECK mit NULL gilt als erfuellt: ohne ``IS NOT NULL`` ginge failed ohne reason durch
+        CheckConstraint(
+            f"(reason IS NULL AND state <> 'failed') OR (state = 'failed' AND reason IS NOT NULL"
+            f" AND {in_values('reason', FAIL_REASONS)})",
+            name="reason",
+        ),
+        Index("ix_sync_event_sync_id", "sync_id"),
+        {"schema": SCHEMA},
+    )
+
+    id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
+    sync_id: Mapped[str] = mapped_column(ForeignKey(f"{SCHEMA}.sync_run.id"))
+    state: Mapped[str]
+    reason: Mapped[str | None]
+    at: Mapped[datetime]
 
 
 class BankOutbox(OutboxMixin, Base):

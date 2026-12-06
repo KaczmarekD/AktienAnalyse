@@ -67,9 +67,16 @@ MT535_SECOND = (
 
 
 def _tan_parameters(
-    function: str, *, decoupled: bool, optical: bool = False, media: bool = False
+    function: str,
+    *,
+    decoupled: bool,
+    optical: bool = False,
+    media: bool = False,
+    pace: tuple[int | None, int | None, int | None] = (2, 2, 999),
 ) -> TwoStepParameters7:
-    """``optical``: chipTAN mit Flackercode; ``media``: verlangt den Namen eines TAN-Mediums."""
+    """``optical``: chipTAN mit Flackercode; ``media``: verlangt den Namen eines TAN-Mediums;
+    ``pace``: erste und folgende Statusabfrage in Sekunden, hoechstens so viele (D9.3a)."""
+    first, every, limit = pace
     if decoupled:
         tech_id, zka_id, zka_version, name = "Decoupled", "Decoupled", "", "DKB App"
     elif optical:
@@ -98,9 +105,9 @@ def _tan_parameters(
         description_required="2" if media else "0",
         response_hhd_uc_required=False,
         supported_media_number=2 if media else None,
-        decoupled_max_poll_number=999 if decoupled else None,
-        wait_before_first_poll=2 if decoupled else None,
-        wait_before_next_poll=2 if decoupled else None,
+        decoupled_max_poll_number=limit if decoupled else None,
+        wait_before_first_poll=first if decoupled else None,
+        wait_before_next_poll=every if decoupled else None,
         manual_confirmation_allowed=False if decoupled else None,
         automated_polling_allowed=True if decoupled else None,
     )
@@ -123,7 +130,8 @@ class FakeBank:
     ``depots`` Wertpapierdepots (Kontoart 30), ``fund_depots`` Fondsdepots (60), dazu immer ein
     Girokonto und eine Kreditkarte. ``bootstrap_notice``: Code für die ganze Nachricht im
     Vorgespräch (dem ersten Dialog), den python-fints dort duldet. Verfahren: 940 entkoppelt,
-    972 chipTAN QR, 973 chipTAN optisch, 941 entkoppelt mit TAN-Medium.
+    972 chipTAN QR, 973 chipTAN optisch, 941 entkoppelt mit TAN-Medium. ``pace``: Takt der
+    Statusabfragen von 940 (erste, folgende in Sekunden, Hoechstzahl).
     """
 
     LOGIN: ClassVar[str] = LOGIN
@@ -150,6 +158,7 @@ class FakeBank:
     wpd_version: int = 6
     wpd_needs_tan: bool = False
     valid_until: datetime | None = None
+    pace: tuple[int | None, int | None, int | None] = (2, 2, 999)
     fail: dict[str, str] = field(default_factory=dict)
     status_code: int = 200
     on_post: Callable[[], None] | None = None
@@ -189,7 +198,7 @@ class FakeBank:
 
     def _bpd(self) -> list[FinTS3Segment]:
         parameters = [
-            _tan_parameters("940", decoupled=True),
+            _tan_parameters("940", decoupled=True, pace=self.pace),
             _tan_parameters("941", decoupled=True, media=True),
             _tan_parameters("972", decoupled=False),
             _tan_parameters("973", decoupled=False, optical=True),

@@ -30,6 +30,10 @@ Zustand an ``listener`` (ab D9 der Fortschritt an das UI):
 Der Runner ist threadsicher; Adapter und ``listener`` laufen ausserhalb der Sperre. Waehrend
 ein Adapter arbeitet, nimmt der Abruf keine weitere Antwort an (``NotWaiting``). Der
 ``listener`` hoert die Zustaende eines Abrufs in ihrer Reihenfolge, einen ueberholten nicht.
+
+Seit D9.3a mit ``executor``: ``start`` und ``resume`` pruefen und melden wie bisher, den Adapter
+ruft dann eine Aufgabe im Hintergrund, und sie antworten sofort mit dem aktuellen Stand. Ohne
+``executor`` arbeitet der Adapter im Aufruf selbst (Tests, Dateien).
 """
 
 from __future__ import annotations
@@ -125,6 +129,12 @@ def _utcnow() -> datetime:
     return datetime.now(UTC)
 
 
+def _same_approval(before: Challenge | None, after: Challenge) -> bool:
+    """Dieselbe Freigabe (Art und Nummer) behaelt ihre Frist, auch wenn der Adapter ihren Takt
+    aendert (D9.3a: erste Nachfrage, dann die folgenden, zuletzt der Nutzer)."""
+    return before is not None and (before.kind, before.number) == (after.kind, after.number)
+
+
 class SyncRunner:
     """Fuehrt Abrufe ueber die Adapter ``sources`` (Adapter-ID → Adapter)."""
 
@@ -134,10 +144,12 @@ class SyncRunner:
         *,
         clock: Callable[[], datetime] = _utcnow,
         listener: Callable[[SyncStatus], None] | None = None,
+        executor: Callable[[Callable[[], None]], object] | None = None,
     ) -> None:
         self._sources = dict(sources)
         self._clock = clock
         self._listener = listener
+        self._executor = executor
         self._syncs: dict[str, _Sync] = {}
         self._lock = threading.Lock()
         # Meldungen nacheinander, damit keine ueberholte nach einer neueren ankommt; RLock,
@@ -145,20 +157,26 @@ class SyncRunner:
         self._notify_lock = threading.RLock()
 
     def start(
-        self, *, user_id: int, connection_id: int | None, source_id: str, request: SyncRequest
+        self,
+        *,
+        user_id: int,
+        connection_id: int | None,
+        source_id: str,
+        request: SyncRequest,
+        sync_id: str | None = None,
     ) -> SyncStatus:
+        """``sync_id``: vom Aufrufer vergeben (D9.3a, damit er ihn vorher speichern kann),
+        sonst eine neue UUID."""
         source = self._sources.get(source_id)
         if source is None:
             raise UnknownSource(source_id)
         with self._lock:
-            if connection_id is not None and any(
-                sync.handle.connection_id == connection_id
-                and (sync.busy or sync.status.state not in FINISHED)
-                for sync in self._syncs.values()
-            ):
+            if connection_id is not None and self._running(connection_id):
+                raise AlreadyRunning(connection_id)
+            if sync_id is not None and sync_id in self._syncs:
                 raise AlreadyRunning(connection_id)
             now = self._clock()
-            handle = SyncHandle(sync_id=uuid.uuid4().hex, connection_id=connection_id)
+            handle = SyncHandle(sync_id=sync_id or uuid.uuid4().hex, connection_id=connection_id)
             status = SyncStatus(
                 sync_id=handle.sync_id,
                 user_id=user_id,
@@ -170,7 +188,7 @@ class SyncRunner:
             sync = _Sync(handle=handle, source=source, status=status, busy_since=now)
             self._syncs[handle.sync_id] = sync
         self._notify(sync, status)
-        return self._step(sync, lambda: source.start(handle, request))
+        return self._run(sync, lambda: source.start(handle, request))
 
     def resume(self, sync_id: str, *, user_id: int, answer: ChallengeAnswer | None) -> SyncStatus:
         with self._lock:
@@ -189,7 +207,7 @@ class SyncRunner:
             self._cancel_adapter(sync)
             self._notify(sync, late)
             return late
-        return self._step(sync, lambda: sync.source.resume(sync.handle, answer))
+        return self._run(sync, lambda: sync.source.resume(sync.handle, answer))
 
     def cancel(self, sync_id: str, *, user_id: int) -> SyncStatus:
         with self._lock:
@@ -205,17 +223,41 @@ class SyncRunner:
         with self._lock:
             return self._own(sync_id, user_id).status
 
-    def expire(self) -> list[str]:
+    def running(self, connection_id: int) -> bool:
+        """D9.3a: Laeuft fuer die Verbindung ein Abruf (oder arbeitet sein Adapter noch)?"""
+        with self._lock:
+            return self._running(connection_id)
+
+    def finished(self, sync_id: str) -> bool:
+        """D9.3a: Ist der Abruf vorbei (oder unbekannt)?"""
+        with self._lock:
+            sync = self._syncs.get(sync_id)
+            return sync is None or sync.status.state in FINISHED
+
+    def ids(self) -> frozenset[str]:
+        """D9.3a: Die Abrufe, die der Runner noch kennt."""
+        with self._lock:
+            return frozenset(self._syncs)
+
+    def expire(self, *, spare: Callable[[str], bool] | None = None) -> list[str]:
         """Beendet Abrufe ohne Freigabe nach ``SCA_TIMEOUT`` und solche, deren Adapter
         ``CALL_TIMEOUT`` lang nicht zurueckkehrt; vergisst fertige nach ``KEEP_FINISHED``, aber
-        nie, solange ihr Adapter noch arbeitet. Liefert die IDs der beendeten Abrufe."""
+        nie, solange ihr Adapter noch arbeitet. Liefert die IDs der beendeten Abrufe.
+
+        ``spare`` (D9.3a): Abrufe, deren Adapter laenger brauchen darf, weil sein Ergebnis gerade
+        uebergeben wird; gefragt unter der Sperre des Runners, also nie zugleich mit einem
+        Schritt, der ``finished`` prueft."""
         now = self._clock()
         ended: list[tuple[_Sync, SyncStatus]] = []
         with self._lock:
             for sync_id, sync in list(self._syncs.items()):
                 finished = sync.status.state in FINISHED
                 if sync.busy_since is not None:
-                    if not finished and now - sync.busy_since > CALL_TIMEOUT:
+                    if (
+                        not finished
+                        and now - sync.busy_since > CALL_TIMEOUT
+                        and not (spare is not None and spare(sync_id))
+                    ):
                         status = self._finish(
                             sync, state="failed", reason="bank_error", text=TEXTS["no_answer"]
                         )
@@ -234,6 +276,43 @@ class SyncRunner:
         return [sync.handle.sync_id for sync, _ in ended]
 
     # -- intern -------------------------------------------------------------------------
+
+    def _running(self, connection_id: int) -> bool:
+        return any(
+            sync.handle.connection_id == connection_id
+            and (sync.busy or sync.status.state not in FINISHED)
+            for sync in self._syncs.values()
+        )
+
+    def _run(self, sync: _Sync, call: Callable[[], SyncStep]) -> SyncStatus:
+        """Der Schritt im Aufruf (ohne ``executor``) oder als Aufgabe im Hintergrund; dann gilt
+        bis zu ihrem Ende der aktuelle Stand (der Abruf ist ``busy``)."""
+        if self._executor is None:
+            return self._step(sync, call)
+
+        def work() -> None:
+            try:
+                self._step(sync, call)
+            except Exception as error:  # nur der Typ, wie im Schritt selbst
+                _log.warning(
+                    "Abruf %s: Schritt scheitert mit %s", sync.handle.sync_id, type(error).__name__
+                )
+
+        try:
+            self._executor(work)
+        except Exception as error:
+            # Keine Aufgabe moeglich (der Dienst endet): Der Abruf scheitert, der Adapter schliesst
+            _log.warning("Abruf %s: keine Aufgabe (%s)", sync.handle.sync_id, type(error).__name__)
+            with self._lock:
+                sync.busy_since = None
+                status = self._finish(
+                    sync, state="failed", reason="bank_error", text=TEXTS["bank_error"]
+                )
+            self._cancel_adapter(sync)
+            self._notify(sync, status)
+            return status
+        with self._lock:
+            return sync.status
 
     def _own(self, sync_id: str, user_id: int) -> _Sync:
         sync = self._syncs.get(sync_id)
@@ -270,7 +349,7 @@ class SyncRunner:
                 close = failed or isinstance(step, Challenge)  # der Dialog ist noch offen
             elif isinstance(step, Challenge):
                 close = False
-                if before.challenge != step or sync.waiting_since is None:
+                if not _same_approval(before.challenge, step) or sync.waiting_since is None:
                     sync.waiting_since = now
                 status = replace(before, state="challenge", challenge=step, changed_at=now)
                 sync.status = status
