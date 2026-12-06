@@ -147,7 +147,13 @@ type Rule = HintParamsV1['disabled'] extends (infer R)[] | undefined ? R : never
       >
         Standardwerte
       </button>
-      <button matButton type="button" mat-dialog-close data-action="cancel" [matTooltip]="cancel">
+      <button
+        matButton
+        type="button"
+        [mat-dialog-close]="undefined"
+        data-action="cancel"
+        [matTooltip]="cancel"
+      >
         Abbrechen
       </button>
       <button

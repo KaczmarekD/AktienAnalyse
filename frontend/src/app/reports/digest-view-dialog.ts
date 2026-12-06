@@ -36,7 +36,7 @@ export interface DigestView {
       <button
         matButton="filled"
         type="button"
-        mat-dialog-close
+        [mat-dialog-close]="undefined"
         data-action="close"
         [matTooltip]="controls.close"
       >

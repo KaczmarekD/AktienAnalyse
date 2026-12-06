@@ -64,7 +64,7 @@ type Mail = 'send' | 'dry';
       <button
         matButton
         type="button"
-        mat-dialog-close
+        [mat-dialog-close]="undefined"
         data-action="cancel"
         [matTooltip]="controls['start.cancel']"
       >

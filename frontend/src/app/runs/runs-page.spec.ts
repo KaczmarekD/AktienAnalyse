@@ -253,6 +253,18 @@ describe('RunsPage', () => {
     await settle(fixture);
   });
 
+  // Ein bloßes mat-dialog-close schloss mit '' statt undefined: „Lauf # gestartet“
+  it('starts nothing and reports nothing when the dialog is cancelled', async () => {
+    const fixture = render();
+    await respond(fixture, RUNS, [run({ id: 1 })]);
+    await openStart(fixture);
+    inDialog<HTMLButtonElement>('button[data-action="cancel"]')?.click();
+    await settle(fixture);
+    expect(dialog()).toBeNull();
+    TestBed.inject(HttpTestingController).expectNone((r) => r.method === 'POST');
+    expect(text(fixture)).not.toContain('Fortschritt und Ergebnis stehen unten');
+  });
+
   it('keeps the dialog open and says why when a run is already active', async () => {
     const fixture = render();
     await respond(fixture, RUNS, []);

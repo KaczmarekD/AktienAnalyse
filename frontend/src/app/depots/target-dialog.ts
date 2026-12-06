@@ -108,7 +108,13 @@ function emptyValues(): Record<TargetClass, string> {
       >
         Ohne Ziel
       </button>
-      <button matButton type="button" mat-dialog-close data-action="cancel" [matTooltip]="cancel">
+      <button
+        matButton
+        type="button"
+        [mat-dialog-close]="undefined"
+        data-action="cancel"
+        [matTooltip]="cancel"
+      >
         Abbrechen
       </button>
       <button

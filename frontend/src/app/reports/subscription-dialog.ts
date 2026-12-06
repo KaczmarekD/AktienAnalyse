@@ -153,7 +153,7 @@ const MONTH_DAYS = Array.from({ length: 28 }, (_, i) => i + 1);
       <button
         matButton
         type="button"
-        mat-dialog-close
+        [mat-dialog-close]="undefined"
         data-action="cancel"
         [matTooltip]="controls.cancel"
       >

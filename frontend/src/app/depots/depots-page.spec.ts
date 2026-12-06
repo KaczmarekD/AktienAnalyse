@@ -3,6 +3,8 @@
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MATERIAL_ANIMATIONS } from '@angular/material/core';
 import { MatDialog } from '@angular/material/dialog';
+import { Router } from '@angular/router';
+import { vi } from 'vitest';
 
 import { apiTestingProviders, query, respond, text } from '../testing/api';
 import { me, provideAuthTesting } from '../testing/auth';
@@ -102,6 +104,24 @@ describe('DepotsPage', () => {
     query(fixture, 'button[data-action="create"]')[0].click();
     fixture.detectChanges();
     expect(document.querySelector('mat-dialog-container h2')?.textContent).toContain('Neues Depot');
+  });
+
+  // Ein bloßes mat-dialog-close schloss mit '' statt undefined: Navigation nach /depots/
+  it('stays on the list when creating is cancelled', async () => {
+    const fixture = render();
+    await respond(fixture, URL, DEPOTS);
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    query(fixture, 'button[data-action="create"]')[0].click();
+    fixture.detectChanges();
+    document
+      .querySelector<HTMLButtonElement>('mat-dialog-container button[data-action="cancel"]')!
+      .click();
+    for (let i = 0; i < 3; i++) {
+      await new Promise((resolve) => setTimeout(resolve));
+      fixture.detectChanges();
+    }
+    expect(document.querySelector('mat-dialog-container')).toBeNull();
+    expect(navigate).not.toHaveBeenCalled();
   });
 
   it('links each card to its depot', async () => {

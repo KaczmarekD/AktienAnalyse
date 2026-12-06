@@ -496,7 +496,10 @@ regeln Palette und Muster für jede `mat-table`.
 
 Ein Dialog (`MatDialog`, z. B. „Lauf starten“) hat den Titel als `h2 mat-dialog-title`, die
 Aktionen rechts: „Abbrechen“ als Text, die Aktion des Dialogs `filled`. Er erledigt seine Aktion
-selbst, zeigt Fehler über `app-notice` und schließt sich erst bei Erfolg.
+selbst, zeigt Fehler über `app-notice` und schließt sich erst bei Erfolg. „Abbrechen“ und
+„Schließen“ tragen `[mat-dialog-close]="undefined"` und liefern damit dasselbe wie Escape oder ein
+Klick daneben. Ein bloßes `mat-dialog-close` liefert `''`, und die Seite hielte das für ein
+Ergebnis (bis Dezember 2026: „Lauf # gestartet“ nach „Abbrechen“).
 
 Jeder Button hat `type="button"`, außer er schickt wirklich ein Formular ab. Während eine
 Aktion läuft, ist er deaktiviert und sagt, was passiert („Startet …“, „Speichert …“). Den Fokus

@@ -435,6 +435,20 @@ describe('DepotPage', () => {
     });
   });
 
+  // Ein bloßes mat-dialog-close schloss mit '' statt undefined: „gespeichert“ ohne Speichern
+  it('neither reports nor reloads when renaming is cancelled', async () => {
+    const fixture = await render();
+    click(fixture, 'button[data-action="rename"]');
+    await settle(fixture);
+    document
+      .querySelector<HTMLButtonElement>('mat-dialog-container button[data-action="cancel"]')!
+      .click();
+    await settle(fixture);
+    expect(document.querySelector('mat-dialog-container')).toBeNull();
+    expect(text(fixture)).not.toContain('Name und Beschreibung gespeichert.');
+    http().expectNone((r) => r.url === DEPOT);
+  });
+
   describe('archive', () => {
     it('asks first and archives', async () => {
       const fixture = await render();
