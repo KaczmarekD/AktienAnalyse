@@ -1,0 +1,15 @@
+{
+  "description": "D9.1: alle Verbindungen des Nutzers mit allen Namen, Status und Konten (NUT-12).",
+  "properties": {
+    "user_id": {
+      "minimum": 1,
+      "title": "User Id",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "user_id"
+  ],
+  "title": "BankExportRequestV1",
+  "type": "object"
+}

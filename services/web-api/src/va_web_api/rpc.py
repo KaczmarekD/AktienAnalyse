@@ -11,7 +11,8 @@ Richtungen liegen deshalb hier, das Format steht neutral in ``va_contracts.rpc.v
 - ``RemoteReads`` (P4.9): Profile und Reports fuer das ``ReadModel`` aus den Projektionen. Die
   Gegenseite steht seit P5.1a bei ihren Besitzern (``va_scoring``, ``va_notification``).
 - ``RemoteDepots`` (D3.2): Depots bei portfolio, die Fehlercodes werden Ausnahmen des Ports.
-- ``RemoteBank`` (D8.4): depot-gateway, jede Anfrage signiert mit ``BANK_RPC_KEY``.
+- ``RemoteBank`` (D8.4): depot-gateway, jede Anfrage signiert mit ``BANK_RPC_KEY``; seit D9.1
+  auch die Bankverbindungen.
 - Den Server fuer scoring stellt seit P5.1a scoring selbst (``va_scoring.entrypoints.rpc``).
   ``scoring_handlers`` bleibt als Server fuer beliebige Umsetzungen der Ports, etwa die Fakes
   der API-Tests.
@@ -31,6 +32,12 @@ from va_contracts.events.v1 import (
     ProfileSavedV1,
 )
 from va_contracts.rpc.v1 import (
+    BANK_CONNECTIONS_ACCOUNTS,
+    BANK_CONNECTIONS_CREATE,
+    BANK_CONNECTIONS_END,
+    BANK_CONNECTIONS_EXPORT,
+    BANK_CONNECTIONS_LIST,
+    BANK_CONNECTIONS_RENAME,
     BANK_FILE_PARSE,
     BANK_SOURCES,
     DEPOTS_ANALYSIS,
@@ -76,6 +83,12 @@ from va_contracts.rpc.v1 import (
     VALUE_HISTORY,
     ActivateReplyV1,
     ActivateRequestV1,
+    BankConnectionCreateRequestV1,
+    BankConnectionRefRequestV1,
+    BankConnectionRenameRequestV1,
+    BankConnectionReplyV1,
+    BankConnectionsRequestV1,
+    BankExportRequestV1,
     BankFileParseRequestV1,
     BankSourcesRequestV1,
     ComparisonRequestV1,
@@ -125,6 +138,10 @@ from va_platform.nats import RpcUnavailable
 
 from .models import Factor, ProfileDetail, ProfileSummary, Report
 from .ports import (
+    BankConnectionConflict,
+    BankConnectionEnded,
+    BankConnectionInvalid,
+    BankConnectionNotFound,
     BankFailed,
     BankFileInvalid,
     BankUnavailable,
@@ -151,7 +168,13 @@ if TYPE_CHECKING:
     from datetime import datetime
 
     from va_contracts import Contract, Envelope
-    from va_contracts.bank import HoldingsStatementV1, SourceInfoV1
+    from va_contracts.bank import (
+        BankAccountV1,
+        BankConnectionExportV1,
+        BankConnectionV1,
+        HoldingsStatementV1,
+        SourceInfoV1,
+    )
     from va_contracts.portfolio import (
         CashLineV1,
         DepotAnalysisV1,
@@ -718,6 +741,68 @@ class RemoteBank:
         if error is not None or reply.statement is None:
             raise BankFailed(error.message if error is not None else "Antwort ohne Bestand")
         return reply.statement
+
+    # --- D9.1: Bankverbindungen ---------------------------------------------------------
+
+    def connections(self, user_id: int) -> list[BankConnectionV1]:
+        reply = self._call(BANK_CONNECTIONS_LIST, BankConnectionsRequestV1(user_id=user_id))
+        _raise_connection_error(reply.error)
+        return list(reply.connections)
+
+    def create_connection(
+        self, user_id: int, *, source: str, login_name: str, label: str
+    ) -> BankConnectionV1:
+        request = BankConnectionCreateRequestV1(
+            user_id=user_id, source=source, login_name=login_name, label=label
+        )
+        return _connection_of(self._call(BANK_CONNECTIONS_CREATE, request))
+
+    def rename_connection(
+        self, user_id: int, connection_id: int, *, label: str
+    ) -> BankConnectionV1:
+        request = BankConnectionRenameRequestV1(
+            user_id=user_id, connection_id=connection_id, label=label
+        )
+        return _connection_of(self._call(BANK_CONNECTIONS_RENAME, request))
+
+    def end_connection(self, user_id: int, connection_id: int) -> BankConnectionV1:
+        request = BankConnectionRefRequestV1(user_id=user_id, connection_id=connection_id)
+        return _connection_of(self._call(BANK_CONNECTIONS_END, request))
+
+    def accounts(self, user_id: int, connection_id: int) -> list[BankAccountV1]:
+        request = BankConnectionRefRequestV1(user_id=user_id, connection_id=connection_id)
+        reply = self._call(BANK_CONNECTIONS_ACCOUNTS, request)
+        _raise_connection_error(reply.error)
+        return list(reply.accounts)
+
+    def export(self, user_id: int) -> list[BankConnectionExportV1]:
+        reply = self._call(BANK_CONNECTIONS_EXPORT, BankExportRequestV1(user_id=user_id))
+        _raise_connection_error(reply.error)
+        return list(reply.connections)
+
+
+def _raise_connection_error(error: RpcErrorV1 | None) -> None:
+    """D9.1: die Fehler von depot-gateway als Ausnahmen des Ports."""
+    if error is None:
+        return
+    match error.code:
+        case "not_found":
+            raise BankConnectionNotFound
+        case "archived":
+            raise BankConnectionEnded
+        case "conflict":
+            raise BankConnectionConflict(error.message)
+        case "invalid":
+            raise BankConnectionInvalid(error.message)
+        case _:
+            raise BankFailed(error.message)
+
+
+def _connection_of(reply: BankConnectionReplyV1) -> BankConnectionV1:
+    _raise_connection_error(reply.error)
+    if reply.connection is None:  # pragma: no cover - depot-gateway antwortet mit Verbindung
+        raise BankFailed("Antwort ohne Bankverbindung")
+    return reply.connection
 
 
 class NoDepots(LookupError):

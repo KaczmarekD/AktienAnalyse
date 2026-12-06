@@ -1,5 +1,6 @@
 """depot-gateway über NATS (D8.3): der echte Dienst (``va_depot_gateway.entrypoints.service.setup``
-im Laufrahmen ``run_stateless_service``) und ein Client wie das web-api ab D8.4.
+im Laufrahmen ``run_stateless_service``) und ein Client wie das web-api ab D8.4. Die Datenbank
+(seit D9.1) braucht keine dieser Anfragen: Die Engine verbindet sich erst bei Bedarf, also nie.
 
 Signierte Anfragen bekommen ihre Antwort, alle anderen keine. Der Dienst legt keinen Stream an.
 Nur mit ``TEST_NATS_URL``; mit den NATS-Nutzern aus ``nats.conf`` prüft
@@ -13,6 +14,7 @@ from collections.abc import Iterator
 
 import pytest
 from pydantic import SecretStr
+from sqlalchemy import create_engine
 
 from va_contracts.rpc.v1 import (
     BANK_FILE_PARSE,
@@ -34,12 +36,16 @@ CSV = b"Bestand;Name;ISIN;Kurs;Kursdatum\r\n12;SAP SE;DE0007164600;180,25;2026-1
 @pytest.fixture
 def gateway(nats_url: str) -> Iterator[NatsBus]:
     """Der Dienst in einem Thread und ein Client ohne Stream (wie das web-api fragt)."""
-    settings = DepotGatewaySettings(nats_url=nats_url, bank_rpc_key=SecretStr(KEY))
+    database = "postgresql+psycopg://va_bank:x@127.0.0.1:1/none"
+    settings = DepotGatewaySettings(
+        nats_url=nats_url, bank_rpc_key=SecretStr(KEY), database_url=SecretStr(database)
+    )
     stop, ready = threading.Event(), threading.Event()
     wired = setup(settings)
+    engine = create_engine(database)
 
     def started(bus: NatsBus) -> None:
-        wired(bus)
+        wired(bus, engine)
         ready.set()
 
     service = threading.Thread(
@@ -57,6 +63,7 @@ def gateway(nats_url: str) -> Iterator[NatsBus]:
         stop.set()
         service.join(timeout=30)
         client.close()
+        engine.dispose()
     assert not service.is_alive()
 
 

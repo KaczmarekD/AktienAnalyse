@@ -23,6 +23,12 @@ import type {
   ConfirmEmailData,
   ConfirmEmailErrors,
   ConfirmEmailResponses,
+  ConnectionAccountsData,
+  ConnectionAccountsErrors,
+  ConnectionAccountsResponses,
+  CreateConnectionData,
+  CreateConnectionErrors,
+  CreateConnectionResponses,
   CreateDepotData,
   CreateDepotErrors,
   CreateDepotResponses,
@@ -55,6 +61,9 @@ import type {
   EnableUserData,
   EnableUserErrors,
   EnableUserResponses,
+  EndConnectionData,
+  EndConnectionErrors,
+  EndConnectionResponses,
   EndReportSubscriptionData,
   EndReportSubscriptionErrors,
   EndReportSubscriptionResponses,
@@ -117,6 +126,9 @@ import type {
   LatestRankingData,
   LatestRankingErrors,
   LatestRankingResponses,
+  ListConnectionsData,
+  ListConnectionsErrors,
+  ListConnectionsResponses,
   ListDepotsData,
   ListDepotsErrors,
   ListDepotsResponses,
@@ -165,6 +177,9 @@ import type {
   PreviewReportData,
   PreviewReportErrors,
   PreviewReportResponses,
+  RenameConnectionData,
+  RenameConnectionErrors,
+  RenameConnectionResponses,
   ResetPasswordData,
   ResetPasswordErrors,
   ResetPasswordResponses,
@@ -224,6 +239,10 @@ import {
   zChangePasswordResponse,
   zConfirmEmailBody,
   zConfirmEmailResponse,
+  zConnectionAccountsPath,
+  zConnectionAccountsResponse,
+  zCreateConnectionBody,
+  zCreateConnectionResponse,
   zCreateDepotBody,
   zCreateDepotResponse,
   zCreateReportSubscriptionBody,
@@ -246,6 +265,8 @@ import {
   zDisableUserResponse,
   zEnableUserPath,
   zEnableUserResponse,
+  zEndConnectionPath,
+  zEndConnectionResponse,
   zEndReportSubscriptionPath,
   zEndReportSubscriptionResponse,
   zExportDataResponse,
@@ -287,6 +308,7 @@ import {
   zImportHoldingsPath,
   zImportHoldingsResponse,
   zLatestRankingResponse,
+  zListConnectionsResponse,
   zListDepotsQuery,
   zListDepotsResponse,
   zListDigestsQuery,
@@ -315,6 +337,9 @@ import {
   zPreviewProfileResponse,
   zPreviewReportPath,
   zPreviewReportResponse,
+  zRenameConnectionBody,
+  zRenameConnectionPath,
+  zRenameConnectionResponse,
   zResetPasswordBody,
   zResetPasswordPath,
   zResetPasswordResponse,
@@ -590,6 +615,130 @@ export const currentSession = <ThrowOnError extends boolean = false>(
         .parseAsync(data),
     responseValidator: async (data) => await zCurrentSessionResponse.parseAsync(data),
     url: '/api/v1/auth/session',
+    ...options,
+  });
+
+/**
+ * List Connections
+ *
+ * Die eigenen Bankverbindungen, auch beendete, in der Reihenfolge des Anlegens.
+ */
+export const listConnections = <ThrowOnError extends boolean = false>(
+  options?: Options<ListConnectionsData, ThrowOnError>,
+): RequestResult<ListConnectionsResponses, ListConnectionsErrors, ThrowOnError> =>
+  (options?.client ?? client).get<ListConnectionsResponses, ListConnectionsErrors, ThrowOnError>({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zListConnectionsResponse.parseAsync(data),
+    url: '/api/v1/bank/connections',
+    ...options,
+  });
+
+/**
+ * Create Connection
+ *
+ * Eine neue Verbindung zu einer Bank aus ``/bank/sources`` (Art ``bank``). Die PIN kommt
+ * erst mit dem Abruf, gespeichert wird sie nie.
+ */
+export const createConnection = <ThrowOnError extends boolean = false>(
+  options: Options<CreateConnectionData, ThrowOnError>,
+): RequestResult<CreateConnectionResponses, CreateConnectionErrors, ThrowOnError> =>
+  (options.client ?? client).post<CreateConnectionResponses, CreateConnectionErrors, ThrowOnError>({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zCreateConnectionBody,
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zCreateConnectionResponse.parseAsync(data),
+    url: '/api/v1/bank/connections',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+/**
+ * Rename Connection
+ *
+ * Neuer Name (neue Zeile, der Verlauf bleibt); eine beendete Verbindung ergibt 409.
+ */
+export const renameConnection = <ThrowOnError extends boolean = false>(
+  options: Options<RenameConnectionData, ThrowOnError>,
+): RequestResult<RenameConnectionResponses, RenameConnectionErrors, ThrowOnError> =>
+  (options.client ?? client).put<RenameConnectionResponses, RenameConnectionErrors, ThrowOnError>({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zRenameConnectionBody,
+          path: zRenameConnectionPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zRenameConnectionResponse.parseAsync(data),
+    url: '/api/v1/bank/connections/{connection_id}',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+/**
+ * Connection Accounts
+ *
+ * Die Konten der Verbindung, nur maskiert; leer bis zum ersten Abruf.
+ */
+export const connectionAccounts = <ThrowOnError extends boolean = false>(
+  options: Options<ConnectionAccountsData, ThrowOnError>,
+): RequestResult<ConnectionAccountsResponses, ConnectionAccountsErrors, ThrowOnError> =>
+  (options.client ?? client).get<
+    ConnectionAccountsResponses,
+    ConnectionAccountsErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zConnectionAccountsPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zConnectionAccountsResponse.parseAsync(data),
+    url: '/api/v1/bank/connections/{connection_id}/accounts',
+    ...options,
+  });
+
+/**
+ * End Connection
+ *
+ * Beendet die Verbindung endgueltig; ein zweites Mal aendert nichts. Geloescht wird nichts,
+ * der gespeicherte Zustand der Bank-Sitzung gilt danach nicht mehr.
+ */
+export const endConnection = <ThrowOnError extends boolean = false>(
+  options: Options<EndConnectionData, ThrowOnError>,
+): RequestResult<EndConnectionResponses, EndConnectionErrors, ThrowOnError> =>
+  (options.client ?? client).post<EndConnectionResponses, EndConnectionErrors, ThrowOnError>({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zEndConnectionPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zEndConnectionResponse.parseAsync(data),
+    url: '/api/v1/bank/connections/{connection_id}/end',
     ...options,
   });
 
@@ -1298,7 +1447,9 @@ export const me = <ThrowOnError extends boolean = false>(
  * Export Data
  *
  * Alle eigenen Daten als JSON-Datei (NUT-12), ohne Hashes und Tokens; seit D3.2 mit den
- * eigenen Depots aus portfolio (ist portfolio eingerichtet, aber weg: 503, kein halber Export).
+ * eigenen Depots aus portfolio (ist portfolio eingerichtet, aber weg: 503, kein halber Export),
+ * seit D9.1 mit den Bankverbindungen aus depot-gateway (ebenso; ein Fehler dort 502). Ohne
+ * eingerichteten Dienst (kein Schluessel) fehlen seine Daten, wie bisher die Depots.
  */
 export const exportData = <ThrowOnError extends boolean = false>(
   options?: Options<ExportDataData, ThrowOnError>,

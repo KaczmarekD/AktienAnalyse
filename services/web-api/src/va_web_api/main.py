@@ -104,8 +104,14 @@ if TYPE_CHECKING:
     from .runs import Schedule
 
 API_PREFIX = "/api/v1"
-# Wo Anfragen Passwoerter enthalten (D1.1, D1.4): ein 422 wiederholt dort keine Eingaben
-PASSWORD_PATHS = (f"{API_PREFIX}/auth/", f"{API_PREFIX}/me/", f"{API_PREFIX}/admin/")
+# Wo Anfragen Passwoerter enthalten (D1.1, D1.4): ein 422 wiederholt dort keine Eingaben; seit
+# D9.1 auch unter /bank (Anmeldename bei der Bank, ab D9.3 PIN und TAN)
+PASSWORD_PATHS = (
+    f"{API_PREFIX}/auth/",
+    f"{API_PREFIX}/me/",
+    f"{API_PREFIX}/admin/",
+    f"{API_PREFIX}/bank/",
+)
 
 log = logging.getLogger(__name__)
 

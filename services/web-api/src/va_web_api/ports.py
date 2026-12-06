@@ -16,7 +16,13 @@ if TYPE_CHECKING:
     from collections.abc import Sequence
     from datetime import date, datetime
 
-    from va_contracts.bank import HoldingsStatementV1, SourceInfoV1
+    from va_contracts.bank import (
+        BankAccountV1,
+        BankConnectionExportV1,
+        BankConnectionV1,
+        HoldingsStatementV1,
+        SourceInfoV1,
+    )
     from va_contracts.events.v1 import RunOptionsV1
     from va_contracts.events.v1.ranking import ValueTrapReason
     from va_contracts.portfolio import (
@@ -301,14 +307,50 @@ class BankFailed(Exception):
     """Der Adapter ist gescheitert (502); die Meldung ist ein fester Text von depot-gateway."""
 
 
+class BankConnectionNotFound(LookupError):
+    """D9.1: keine Bankverbindung dieses Nutzers (404 wie unbekannt)."""
+
+
+class BankConnectionEnded(Exception):
+    """D9.1: Eine beendete Bankverbindung aendert sich nicht mehr (409)."""
+
+
+class BankConnectionConflict(Exception):
+    """D9.1: Fuer den Anmeldenamen besteht bei der Bank schon eine aktive Verbindung (409)."""
+
+
+class BankConnectionInvalid(ValueError):
+    """D9.1: Bank nicht angeboten oder zu viele Verbindungen (422); die Meldung ist der Grund."""
+
+
 class BankGateway(Protocol):
     """depot-gateway (D8.4, ADR-0014): Depotquellen und Dateien in fremdem Format, nichts wird
     gespeichert. Wirft ``BankUnavailable``, ``UnknownSource``, ``BankFileInvalid`` und
-    ``BankFailed``."""
+    ``BankFailed``.
+
+    Seit D9.1 die Bankverbindungen, immer fuer einen Nutzer; depot-gateway prueft den Besitz
+    selbst. Wirft dazu ``BankConnectionNotFound``, ``BankConnectionEnded``,
+    ``BankConnectionConflict`` und ``BankConnectionInvalid``."""
 
     def sources(self) -> list[SourceInfoV1]: ...
 
     def parse_file(self, source: str, content: bytes) -> HoldingsStatementV1: ...
+
+    def connections(self, user_id: int) -> list[BankConnectionV1]: ...
+
+    def create_connection(
+        self, user_id: int, *, source: str, login_name: str, label: str
+    ) -> BankConnectionV1: ...
+
+    def rename_connection(
+        self, user_id: int, connection_id: int, *, label: str
+    ) -> BankConnectionV1: ...
+
+    def end_connection(self, user_id: int, connection_id: int) -> BankConnectionV1: ...
+
+    def accounts(self, user_id: int, connection_id: int) -> list[BankAccountV1]: ...
+
+    def export(self, user_id: int) -> list[BankConnectionExportV1]: ...
 
 
 class ProfileConflict(Exception):

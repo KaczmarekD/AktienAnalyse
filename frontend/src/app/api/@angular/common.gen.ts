@@ -17,6 +17,10 @@ import type {
   ChangePasswordResponse,
   ConfirmEmailData,
   ConfirmEmailResponse,
+  ConnectionAccountsData,
+  ConnectionAccountsResponse,
+  CreateConnectionData,
+  CreateConnectionResponse,
   CreateDepotData,
   CreateDepotResponse,
   CreateReportSubscriptionData,
@@ -39,6 +43,8 @@ import type {
   DisableUserResponse,
   EnableUserData,
   EnableUserResponse,
+  EndConnectionData,
+  EndConnectionResponse,
   EndReportSubscriptionData,
   EndReportSubscriptionResponse,
   ExportDataData,
@@ -79,6 +85,8 @@ import type {
   ImportHoldingsResponse,
   LatestRankingData,
   LatestRankingResponse,
+  ListConnectionsData,
+  ListConnectionsResponse,
   ListDepotsData,
   ListDepotsResponse,
   ListDigestsData,
@@ -111,6 +119,8 @@ import type {
   PreviewProfileResponse,
   PreviewReportData,
   PreviewReportResponse,
+  RenameConnectionData,
+  RenameConnectionResponse,
   ResetPasswordData,
   ResetPasswordResponse,
   RestoreDepotData,
@@ -277,6 +287,83 @@ export const currentSessionRequest = <ThrowOnError extends boolean = false>(
     responseStyle: 'data',
     method: 'GET',
     url: '/api/v1/auth/session',
+    ...options,
+  });
+
+/**
+ * List Connections
+ *
+ * Die eigenen Bankverbindungen, auch beendete, in der Reihenfolge des Anlegens.
+ */
+export const listConnectionsRequest = <ThrowOnError extends boolean = false>(
+  options?: Options<ListConnectionsData, ThrowOnError>,
+): HttpRequest<ListConnectionsResponse> =>
+  (options?.client ?? client).requestOptions<ListConnectionsResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'GET',
+    url: '/api/v1/bank/connections',
+    ...options,
+  });
+
+/**
+ * Create Connection
+ *
+ * Eine neue Verbindung zu einer Bank aus ``/bank/sources`` (Art ``bank``). Die PIN kommt
+ * erst mit dem Abruf, gespeichert wird sie nie.
+ */
+export const createConnectionRequest = <ThrowOnError extends boolean = false>(
+  options: Options<CreateConnectionData, ThrowOnError>,
+): HttpRequest<CreateConnectionResponse> =>
+  (options?.client ?? client).requestOptions<CreateConnectionResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'POST',
+    url: '/api/v1/bank/connections',
+    ...options,
+  });
+
+/**
+ * Rename Connection
+ *
+ * Neuer Name (neue Zeile, der Verlauf bleibt); eine beendete Verbindung ergibt 409.
+ */
+export const renameConnectionRequest = <ThrowOnError extends boolean = false>(
+  options: Options<RenameConnectionData, ThrowOnError>,
+): HttpRequest<RenameConnectionResponse> =>
+  (options?.client ?? client).requestOptions<RenameConnectionResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'PUT',
+    url: '/api/v1/bank/connections/{connection_id}',
+    ...options,
+  });
+
+/**
+ * Connection Accounts
+ *
+ * Die Konten der Verbindung, nur maskiert; leer bis zum ersten Abruf.
+ */
+export const connectionAccountsRequest = <ThrowOnError extends boolean = false>(
+  options: Options<ConnectionAccountsData, ThrowOnError>,
+): HttpRequest<ConnectionAccountsResponse> =>
+  (options?.client ?? client).requestOptions<ConnectionAccountsResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'GET',
+    url: '/api/v1/bank/connections/{connection_id}/accounts',
+    ...options,
+  });
+
+/**
+ * End Connection
+ *
+ * Beendet die Verbindung endgueltig; ein zweites Mal aendert nichts. Geloescht wird nichts,
+ * der gespeicherte Zustand der Bank-Sitzung gilt danach nicht mehr.
+ */
+export const endConnectionRequest = <ThrowOnError extends boolean = false>(
+  options: Options<EndConnectionData, ThrowOnError>,
+): HttpRequest<EndConnectionResponse> =>
+  (options?.client ?? client).requestOptions<EndConnectionResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'POST',
+    url: '/api/v1/bank/connections/{connection_id}/end',
     ...options,
   });
 
@@ -732,7 +819,9 @@ export const meRequest = <ThrowOnError extends boolean = false>(
  * Export Data
  *
  * Alle eigenen Daten als JSON-Datei (NUT-12), ohne Hashes und Tokens; seit D3.2 mit den
- * eigenen Depots aus portfolio (ist portfolio eingerichtet, aber weg: 503, kein halber Export).
+ * eigenen Depots aus portfolio (ist portfolio eingerichtet, aber weg: 503, kein halber Export),
+ * seit D9.1 mit den Bankverbindungen aus depot-gateway (ebenso; ein Fehler dort 502). Ohne
+ * eingerichteten Dienst (kein Schluessel) fehlen seine Daten, wie bisher die Depots.
  */
 export const exportDataRequest = <ThrowOnError extends boolean = false>(
   options?: Options<ExportDataData, ThrowOnError>,
@@ -1292,6 +1381,73 @@ export const currentSessionResource = <ThrowOnError extends boolean = false>(
   });
 
 /**
+ * List Connections
+ *
+ * Die eigenen Bankverbindungen, auch beendete, in der Reihenfolge des Anlegens.
+ */
+export const listConnectionsResource = <ThrowOnError extends boolean = false>(
+  options?: () => Options<ListConnectionsData, ThrowOnError> | undefined,
+) =>
+  httpResource<ListConnectionsResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? listConnectionsRequest(opts) : undefined;
+  });
+
+/**
+ * Create Connection
+ *
+ * Eine neue Verbindung zu einer Bank aus ``/bank/sources`` (Art ``bank``). Die PIN kommt
+ * erst mit dem Abruf, gespeichert wird sie nie.
+ */
+export const createConnectionResource = <ThrowOnError extends boolean = false>(
+  options: () => Options<CreateConnectionData, ThrowOnError> | undefined,
+) =>
+  httpResource<CreateConnectionResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? createConnectionRequest(opts) : undefined;
+  });
+
+/**
+ * Rename Connection
+ *
+ * Neuer Name (neue Zeile, der Verlauf bleibt); eine beendete Verbindung ergibt 409.
+ */
+export const renameConnectionResource = <ThrowOnError extends boolean = false>(
+  options: () => Options<RenameConnectionData, ThrowOnError> | undefined,
+) =>
+  httpResource<RenameConnectionResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? renameConnectionRequest(opts) : undefined;
+  });
+
+/**
+ * Connection Accounts
+ *
+ * Die Konten der Verbindung, nur maskiert; leer bis zum ersten Abruf.
+ */
+export const connectionAccountsResource = <ThrowOnError extends boolean = false>(
+  options: () => Options<ConnectionAccountsData, ThrowOnError> | undefined,
+) =>
+  httpResource<ConnectionAccountsResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? connectionAccountsRequest(opts) : undefined;
+  });
+
+/**
+ * End Connection
+ *
+ * Beendet die Verbindung endgueltig; ein zweites Mal aendert nichts. Geloescht wird nichts,
+ * der gespeicherte Zustand der Bank-Sitzung gilt danach nicht mehr.
+ */
+export const endConnectionResource = <ThrowOnError extends boolean = false>(
+  options: () => Options<EndConnectionData, ThrowOnError> | undefined,
+) =>
+  httpResource<EndConnectionResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? endConnectionRequest(opts) : undefined;
+  });
+
+/**
  * Bank Sources
  *
  * Die Depotquellen von depot-gateway (BANK-02); in D8 nur Dateien in fremdem Format.
@@ -1683,7 +1839,9 @@ export const meResource = <ThrowOnError extends boolean = false>(
  * Export Data
  *
  * Alle eigenen Daten als JSON-Datei (NUT-12), ohne Hashes und Tokens; seit D3.2 mit den
- * eigenen Depots aus portfolio (ist portfolio eingerichtet, aber weg: 503, kein halber Export).
+ * eigenen Depots aus portfolio (ist portfolio eingerichtet, aber weg: 503, kein halber Export),
+ * seit D9.1 mit den Bankverbindungen aus depot-gateway (ebenso; ein Fehler dort 502). Ohne
+ * eingerichteten Dienst (kein Schluessel) fehlen seine Daten, wie bisher die Depots.
  */
 export const exportDataResource = <ThrowOnError extends boolean = false>(
   options?: () => Options<ExportDataData, ThrowOnError> | undefined,

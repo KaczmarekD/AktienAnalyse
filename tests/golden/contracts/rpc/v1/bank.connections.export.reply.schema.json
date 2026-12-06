@@ -1,0 +1,239 @@
+{
+  "$defs": {
+    "BankAccountV1": {
+      "description": "D9.1: ein Konto einer Bankverbindung, nur maskiert (BANK-03).",
+      "properties": {
+        "first_seen_at": {
+          "format": "date-time",
+          "title": "First Seen At",
+          "type": "string"
+        },
+        "id": {
+          "minimum": 1,
+          "title": "Id",
+          "type": "integer"
+        },
+        "kind": {
+          "enum": [
+            "depot",
+            "cash"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "masked": {
+          "pattern": "^…[A-Za-z0-9]{0,4}$",
+          "title": "Masked",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "masked",
+        "kind",
+        "first_seen_at"
+      ],
+      "title": "BankAccountV1",
+      "type": "object"
+    },
+    "BankConnectionExportV1": {
+      "description": "D9.1: eine Verbindung mit allen Namen, Status und Konten, aelteste zuerst (NUT-12).\nOhne den Zustand der Bank-Sitzung: Er ist verschluesselt und ohne Schluessel nicht lesbar.",
+      "properties": {
+        "accounts": {
+          "items": {
+            "$ref": "#/$defs/BankAccountV1"
+          },
+          "title": "Accounts",
+          "type": "array"
+        },
+        "connection": {
+          "$ref": "#/$defs/BankConnectionV1"
+        },
+        "labels": {
+          "items": {
+            "$ref": "#/$defs/BankLabelV1"
+          },
+          "title": "Labels",
+          "type": "array"
+        },
+        "statuses": {
+          "items": {
+            "$ref": "#/$defs/BankStatusV1"
+          },
+          "title": "Statuses",
+          "type": "array"
+        }
+      },
+      "required": [
+        "connection"
+      ],
+      "title": "BankConnectionExportV1",
+      "type": "object"
+    },
+    "BankConnectionV1": {
+      "description": "D9.1: eine Bankverbindung (BANK-08). ``label`` ist der Name, den der Nutzer ihr gibt,\n``status_at`` der Zeitpunkt des Status. Eine beendete Verbindung bleibt beendet.",
+      "properties": {
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "id": {
+          "minimum": 1,
+          "title": "Id",
+          "type": "integer"
+        },
+        "label": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        },
+        "login_name": {
+          "maxLength": 64,
+          "minLength": 1,
+          "pattern": "^[^\\x00-\\x20\\x7f](?:[^\\x00-\\x1f\\x7f]*[^\\x00-\\x20\\x7f])?$",
+          "title": "Login Name",
+          "type": "string"
+        },
+        "source": {
+          "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+          "title": "Source",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "active",
+            "ended"
+          ],
+          "title": "Status",
+          "type": "string"
+        },
+        "status_at": {
+          "format": "date-time",
+          "title": "Status At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "source",
+        "login_name",
+        "label",
+        "status",
+        "created_at",
+        "status_at"
+      ],
+      "title": "BankConnectionV1",
+      "type": "object"
+    },
+    "BankLabelV1": {
+      "description": "D9.1: ein Name der Verbindung ab ``at`` (Datenexport).",
+      "properties": {
+        "at": {
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        },
+        "label": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Label",
+          "type": "string"
+        }
+      },
+      "required": [
+        "label",
+        "at"
+      ],
+      "title": "BankLabelV1",
+      "type": "object"
+    },
+    "BankStatusV1": {
+      "description": "D9.1: ein Status der Verbindung ab ``at`` (Datenexport).",
+      "properties": {
+        "at": {
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        },
+        "status": {
+          "enum": [
+            "active",
+            "ended"
+          ],
+          "title": "Status",
+          "type": "string"
+        }
+      },
+      "required": [
+        "status",
+        "at"
+      ],
+      "title": "BankStatusV1",
+      "type": "object"
+    },
+    "RpcErrorV1": {
+      "properties": {
+        "code": {
+          "enum": [
+            "no_data",
+            "unknown_profile",
+            "unknown_version",
+            "conflict",
+            "invalid",
+            "internal",
+            "not_found",
+            "archived"
+          ],
+          "title": "Code",
+          "type": "string"
+        },
+        "message": {
+          "title": "Message",
+          "type": "string"
+        },
+        "newest": {
+          "anyOf": [
+            {
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Newest"
+        }
+      },
+      "required": [
+        "code",
+        "message"
+      ],
+      "title": "RpcErrorV1",
+      "type": "object"
+    }
+  },
+  "properties": {
+    "connections": {
+      "items": {
+        "$ref": "#/$defs/BankConnectionExportV1"
+      },
+      "title": "Connections",
+      "type": "array"
+    },
+    "error": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/RpcErrorV1"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    }
+  },
+  "title": "BankExportReplyV1",
+  "type": "object"
+}

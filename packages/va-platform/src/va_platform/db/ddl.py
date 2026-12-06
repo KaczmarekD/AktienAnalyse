@@ -15,6 +15,7 @@ Rollen (legt ``db/init/01_roles.sh`` an, bzw. der DBA bei fremdem Postgres):
 - ``va_identity`` (D1.1): Konten und Sitzungen des web-api im Schema ``identity``. Das Schema
   steht bewusst nicht in ``SCHEMAS``: Persoenliche Daten liest weder ``va_read`` noch ``va_app``.
 - ``va_portfolio`` (D3.1): Depots im Schema ``portfolio``, ebenso nicht in ``SCHEMAS``.
+- ``va_bank`` (D9.1): Bankverbindungen von depot-gateway im Schema ``bank``, ebenso.
 """
 
 from __future__ import annotations
@@ -289,6 +290,16 @@ PORTFOLIO_ROLE = "va_portfolio"
 def portfolio_grant_statements() -> str:
     """Rechte im Schema ``portfolio``: nur ``va_portfolio`` (wie ``identity``)."""
     return personal_grant_statements("portfolio", PORTFOLIO_ROLE)
+
+
+# D9.1: Bankverbindungen im Dienst depot-gateway, persoenliche Daten (ADR-0014)
+BANK_ROLE = "va_bank"
+
+
+def bank_grant_statements() -> str:
+    """Rechte im Schema ``bank``: nur ``va_bank`` (wie ``identity``). ``bank.erase_user`` bekommt
+    sie nicht, die Funktion gehoert dem Besitzer der Tabellen."""
+    return personal_grant_statements("bank", BANK_ROLE)
 
 
 def digest_grant_statements() -> str:

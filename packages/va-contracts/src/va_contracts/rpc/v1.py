@@ -2,7 +2,7 @@
 
 Seit D2.1 Wertpapiere und seit F3.2b die Wertlinie bei market-data, seit D3.1 Depots bei
 portfolio, seit D8.3 Dateien in fremdem Format bei depot-gateway (``rpc.va.bank.*``, nur mit
-Signatur, ``va_platform.signing``).
+Signatur, ``va_platform.signing``), seit D9.1 dort auch die Bankverbindungen.
 
 Subjects ``rpc.va.<name>`` liegen auf Core-NATS, ausserhalb des Streams (events.md). Jede Antwort
 traegt ein optionales ``error``: Fehler gehen als Antwort zurueck, nicht als Ausnahme im Transport.
@@ -17,7 +17,16 @@ from typing import Any, Literal
 
 from pydantic import ConfigDict, Field
 
-from ..bank import HoldingsStatementV1, SourceId, SourceInfoV1
+from ..bank import (
+    BankAccountV1,
+    BankConnectionExportV1,
+    BankConnectionV1,
+    ConnectionLabel,
+    HoldingsStatementV1,
+    LoginName,
+    SourceId,
+    SourceInfoV1,
+)
 from ..base import Contract, PositiveId
 from ..digest import DigestDepotV1, DigestMarketV1
 from ..events.v1.ranking import ValueTrapReason
@@ -54,7 +63,8 @@ from ..value_history import ValueHistoryV1
 
 # no_data: noch kein Bewertungslauf fuer die Vorschau; invalid: Anfrage passt nicht zum Modell;
 # internal: Exception beim Antwortenden (Details nur im Log des Workers). Seit D3.1: not_found
-# (kein Depot dieses Nutzers), archived (archiviertes Depot ist schreibgeschuetzt)
+# (kein Depot dieses Nutzers), archived (archiviertes Depot ist schreibgeschuetzt; seit D9.1 auch
+# eine beendete Bankverbindung)
 RpcErrorCode = Literal[
     "no_data",
     "unknown_profile",
@@ -580,6 +590,58 @@ class BankFileParseReplyV1(RpcReplyV1):
     statement: HoldingsStatementV1 | None = None
 
 
+class BankConnectionsRequestV1(Contract):
+    """D9.1: die Bankverbindungen des Nutzers, auch beendete; depot-gateway prueft den Besitz."""
+
+    user_id: PositiveId
+
+
+class BankConnectionsReplyV1(RpcReplyV1):
+    connections: list[BankConnectionV1] = Field(default_factory=list)
+
+
+class BankConnectionCreateRequestV1(Contract):
+    """D9.1: eine neue Verbindung zu einer Bank, die depot-gateway anbietet (``bank.sources``,
+    Art ``bank``); sonst ``invalid``. Eine zweite aktive mit demselben Anmeldenamen bei derselben
+    Bank ergibt ``conflict``."""
+
+    user_id: PositiveId
+    source: SourceId
+    login_name: LoginName
+    label: ConnectionLabel
+
+
+class BankConnectionRefRequestV1(Contract):
+    """D9.1: eine Verbindung beenden oder ihre Konten lesen; eine fremde ist ``not_found``."""
+
+    user_id: PositiveId
+    connection_id: PositiveId
+
+
+class BankConnectionRenameRequestV1(BankConnectionRefRequestV1):
+    """D9.1: neuer Name; eine beendete Verbindung ergibt ``archived``."""
+
+    label: ConnectionLabel
+
+
+class BankConnectionReplyV1(RpcReplyV1):
+    connection: BankConnectionV1 | None = None
+
+
+class BankAccountsReplyV1(RpcReplyV1):
+    accounts: list[BankAccountV1] = Field(default_factory=list)
+
+
+class BankExportRequestV1(Contract):
+    """D9.1: alle Verbindungen des Nutzers mit allen Namen, Status und Konten (NUT-12)."""
+
+    user_id: PositiveId
+
+
+class BankExportReplyV1(RpcReplyV1):
+    connections: list[BankConnectionExportV1] = Field(default_factory=list)
+
+
 class StatementPreviewRequestV1(Contract):
     """D8.4: ein normierter Bestand aus depot-gateway fuer den Abgleich mit dem Depotstand,
     wie eine Datei im eigenen Format; nichts wird gespeichert. portfolio kennt weder Datei noch
@@ -691,6 +753,23 @@ SECURITY_NEWS = RpcSpec("portfolio.securities.news", SecurityNewsRequestV1, Secu
 # D8.3: depot-gateway
 BANK_SOURCES = RpcSpec("bank.sources", BankSourcesRequestV1, BankSourcesReplyV1)
 BANK_FILE_PARSE = RpcSpec("bank.file.parse", BankFileParseRequestV1, BankFileParseReplyV1)
+# D9.1: Bankverbindungen bei depot-gateway
+BANK_CONNECTIONS_LIST = RpcSpec(
+    "bank.connections.list", BankConnectionsRequestV1, BankConnectionsReplyV1
+)
+BANK_CONNECTIONS_CREATE = RpcSpec(
+    "bank.connections.create", BankConnectionCreateRequestV1, BankConnectionReplyV1
+)
+BANK_CONNECTIONS_RENAME = RpcSpec(
+    "bank.connections.rename", BankConnectionRenameRequestV1, BankConnectionReplyV1
+)
+BANK_CONNECTIONS_END = RpcSpec(
+    "bank.connections.end", BankConnectionRefRequestV1, BankConnectionReplyV1
+)
+BANK_CONNECTIONS_ACCOUNTS = RpcSpec(
+    "bank.connections.accounts", BankConnectionRefRequestV1, BankAccountsReplyV1
+)
+BANK_CONNECTIONS_EXPORT = RpcSpec("bank.connections.export", BankExportRequestV1, BankExportReplyV1)
 
 RPCS: dict[str, RpcSpec[Any, Any]] = {
     spec.name: spec
@@ -738,10 +817,22 @@ RPCS: dict[str, RpcSpec[Any, Any]] = {
         SECURITY_NEWS,
         BANK_SOURCES,
         BANK_FILE_PARSE,
+        BANK_CONNECTIONS_LIST,
+        BANK_CONNECTIONS_CREATE,
+        BANK_CONNECTIONS_RENAME,
+        BANK_CONNECTIONS_END,
+        BANK_CONNECTIONS_ACCOUNTS,
+        BANK_CONNECTIONS_EXPORT,
     )
 }
 
 __all__ = [
+    "BANK_CONNECTIONS_ACCOUNTS",
+    "BANK_CONNECTIONS_CREATE",
+    "BANK_CONNECTIONS_END",
+    "BANK_CONNECTIONS_EXPORT",
+    "BANK_CONNECTIONS_LIST",
+    "BANK_CONNECTIONS_RENAME",
     "BANK_FILE_PARSE",
     "BANK_SOURCES",
     "DEPOTS_ANALYSIS",
@@ -788,6 +879,15 @@ __all__ = [
     "VALUE_HISTORY",
     "ActivateReplyV1",
     "ActivateRequestV1",
+    "BankAccountsReplyV1",
+    "BankConnectionCreateRequestV1",
+    "BankConnectionRefRequestV1",
+    "BankConnectionRenameRequestV1",
+    "BankConnectionReplyV1",
+    "BankConnectionsReplyV1",
+    "BankConnectionsRequestV1",
+    "BankExportReplyV1",
+    "BankExportRequestV1",
     "BankFileParseReplyV1",
     "BankFileParseRequestV1",
     "BankSourcesReplyV1",

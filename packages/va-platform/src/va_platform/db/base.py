@@ -10,9 +10,10 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import DeclarativeBase
 
 # web: Projektionen des web-api (P4.4); identity: Konten und Sitzungen des web-api (D1.1);
-# portfolio: Depots (D3.1); digest: Depotberichte von notification (D7.5). Hier stehen alle
-# Schemas fuer Loeschschutz und Migrationen; welche Rollen was lesen duerfen, regelt
-# va_platform.db.ddl (identity, portfolio und digest sind dort bewusst nicht in SCHEMAS)
+# portfolio: Depots (D3.1); digest: Depotberichte von notification (D7.5); bank:
+# Bankverbindungen von depot-gateway (D9.1). Hier stehen alle Schemas fuer Loeschschutz und
+# Migrationen; welche Rollen was lesen duerfen, regelt va_platform.db.ddl (identity, portfolio,
+# digest und bank sind dort bewusst nicht in SCHEMAS)
 APP_SCHEMAS = (
     "batch",
     "market_data",
@@ -22,6 +23,7 @@ APP_SCHEMAS = (
     "identity",
     "portfolio",
     "digest",
+    "bank",
 )
 
 NAMING_CONVENTION = {

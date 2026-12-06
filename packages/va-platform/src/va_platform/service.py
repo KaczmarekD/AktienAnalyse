@@ -2,12 +2,12 @@
 
 - ``ServiceSettings``: was jeder Service braucht (Datenbank, NATS, Zeitlimit, Logs). Die Settings
   der Services erben davon, der Batch erbt die der Services. ``BusSettings`` (D8.3): nur NATS und
-  Tracing, fuer einen Dienst ohne Datenbank.
+  Tracing, fuer einen Dienst ohne Datenbank; ``RpcServiceSettings`` (D9.1) dazu die Datenbank.
 - ``run_service``: Bus starten, den Service verdrahten (``setup(bus, engine)``) und bis zum
   Stopp-Event laufen. Ein Dead Letter wird zu ``screening.run.failed`` (``run_failure``).
   ``run_stateless_service`` (D8.3): ohne Datenbank, Stream und Consumer, nur Request/Reply.
 - ``service_main`` und ``stateless_main``: der Einstieg von ``python -m va_<service>``, mit
-  SIGTERM und Exit-Codes.
+  SIGTERM und Exit-Codes. ``rpc_main`` (D9.1): mit Datenbank, aber ohne Stream und Consumer.
 - ``LocalCaller``: beantwortet Request/Reply ohne NATS mit denselben Handlern wie ``serve``.
 """
 
@@ -68,11 +68,16 @@ class BusSettings(BaseSettings):
     otel_traces_exporter: tracing.Exporter = "none"
 
 
-class ServiceSettings(BusSettings):
-    """Felder aller Services; jeder Service ergaenzt seine eigenen (``entrypoints/settings.py``)."""
+class RpcServiceSettings(BusSettings):
+    """D9.1: ein Dienst mit Datenbank, der nur Anfragen beantwortet (depot-gateway)."""
 
     # postgresql+psycopg://va_app:<pw>@db:5432/value_analyzer
     database_url: SecretStr = Field(min_length=1)
+
+
+class ServiceSettings(RpcServiceSettings):
+    """Felder aller Services; jeder Service ergaenzt seine eigenen (``entrypoints/settings.py``)."""
+
     # Aeltere Events sind Reste abgebrochener Laeufe (P4.3b); so lange wartet auch der Batch
     run_timeout_minutes: float = Field(default=120, gt=0)
     logs_dir: Path = Path("/app/logs")
@@ -216,6 +221,25 @@ def stateless_main[S: BusSettings](
 
     def run(settings: S, stop: threading.Event) -> None:
         run_stateless_service(name=name, settings=settings, setup=setup(settings), stop=stop)
+
+    return _main(name, load, run)
+
+
+def rpc_main[S: RpcServiceSettings](
+    name: str, load: Callable[[], S], setup: Callable[[S], Callable[[NatsBus, Engine], None]]
+) -> int:
+    """D9.1: wie ``stateless_main`` (ohne Stream und Consumer), aber mit Datenbank: ``setup``
+    bekommt die Engine aus ``DATABASE_URL``; sie schliesst nach dem Stopp."""
+
+    def run(settings: S, stop: threading.Event) -> None:
+        engine = create_db_engine(settings.database_url.get_secret_value())
+        wired = setup(settings)
+        try:
+            run_stateless_service(
+                name=name, settings=settings, setup=lambda bus: wired(bus, engine), stop=stop
+            )
+        finally:
+            engine.dispose()
 
     return _main(name, load, run)
 

@@ -150,7 +150,8 @@ das richtig. Für die persönlichen Schemas gilt:
 - **Auf ausdrücklichen Wunsch einer Person** löscht ein Admin-Kommando alle ihre Daten. Jeder
   Besitzer-Dienst bietet dafür `erase_user(user_id)` für alle seine Tabellen an, Outbox und Inbox
   eingeschlossen. Das Kommando läuft mit der Rolle `va_owner` und schaltet den Schutz nur für diese
-  Transaktion ab. Protokolliert wird in `identity.erasure_log`, ohne Inhalte.
+  Transaktion ab. Protokolliert wird in `identity.erasure_log`, ohne Inhalte. depot-gateway steht
+  nicht im App-Image; für `bank` gibt es deshalb die SQL-Funktion `bank.erase_user` (D9.1).
 - **NATS:** `VA_PRIVATE` liegt nur im Speicher und nicht im Backup-Ordner `natsdata`
   ([README](README.md#events-im-überblick)).
 - **Backups** enthalten die Daten weiter, bis sie nach der Aufbewahrungsfrist von Hyper Backup
@@ -170,7 +171,7 @@ Das Löschkommando hat der User mit ADR-0012 am 06.11.2026 angenommen.
 | `PUT /api/v1/me/password` | Passwort ändern (altes Passwort nötig, Fehlversuche zählen wie beim Anmelden) | angemeldet |
 | `PUT /api/v1/me/profile` | Anzeigename (D1.4), Mail mit Bestätigung (D1.6) | angemeldet |
 | `GET /api/v1/me/sessions`, `POST /api/v1/me/sessions/revoke-all` | Sitzungen, überall abmelden (auch diese) | angemeldet |
-| `GET /api/v1/me/export` | alle eigenen Daten als JSON (NUT-12), seit D3.2 mit den Depots | angemeldet |
+| `GET /api/v1/me/export` | alle eigenen Daten als JSON (NUT-12), seit D3.2 mit den Depots, seit D9.1 mit den Bankverbindungen | angemeldet |
 | `GET /api/v1/admin/users`, `POST /api/v1/admin/users` | Nutzer auflisten, mit Einmal-Passwort anlegen | Admin |
 | `POST /api/v1/admin/users/{id}/disable`, `…/enable`, `…/reset-password` | verwalten (nicht am eigenen Konto) | Admin |
 

@@ -4,17 +4,24 @@
 - Die Konto- bzw. Depotnummer steht nur maskiert darin (``…4711``), nie im Klartext.
 - Grenzen wie beim eigenen Format: hoechstens ``MAX_LINES`` Positionen und abgelehnte Zeilen.
 - ``SourceInfoV1``: Faehigkeiten und Anmeldeart eines Adapters.
+- D9.1: Bankverbindungen und ihre Konten (BANK-08), der Anmeldename ohne Steuerzeichen.
 """
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 import pytest
 from pydantic import ValidationError
 
 from va_contracts.bank import (
+    MAX_LOGIN,
+    BankAccountV1,
+    BankConnectionExportV1,
+    BankConnectionV1,
+    BankLabelV1,
+    BankStatusV1,
     HoldingsStatementV1,
     SourceInfoV1,
     StatementCashV1,
@@ -150,3 +157,67 @@ class TestSourceInfo:
             SourceInfoV1(id="x", name="x", kind="file", auth="password", capabilities=[])  # type: ignore[arg-type]
         with pytest.raises(ValidationError):
             SourceInfoV1(id="x", name="x", kind="file", auth="none", capabilities=["orders"])  # type: ignore[list-item]
+
+
+AT = datetime(2026, 12, 6, 10, 0, tzinfo=UTC)
+
+
+def _connection(**changes: object) -> BankConnectionV1:
+    values: dict[str, object] = {
+        "id": 1,
+        "source": "dkb-fints",
+        "login_name": "anna.muster",
+        "label": "DKB",
+        "status": "active",
+        "created_at": AT,
+        "status_at": AT,
+        **changes,
+    }
+    return BankConnectionV1(**values)  # type: ignore[arg-type]
+
+
+class TestConnections:
+    """D9.1: Bankverbindungen (BANK-08); Konten nur maskiert (BANK-03)."""
+
+    def test_the_fields(self):
+        assert set(BankConnectionV1.model_fields) == {
+            "id",
+            "source",
+            "login_name",
+            "label",
+            "status",
+            "created_at",
+            "status_at",
+        }
+        assert set(BankAccountV1.model_fields) == {"id", "masked", "kind", "first_seen_at"}
+        assert _connection().status == "active"
+
+    @pytest.mark.parametrize(
+        "login", ["", " anna", "anna ", "an\nna", "an\tna", "\x7f", "x" * (MAX_LOGIN + 1)]
+    )
+    def test_a_login_name_is_printable_and_trimmed(self, login):
+        with pytest.raises(ValidationError):
+            _connection(login_name=login)
+
+    @pytest.mark.parametrize("login", ["a", "Anna Muster", "anna@example", "x" * MAX_LOGIN])
+    def test_valid_login_names(self, login):
+        assert _connection(login_name=login).login_name == login
+
+    @pytest.mark.parametrize("changes", [{"label": ""}, {"status": "paused"}, {"id": 0}])
+    def test_invalid_connections(self, changes):
+        with pytest.raises(ValidationError):
+            _connection(**changes)
+
+    @pytest.mark.parametrize("masked", ["4711", "…12345", "DE12…4711"])
+    def test_an_account_only_masked(self, masked):
+        with pytest.raises(ValidationError):
+            BankAccountV1(id=1, masked=masked, kind="depot", first_seen_at=AT)
+
+    def test_an_export_with_history(self):
+        export = BankConnectionExportV1(
+            connection=_connection(status="ended"),
+            labels=[BankLabelV1(label="DKB", at=AT)],
+            statuses=[BankStatusV1(status="active", at=AT), BankStatusV1(status="ended", at=AT)],
+            accounts=[BankAccountV1(id=3, masked="…4711", kind="depot", first_seen_at=AT)],
+        )
+        assert BankConnectionExportV1.model_validate_json(export.model_dump_json()) == export

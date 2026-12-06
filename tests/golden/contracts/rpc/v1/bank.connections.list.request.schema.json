@@ -1,0 +1,15 @@
+{
+  "description": "D9.1: die Bankverbindungen des Nutzers, auch beendete; depot-gateway prueft den Besitz.",
+  "properties": {
+    "user_id": {
+      "minimum": 1,
+      "title": "User Id",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "user_id"
+  ],
+  "title": "BankConnectionsRequestV1",
+  "type": "object"
+}

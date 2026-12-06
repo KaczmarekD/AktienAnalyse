@@ -682,11 +682,15 @@ class TestBank:
         from nats.js.api import AckPolicy, ConsumerConfig
 
         from va_contracts.rpc.v1 import BANK_FILE_PARSE, BankFileParseRequestV1
+        from va_depot_gateway.adapters.memory import MemoryConnectionStore
+        from va_depot_gateway.application.connections import Connections
+        from va_depot_gateway.entrypoints.rpc import ConnectionRpc
         from va_depot_gateway.entrypoints.service import QUEUE, wire
         from va_platform.nats.bus import NatsBus
         from va_platform.signing import RpcKey
 
         spy = SpyRpc()
+        connections = ConnectionRpc(Connections(MemoryConnectionStore(), []))  # D9.1
         csv = b"Bestand;Name;ISIN\r\n1;SAP SE;DE0007164600\r\n"
         request = BankFileParseRequestV1(source="file-portfolio-performance", content=csv)
         payload = request.model_dump_json().encode()
@@ -695,7 +699,13 @@ class TestBank:
             gateway = NatsBus(url("depot-gateway"), consumers=(), streams=())
             await asyncio.to_thread(gateway.start)
             try:
-                await asyncio.to_thread(wire, gateway, spy, RpcKey(BANK_KEY))  # type: ignore[arg-type]
+                await asyncio.to_thread(
+                    wire,
+                    gateway,
+                    spy,  # type: ignore[arg-type]
+                    connections,
+                    RpcKey(BANK_KEY),
+                )
                 async with Connection("web-api") as web:
                     used = RpcKey(BANK_KEY).sign(self.PARSE, payload)
                     answer = await web.nc.request(

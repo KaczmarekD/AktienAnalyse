@@ -7,7 +7,8 @@ ausschliesslich additiv: keine Tabelle und keine Spalte mit Daten wird entfernt.
 
 Danach die Login-Rollen des web-api, wenn ihr Passwort gesetzt ist: ``va_profiles`` (P3.3,
 ``VA_PROFILES_PASSWORD``), ``va_web`` (P4.4, ``VA_WEB_PASSWORD``) und ``va_identity`` (D1.1,
-``VA_IDENTITY_PASSWORD``), dazu die der Services (P5.3). Das Init-Skript
+``VA_IDENTITY_PASSWORD``), dazu die der Services (P5.3), ``va_portfolio`` (D3.1) und ``va_bank``
+(D9.1, ``VA_BANK_PASSWORD``, depot-gateway). Das Init-Skript
 ``db/init/01_roles.sh`` laeuft nur in einer leeren Datenbank, eine bestehende bekommt die Rollen
 hier. Ihr Passwort folgt der ``.env``.
 """
@@ -27,11 +28,13 @@ from tenacity import retry, stop_after_attempt, wait_exponential
 
 from va_platform.db import normalize_url
 from va_platform.db.ddl import (
+    BANK_ROLE,
     IDENTITY_ROLE,
     PORTFOLIO_ROLE,
     PROFILES_ROLE,
     SERVICE_ROLES,
     WEB_ROLE,
+    bank_grant_statements,
     identity_grant_statements,
     portfolio_grant_statements,
     profiles_grant_statements,
@@ -140,6 +143,17 @@ def ensure_portfolio_role(url: str, password: str) -> None:
         engine.dispose()
 
 
+def ensure_bank_role(url: str, password: str) -> None:
+    """Die Rolle von depot-gateway (D9.1) samt Rechten im Schema ``bank``."""
+    ensure_login_role(url, BANK_ROLE, password)
+    engine = create_engine(normalize_url(url))
+    try:
+        with engine.begin() as conn:
+            conn.execute(text(bank_grant_statements()))
+    finally:
+        engine.dispose()
+
+
 def ensure_service_role(url: str, password: str, *, role: str) -> None:
     """Eine Service-Rolle (P5.3) samt Rechten im eigenen Schema."""
     ensure_login_role(url, role, password)
@@ -171,6 +185,8 @@ def main() -> int:
         (IDENTITY_ROLE, settings.va_identity_password, ensure_identity_role),
         # D3.1: Depots im Dienst portfolio
         (PORTFOLIO_ROLE, settings.va_portfolio_password, ensure_portfolio_role),
+        # D9.1: Bankverbindungen im Dienst depot-gateway
+        (BANK_ROLE, settings.va_bank_password, ensure_bank_role),
         # P5.3: eine Rolle je Service
         *(
             (role, getattr(settings, f"{role}_password"), partial(ensure_service_role, role=role))

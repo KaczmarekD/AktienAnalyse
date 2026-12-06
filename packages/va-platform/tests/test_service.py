@@ -33,13 +33,16 @@ from va_contracts.rpc.v1 import (
     ActivateReplyV1,
     ActivateRequestV1,
 )
+from va_platform import service as service_module
 from va_platform.bus import DeadLetter
 from va_platform.nats import NatsBus, RpcUnavailable
 from va_platform.service import (
     BusSettings,
     LocalCaller,
+    RpcServiceSettings,
     ServiceSettings,
     config_error,
+    rpc_main,
     run_failure,
     run_service,
     run_stateless_service,
@@ -251,6 +254,67 @@ class TestStateless:
         monkeypatch.chdir(tmp_path)
         monkeypatch.delenv("NATS_URL", raising=False)
         assert stateless_main("depot-gateway", BusSettings, lambda s: lambda bus: None) == 2
+
+
+def _rpc_settings() -> RpcServiceSettings:
+    return RpcServiceSettings()  # type: ignore[call-arg] - Pflichtfelder aus der Umgebung
+
+
+class TestRpcMain:
+    """D9.1: depot-gateway mit Datenbank, aber weiter ohne Stream und Consumer."""
+
+    def test_settings_need_a_database(self, monkeypatch, tmp_path):
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.delenv("DATABASE_URL", raising=False)
+        with pytest.raises(ValidationError):
+            RpcServiceSettings(nats_url="nats://nats:4222")  # type: ignore[call-arg]
+        assert set(RpcServiceSettings.model_fields) == {
+            "nats_url",
+            "otel_traces_exporter",
+            "database_url",
+        }
+        assert set(RpcServiceSettings.model_fields) < set(ServiceSettings.model_fields)
+
+    def test_main_ends_with_2_without_a_database(self, monkeypatch, tmp_path):
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.delenv("DATABASE_URL", raising=False)
+        monkeypatch.setenv("NATS_URL", "nats://nats:4222")
+        assert rpc_main("depot-gateway", _rpc_settings, lambda s: lambda bus, e: None) == 2
+
+    def test_setup_gets_the_engine_which_closes_after_the_stop(self, monkeypatch, tmp_path):
+        """Wie ``stateless_main``: ohne Stream und Consumer (``run_stateless_service``)."""
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setenv("NATS_URL", "nats://nats:4222")
+        monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://va_bank:pw@db:5432/va")
+        seen: list[Any] = []
+
+        class Engine:
+            disposed = False
+
+            def dispose(self) -> None:
+                self.disposed = True
+
+        engine = Engine()
+        monkeypatch.setattr(
+            service_module, "create_db_engine", lambda url: seen.append(url) or engine
+        )
+
+        def stateless(*, name, settings, setup, stop) -> None:
+            seen.append(name)
+            setup("bus")
+
+        monkeypatch.setattr(service_module, "run_stateless_service", stateless)
+
+        def setup(settings: RpcServiceSettings):
+            return lambda bus, wired_engine: seen.append((bus, wired_engine))
+
+        assert rpc_main("depot-gateway", _rpc_settings, setup) == 0
+        assert seen == [
+            "postgresql+psycopg://va_bank:pw@db:5432/va",
+            "depot-gateway",
+            ("bus", engine),
+        ]
+        assert engine.disposed
 
 
 class TestConfigError:

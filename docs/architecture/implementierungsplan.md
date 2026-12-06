@@ -5297,6 +5297,36 @@ Geschnitten am 06.12.2026 in fünf Pakete. Jedes Paket bekommt `/code-review hig
   Besitzern. Ebenso darf die Migration nichts aus `va_depot_gateway` importieren (der Dienst
   `migrate` läuft im App-Image), Modelle und migrierte Datenbank vergleicht ein eigener Test.
 - **Review:** `/code-review high`, `/security-review`.
+- **Umgesetzt D9.1 (06.12.2026):** wie geschnitten, Migration 0041, dazu:
+  - Contracts: `BankConnectionV1`, `BankAccountV1`, `BankConnectionExportV1` mit
+    `BankLabelV1`/`BankStatusV1` (`va_contracts.bank`), `LoginName` (1 bis 64 Zeichen, ohne
+    Steuerzeichen und Leerraum am Rand); RPCs in `va_contracts.rpc.v1`, `archived` heißt dort
+    auch „Bankverbindung beendet“. Golden-Files nur neu.
+  - depot-gateway: `domain.connections`, `application.connections.Connections` (höchstens 20
+    aktive je Nutzer, ein Anmeldename je Bank nur einmal aktiv, nur Banken aus `bank.sources`),
+    `adapters.postgres` (`PostgresConnectionStore` mit `pg_advisory_xact_lock` je Nutzer bzw.
+    Verbindung), `adapters.memory` für Tests, `entrypoints.rpc.ConnectionRpc`. Laufrahmen
+    `va_platform.service.rpc_main` (`RpcServiceSettings`: NATS und Datenbank, kein
+    `RUN_TIMEOUT_MINUTES`, keine Logs-Ablage).
+  - Schema: `bank` steht in `APP_SCHEMAS` (Löschschutz, Outbox und Inbox wie überall), nicht in
+    `SCHEMAS`; `bank_grant_statements`, Rolle in `src.db.migrate` und `db/init/01_roles.sh`.
+    `migrations/env.py` nimmt `bank` aus `alembic check` (`SEPARATE_SCHEMAS`).
+    Die Datenbank prüft selbst: Status und Art aus der Liste, Konto nur mit HMAC und maskierter
+    Nummer, Zustand nur mit `key_id`.
+  - Löschen: `bank.erase_user(bigint)` (plpgsql, `search_path` fest, `EXECUTE` nur der Besitzer),
+    `src.erase_user.erase_bank`.
+  - web-api: `RemoteBank` um die Verbindungen erweitert, Fehler auf 404/409/422/502 abgebildet,
+    `/me/export` mit `bank_connections` (502 statt eines halben Exports).
+    `/api/v1/bank/` steht in `PASSWORD_PATHS`: Eine 422 wiederholt dort keine Eingabe.
+  - Compose: depot-gateway mit `DATABASE_URL` (`va_bank`), abhängig von `db`, `nats` und
+    `migrate`; `VA_BANK_PASSWORD` in `db`, `migrate`, `.env.example`, `.env.local.example`,
+    `docker/e2e.env`. Keine Änderung an `nats.conf` (`rpc.va.bank.>` deckt die neuen RPCs ab).
+  - E2E: Der erste CI-Lauf scheiterte im Browser-Test, die Logs sind ohne Anmeldung nicht
+    lesbar. Lokal nachgestellt lief die Kette durch, bis auf eine wacklige Prüfung: axe maß nach
+    dem Wechsel ins dunkle Schema mitten im Farbübergang einer Feldbeschriftung zu wenig
+    Kontrast. axe misst jetzt erst, wenn kein Übergang mehr läuft (`frontend/e2e/settled.ts`).
+    Playwright meldet Fehlschläge in der CI zusätzlich als Annotationen (Reporter `github`), die
+    ohne Anmeldung über die API lesbar sind.
 
 **D9.2 FinTS-Adapter ohne Bank** (BANK-01, 04, 05, 10, 14)
 - **Test:** `va_depot_gateway.adapters.fints` mit python-fints 5.0.x, nur im Dienst

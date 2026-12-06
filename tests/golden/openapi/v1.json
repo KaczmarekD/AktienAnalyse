@@ -203,6 +203,152 @@
         "title": "AllocationSlice",
         "type": "object"
       },
+      "BankAccount": {
+        "additionalProperties": false,
+        "description": "D9.1: ein Konto einer Bankverbindung, nur maskiert (``…4711``).",
+        "properties": {
+          "first_seen_at": {
+            "format": "date-time",
+            "title": "First Seen At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "kind": {
+            "enum": [
+              "depot",
+              "cash"
+            ],
+            "title": "Kind",
+            "type": "string"
+          },
+          "masked": {
+            "title": "Masked",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "masked",
+          "kind",
+          "first_seen_at"
+        ],
+        "title": "BankAccount",
+        "type": "object"
+      },
+      "BankConnection": {
+        "additionalProperties": false,
+        "description": "D9.1: eine eigene Bankverbindung (BANK-08). ``label`` ist ihr Name, ``status_at`` der\nZeitpunkt des Status. Beendet bleibt beendet. Dieses System erteilt keine Auftraege.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "login_name": {
+            "title": "Login Name",
+            "type": "string"
+          },
+          "source": {
+            "title": "Source",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "ended"
+            ],
+            "title": "Status",
+            "type": "string"
+          },
+          "status_at": {
+            "format": "date-time",
+            "title": "Status At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "source",
+          "login_name",
+          "label",
+          "status",
+          "created_at",
+          "status_at"
+        ],
+        "title": "BankConnection",
+        "type": "object"
+      },
+      "BankConnectionExport": {
+        "additionalProperties": false,
+        "description": "D9.1: eine Verbindung mit allen Namen, Status und Konten, aelteste zuerst (Datenexport).",
+        "properties": {
+          "accounts": {
+            "items": {
+              "$ref": "#/components/schemas/BankAccount"
+            },
+            "title": "Accounts",
+            "type": "array"
+          },
+          "connection": {
+            "$ref": "#/components/schemas/BankConnection"
+          },
+          "labels": {
+            "items": {
+              "$ref": "#/components/schemas/BankLabelV1"
+            },
+            "title": "Labels",
+            "type": "array"
+          },
+          "statuses": {
+            "items": {
+              "$ref": "#/components/schemas/BankStatusV1"
+            },
+            "title": "Statuses",
+            "type": "array"
+          }
+        },
+        "required": [
+          "connection",
+          "labels",
+          "statuses",
+          "accounts"
+        ],
+        "title": "BankConnectionExport",
+        "type": "object"
+      },
+      "BankLabelV1": {
+        "description": "D9.1: ein Name der Verbindung ab ``at`` (Datenexport).",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "label": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label",
+          "at"
+        ],
+        "title": "BankLabelV1",
+        "type": "object"
+      },
       "BankSource": {
         "additionalProperties": false,
         "description": "Eine Depotquelle von depot-gateway (D8.4, BANK-02): ``kind`` ``file`` ist eine Datei in\nfremdem Format (ohne Anmeldung, ``auth`` ``none``), ab D9 ``bank``; ``capabilities`` sagt,\nwas sie liefert (Bestand, Einstand, Kasse, Umsaetze).",
@@ -253,6 +399,30 @@
           "capabilities"
         ],
         "title": "BankSource",
+        "type": "object"
+      },
+      "BankStatusV1": {
+        "description": "D9.1: ein Status der Verbindung ab ``at`` (Datenexport).",
+        "properties": {
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "status": {
+            "enum": [
+              "active",
+              "ended"
+            ],
+            "title": "Status",
+            "type": "string"
+          }
+        },
+        "required": [
+          "status",
+          "at"
+        ],
+        "title": "BankStatusV1",
         "type": "object"
       },
       "BondPosition": {
@@ -639,6 +809,37 @@
         "title": "ConcentrationTitle",
         "type": "object"
       },
+      "CreateBankConnection": {
+        "additionalProperties": false,
+        "description": "D9.1: eine Bank, die depot-gateway anbietet (``GET /bank/sources``, Art ``bank``), der\nAnmeldename dort und ein Name fuer die Verbindung. Keine PIN: Sie kommt erst beim Abruf.",
+        "properties": {
+          "label": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          },
+          "login_name": {
+            "maxLength": 64,
+            "minLength": 1,
+            "pattern": "^[^\\x00-\\x20\\x7f](?:[^\\x00-\\x1f\\x7f]*[^\\x00-\\x20\\x7f])?$",
+            "title": "Login Name",
+            "type": "string"
+          },
+          "source": {
+            "pattern": "^[a-z0-9][a-z0-9-]{0,62}$",
+            "title": "Source",
+            "type": "string"
+          }
+        },
+        "required": [
+          "source",
+          "login_name",
+          "label"
+        ],
+        "title": "CreateBankConnection",
+        "type": "object"
+      },
       "CreateDepot": {
         "additionalProperties": false,
         "properties": {
@@ -686,6 +887,13 @@
               "type": "object"
             },
             "title": "Account",
+            "type": "array"
+          },
+          "bank_connections": {
+            "items": {
+              "$ref": "#/components/schemas/BankConnectionExport"
+            },
+            "title": "Bank Connections",
             "type": "array"
           },
           "credentials": {
@@ -5126,6 +5334,22 @@
         "title": "RejectedRow",
         "type": "object"
       },
+      "RenameBankConnection": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "title": "RenameBankConnection",
+        "type": "object"
+      },
       "Report": {
         "additionalProperties": false,
         "properties": {
@@ -7286,6 +7510,273 @@
         ]
       }
     },
+    "/api/v1/bank/connections": {
+      "get": {
+        "description": "Die eigenen Bankverbindungen, auch beendete, in der Reihenfolge des Anlegens.",
+        "operationId": "list_connections",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BankConnection"
+                  },
+                  "title": "Response List Connections",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nicht angemeldet"
+          },
+          "404": {
+            "description": "Nicht gefunden"
+          },
+          "502": {
+            "description": "depot-gateway kann die Bankverbindungen gerade nicht lesen"
+          },
+          "503": {
+            "description": "depot-gateway nicht erreichbar oder ohne Schluessel"
+          }
+        },
+        "summary": "List Connections",
+        "tags": [
+          "bank"
+        ]
+      },
+      "post": {
+        "description": "Eine neue Verbindung zu einer Bank aus ``/bank/sources`` (Art ``bank``). Die PIN kommt\nerst mit dem Abruf, gespeichert wird sie nie.",
+        "operationId": "create_connection",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateBankConnection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankConnection"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nicht angemeldet"
+          },
+          "404": {
+            "description": "Nicht gefunden"
+          },
+          "409": {
+            "description": "Bankverbindung beendet oder Zugang schon verbunden"
+          },
+          "422": {
+            "description": "Bank nicht angeboten, zu viele Verbindungen oder Eingabe falsch"
+          },
+          "502": {
+            "description": "depot-gateway kann die Bankverbindungen gerade nicht lesen"
+          },
+          "503": {
+            "description": "depot-gateway nicht erreichbar oder ohne Schluessel"
+          }
+        },
+        "summary": "Create Connection",
+        "tags": [
+          "bank"
+        ]
+      }
+    },
+    "/api/v1/bank/connections/{connection_id}": {
+      "put": {
+        "description": "Neuer Name (neue Zeile, der Verlauf bleibt); eine beendete Verbindung ergibt 409.",
+        "operationId": "rename_connection",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Connection Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RenameBankConnection"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankConnection"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nicht angemeldet"
+          },
+          "404": {
+            "description": "Nicht gefunden"
+          },
+          "409": {
+            "description": "Bankverbindung beendet oder Zugang schon verbunden"
+          },
+          "422": {
+            "description": "Bank nicht angeboten, zu viele Verbindungen oder Eingabe falsch"
+          },
+          "502": {
+            "description": "depot-gateway kann die Bankverbindungen gerade nicht lesen"
+          },
+          "503": {
+            "description": "depot-gateway nicht erreichbar oder ohne Schluessel"
+          }
+        },
+        "summary": "Rename Connection",
+        "tags": [
+          "bank"
+        ]
+      }
+    },
+    "/api/v1/bank/connections/{connection_id}/accounts": {
+      "get": {
+        "description": "Die Konten der Verbindung, nur maskiert; leer bis zum ersten Abruf.",
+        "operationId": "connection_accounts",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Connection Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BankAccount"
+                  },
+                  "title": "Response Connection Accounts",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nicht angemeldet"
+          },
+          "404": {
+            "description": "Nicht gefunden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "description": "depot-gateway kann die Bankverbindungen gerade nicht lesen"
+          },
+          "503": {
+            "description": "depot-gateway nicht erreichbar oder ohne Schluessel"
+          }
+        },
+        "summary": "Connection Accounts",
+        "tags": [
+          "bank"
+        ]
+      }
+    },
+    "/api/v1/bank/connections/{connection_id}/end": {
+      "post": {
+        "description": "Beendet die Verbindung endgueltig; ein zweites Mal aendert nichts. Geloescht wird nichts,\nder gespeicherte Zustand der Bank-Sitzung gilt danach nicht mehr.",
+        "operationId": "end_connection",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "connection_id",
+            "required": true,
+            "schema": {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "title": "Connection Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BankConnection"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nicht angemeldet"
+          },
+          "404": {
+            "description": "Nicht gefunden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "502": {
+            "description": "depot-gateway kann die Bankverbindungen gerade nicht lesen"
+          },
+          "503": {
+            "description": "depot-gateway nicht erreichbar oder ohne Schluessel"
+          }
+        },
+        "summary": "End Connection",
+        "tags": [
+          "bank"
+        ]
+      }
+    },
     "/api/v1/bank/sources": {
       "get": {
         "description": "Die Depotquellen von depot-gateway (BANK-02); in D8 nur Dateien in fremdem Format.",
@@ -8994,7 +9485,7 @@
     },
     "/api/v1/me/export": {
       "get": {
-        "description": "Alle eigenen Daten als JSON-Datei (NUT-12), ohne Hashes und Tokens; seit D3.2 mit den\neigenen Depots aus portfolio (ist portfolio eingerichtet, aber weg: 503, kein halber Export).",
+        "description": "Alle eigenen Daten als JSON-Datei (NUT-12), ohne Hashes und Tokens; seit D3.2 mit den\neigenen Depots aus portfolio (ist portfolio eingerichtet, aber weg: 503, kein halber Export),\nseit D9.1 mit den Bankverbindungen aus depot-gateway (ebenso; ein Fehler dort 502). Ohne\neingerichteten Dienst (kein Schluessel) fehlen seine Daten, wie bisher die Depots.",
         "operationId": "export_data",
         "responses": {
           "200": {
@@ -9009,6 +9500,9 @@
           },
           "401": {
             "description": "Nicht angemeldet"
+          },
+          "502": {
+            "description": "depot-gateway konnte die Bankverbindungen nicht lesen"
           },
           "503": {
             "description": "Anmeldung nicht eingerichtet (ohne Identitaets-Datenbank)"

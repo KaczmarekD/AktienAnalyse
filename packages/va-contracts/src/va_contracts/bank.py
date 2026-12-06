@@ -8,16 +8,21 @@ sie nennt; umgerechnet wird erst in portfolio.
 
 Ein Bestand enthaelt Mengen und Werte: Er reist nur per Request/Reply (``rpc.va.bank.*``, ab
 D8.3) und spaeter im privaten Stream, nie in ``VA_EVENTS``.
+
+Seit D9.1 die Bankverbindungen (``BankConnectionV1``, Schema ``bank`` in depot-gateway, BANK-08):
+Sie gehoeren einem Nutzer, ihre Konten stehen nur maskiert darin (``BankAccountV1``). Der
+Anmeldename bei der Bank ist kein Geheimnis wie PIN und TAN, aber persoenlich: Er erscheint nur
+beim Besitzer und in keinem Log.
 """
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import date, datetime
 from typing import Annotated, Literal
 
 from pydantic import Field
 
-from .base import Contract
+from .base import Contract, PositiveId
 from .portfolio import MAX_LINES, MAX_NAME, MAX_TEXT, Amount, HoldingUnit, Quantity
 from .securities import IsinStr
 
@@ -37,6 +42,15 @@ NonNegative = Annotated[Amount, Field(ge=0)]
 MAX_CASH = 50  # Verrechnungskonten je Bestand
 MAX_WARNINGS = 50
 
+# D9.1: Bankverbindungen
+ConnectionStatus = Literal["active", "ended"]
+AccountKind = Literal["depot", "cash"]  # Depotkonto oder Verrechnungskonto
+MAX_LOGIN = 64
+# Anmeldename: druckbar, ohne Steuerzeichen, ohne Leerraum am Anfang und Ende
+LOGIN_NAME_PATTERN = r"^[^\x00-\x20\x7f](?:[^\x00-\x1f\x7f]*[^\x00-\x20\x7f])?$"
+LoginName = Annotated[str, Field(min_length=1, max_length=MAX_LOGIN, pattern=LOGIN_NAME_PATTERN)]
+ConnectionLabel = Annotated[str, Field(min_length=1, max_length=MAX_NAME)]
+
 
 class SourceInfoV1(Contract):
     """Ein Adapter: ID, Name fuer das UI, Art, Anmeldeart und was er liefern kann."""
@@ -46,6 +60,52 @@ class SourceInfoV1(Contract):
     kind: SourceKind
     auth: SourceAuth
     capabilities: list[SourceCapability] = Field(default_factory=list)
+
+
+class BankConnectionV1(Contract):
+    """D9.1: eine Bankverbindung (BANK-08). ``label`` ist der Name, den der Nutzer ihr gibt,
+    ``status_at`` der Zeitpunkt des Status. Eine beendete Verbindung bleibt beendet."""
+
+    id: PositiveId
+    source: SourceId
+    login_name: LoginName
+    label: ConnectionLabel
+    status: ConnectionStatus
+    created_at: datetime
+    status_at: datetime
+
+
+class BankAccountV1(Contract):
+    """D9.1: ein Konto einer Bankverbindung, nur maskiert (BANK-03)."""
+
+    id: PositiveId
+    masked: MaskedAccount
+    kind: AccountKind
+    first_seen_at: datetime
+
+
+class BankLabelV1(Contract):
+    """D9.1: ein Name der Verbindung ab ``at`` (Datenexport)."""
+
+    label: ConnectionLabel
+    at: datetime
+
+
+class BankStatusV1(Contract):
+    """D9.1: ein Status der Verbindung ab ``at`` (Datenexport)."""
+
+    status: ConnectionStatus
+    at: datetime
+
+
+class BankConnectionExportV1(Contract):
+    """D9.1: eine Verbindung mit allen Namen, Status und Konten, aelteste zuerst (NUT-12).
+    Ohne den Zustand der Bank-Sitzung: Er ist verschluesselt und ohne Schluessel nicht lesbar."""
+
+    connection: BankConnectionV1
+    labels: list[BankLabelV1] = Field(default_factory=list)
+    statuses: list[BankStatusV1] = Field(default_factory=list)
+    accounts: list[BankAccountV1] = Field(default_factory=list)
 
 
 class StatementLotV1(Contract):
@@ -119,10 +179,21 @@ class HoldingsStatementV1(Contract):
 
 
 __all__ = [
+    "LOGIN_NAME_PATTERN",
     "MASKED_ACCOUNT_PATTERN",
+    "MAX_LOGIN",
     "SOURCE_ID_PATTERN",
+    "AccountKind",
+    "BankAccountV1",
+    "BankConnectionExportV1",
+    "BankConnectionV1",
+    "BankLabelV1",
+    "BankStatusV1",
+    "ConnectionLabel",
+    "ConnectionStatus",
     "CurrencyCode",
     "HoldingsStatementV1",
+    "LoginName",
     "MaskedAccount",
     "SourceAuth",
     "SourceCapability",

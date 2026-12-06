@@ -24,6 +24,7 @@ SCHEMAS = (
     "identity",
     "portfolio",
     "digest",
+    "bank",  # D9.1: depot-gateway, keine dieser Rollen sieht es
 )
 # D7.5: notification hat dazu das Schema digest (Depotberichte, wie ein persoenliches Schema)
 OWN = {role: {schema} for role, schema in SERVICE_ROLES.items()} | {

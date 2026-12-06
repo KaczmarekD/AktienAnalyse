@@ -48,6 +48,8 @@ class DatabaseSettings(_OwnerUrl):
     va_identity_password: SecretStr | None = None
     # D3.1: Passwort der Rolle va_portfolio (Depots im Schema portfolio), ebenso
     va_portfolio_password: SecretStr | None = None
+    # D9.1: Passwort der Rolle va_bank (Bankverbindungen im Schema bank), ebenso
+    va_bank_password: SecretStr | None = None
 
 
 class Settings(MarketDataSettings, ScoringSettings, NotificationSettings, _OwnerUrl):

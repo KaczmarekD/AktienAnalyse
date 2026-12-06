@@ -67,6 +67,44 @@ export const zAllocation = z.object({
 });
 
 /**
+ * BankAccount
+ *
+ * D9.1: ein Konto einer Bankverbindung, nur maskiert (``…4711``).
+ */
+export const zBankAccount = z.object({
+  first_seen_at: z.iso.datetime({ offset: true }),
+  id: z.int(),
+  kind: z.enum(['depot', 'cash']),
+  masked: z.string(),
+});
+
+/**
+ * BankConnection
+ *
+ * D9.1: eine eigene Bankverbindung (BANK-08). ``label`` ist ihr Name, ``status_at`` der
+ * Zeitpunkt des Status. Beendet bleibt beendet. Dieses System erteilt keine Auftraege.
+ */
+export const zBankConnection = z.object({
+  created_at: z.iso.datetime({ offset: true }),
+  id: z.int(),
+  label: z.string(),
+  login_name: z.string(),
+  source: z.string(),
+  status: z.enum(['active', 'ended']),
+  status_at: z.iso.datetime({ offset: true }),
+});
+
+/**
+ * BankLabelV1
+ *
+ * D9.1: ein Name der Verbindung ab ``at`` (Datenexport).
+ */
+export const zBankLabelV1 = z.object({
+  at: z.iso.datetime({ offset: true }),
+  label: z.string().min(1).max(100),
+});
+
+/**
  * BankSource
  *
  * Eine Depotquelle von depot-gateway (D8.4, BANK-02): ``kind`` ``file`` ist eine Datei in
@@ -79,6 +117,28 @@ export const zBankSource = z.object({
   id: z.string(),
   kind: z.enum(['file', 'bank']),
   name: z.string(),
+});
+
+/**
+ * BankStatusV1
+ *
+ * D9.1: ein Status der Verbindung ab ``at`` (Datenexport).
+ */
+export const zBankStatusV1 = z.object({
+  at: z.iso.datetime({ offset: true }),
+  status: z.enum(['active', 'ended']),
+});
+
+/**
+ * BankConnectionExport
+ *
+ * D9.1: eine Verbindung mit allen Namen, Status und Konten, aelteste zuerst (Datenexport).
+ */
+export const zBankConnectionExport = z.object({
+  accounts: z.array(zBankAccount),
+  connection: zBankConnection,
+  labels: z.array(zBankLabelV1),
+  statuses: z.array(zBankStatusV1),
 });
 
 /**
@@ -175,6 +235,22 @@ export const zConcentration = z.object({
   lower_bound: z.boolean(),
   top: z.array(zConcentrationTitle),
   top_weight: z.number(),
+});
+
+/**
+ * CreateBankConnection
+ *
+ * D9.1: eine Bank, die depot-gateway anbietet (``GET /bank/sources``, Art ``bank``), der
+ * Anmeldename dort und ein Name fuer die Verbindung. Keine PIN: Sie kommt erst beim Abruf.
+ */
+export const zCreateBankConnection = z.object({
+  label: z.string().min(1).max(100),
+  login_name: z
+    .string()
+    .min(1)
+    .max(64)
+    .regex(/^[^\x00-\x20\x7f](?:[^\x00-\x1f\x7f]*[^\x00-\x20\x7f])?$/),
+  source: z.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/),
 });
 
 /**
@@ -1200,6 +1276,13 @@ export const zImportPreview = z.object({
 });
 
 /**
+ * RenameBankConnection
+ */
+export const zRenameBankConnection = z.object({
+  label: z.string().min(1).max(100),
+});
+
+/**
  * Report
  */
 export const zReport = z.object({
@@ -1596,6 +1679,7 @@ export const zDepotExport = z.object({
  */
 export const zDataExport = z.object({
   account: z.array(z.record(z.string(), z.unknown())),
+  bank_connections: z.array(zBankConnectionExport).optional(),
   credentials: z.array(z.record(z.string(), z.unknown())),
   depots: z.array(zDepotExport).optional(),
   email_confirmations: z.array(z.record(z.string(), z.unknown())),
@@ -1739,6 +1823,51 @@ export const zLogoutResponse = z.void();
  * Successful Response
  */
 export const zCurrentSessionResponse = zSessionState;
+
+/**
+ * Response List Connections
+ *
+ * Successful Response
+ */
+export const zListConnectionsResponse = z.array(zBankConnection);
+
+export const zCreateConnectionBody = zCreateBankConnection;
+
+/**
+ * Successful Response
+ */
+export const zCreateConnectionResponse = zBankConnection;
+
+export const zRenameConnectionBody = zRenameBankConnection;
+
+export const zRenameConnectionPath = z.object({
+  connection_id: z.int().gte(1).lte(9223372036854776000),
+});
+
+/**
+ * Successful Response
+ */
+export const zRenameConnectionResponse = zBankConnection;
+
+export const zConnectionAccountsPath = z.object({
+  connection_id: z.int().gte(1).lte(9223372036854776000),
+});
+
+/**
+ * Response Connection Accounts
+ *
+ * Successful Response
+ */
+export const zConnectionAccountsResponse = z.array(zBankAccount);
+
+export const zEndConnectionPath = z.object({
+  connection_id: z.int().gte(1).lte(9223372036854776000),
+});
+
+/**
+ * Successful Response
+ */
+export const zEndConnectionResponse = zBankConnection;
 
 /**
  * Response Bank Sources

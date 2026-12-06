@@ -1,4 +1,4 @@
-"""``python -m src.erase_user`` (D3.1, ADR-0012): Konto und Depots einer Person loeschen.
+"""``python -m src.erase_user`` (D3.1, ADR-0012): Konto, Depots, Berichte und Bankverbindungen.
 
 Die Depots zuerst (dafuer braucht es die ID des Kontos), dann das Konto. Das Protokoll in
 ``identity.erasure_log`` nennt die Zeilenzahlen beider Schemas, ohne Inhalte. Die Daten anderer
@@ -109,6 +109,27 @@ def test_the_digests_go_too(monkeypatch, db_url, engine, people):
     with engine.connect() as conn:
         left = conn.execute(text("SELECT user_id FROM digest.digest")).scalars().all()
     assert left == [people["ben"]]
+
+
+def test_the_bank_connections_go_too(monkeypatch, db_url, engine, bank_engine, people):
+    """D9.1: die Bankverbindungen im Schema bank, ueber die SQL-Funktion bank.erase_user."""
+    from va_contracts.bank import SourceInfoV1
+    from va_depot_gateway.adapters.postgres.store import PostgresConnectionStore
+    from va_depot_gateway.application.connections import Connections
+
+    bank = SourceInfoV1(id="fake-bank", name="Bank", kind="bank", auth="pin_tan", capabilities=[])
+    service = Connections(PostgresConnectionStore(bank_engine), [bank], now=lambda: T0)
+    for user_id in people.values():
+        connection = service.create(user_id, source="fake-bank", login_name="login", label="DKB")
+        service.end(user_id, connection.id)
+    code, out = _main(monkeypatch, db_url, "anna", "--by", "dennis", "--yes")
+    assert code == 0
+    assert "bank.connection: 1" in out
+    with engine.connect() as conn:
+        left = conn.execute(text("SELECT owner_user_id FROM bank.connection")).scalars().all()
+        rows = conn.execute(text("SELECT rows FROM identity.erasure_log")).scalar_one()
+    assert left == [people["ben"]]
+    assert (rows["bank.connection"], rows["bank.connection_status"]) == (1, 2)
 
 
 def test_refuses_without_yes(monkeypatch, db_url, engine, people):

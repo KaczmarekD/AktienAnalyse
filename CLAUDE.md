@@ -30,7 +30,7 @@ Container. Betrieb und Updates: [betrieb-synology.md](docs/architecture/betrieb-
 | `scoring` | Cross-sektionales Ranking, Scoring-Profile, Vorschau | `va-scoring` |
 | `notification` | HTML + CSV, SMTP, Healthcheck | `va-notification` |
 | `portfolio` | Depots und Depotstände (D3.1, ADR-0013), Request/Reply, eigene Events, seit D3.4 Bewertung aus Kopien der Marktdaten | `va-portfolio` |
-| `depot-gateway` | Bestände aus fremden Dateien, später Banken, nur lesend (D8, ADR-0014); ohne Datenbank, nur Request/Reply mit Signatur | `va-depot-gateway` |
+| `depot-gateway` | Bestände aus fremden Dateien, später Banken, nur lesend (D8, ADR-0014); seit D9.1 Bankverbindungen im Schema `bank`, nur Request/Reply mit Signatur | `va-depot-gateway` |
 | `web-api` | REST, WebSocket, Projektionen, Runs mit Scheduler und Watchdog, Anmeldung (D1.1) | `va-web-api` |
 | `frontend` | Angular hinter nginx, einziger Port (8080 über `UI_LAN_BIND`) | `va-frontend` |
 | `value-analyzer` | Batch und Werkzeuge, nur auf Wunsch (Profil `run`) | App-Image |
@@ -187,6 +187,12 @@ Jeder Service hängt über einen `ReliableBus` am Bus. Er verarbeitet ein Event 
   Kasse bleiben (von der Kasse kennt portfolio nur die Anzahl der Konten); `ImportPreviewV1`
   mit `as_of` und `warnings`. Unbekanntes Format oder unlesbare Datei 422, Fehler im Adapter
   502, ohne depot-gateway (oder ohne Schlüssel) 503, das eigene Format braucht es nicht.
+  Seit D9.1 die Bankverbindungen (`/bank/connections`, `PUT …/{id}`, `POST …/{id}/end`,
+  `GET …/{id}/accounts`, echte Sitzung, RPCs `bank.connections.*` über `RemoteBank`): fremd 404,
+  doppelt oder beendet 409, keine angebotene Bank oder zu viele 422, Fehler in depot-gateway 502,
+  ohne ihn 503. `/me/export` enthält `bank_connections` (502 statt eines halben Exports; ohne
+  Schlüssel, also ohne eingerichtetes depot-gateway, leer wie die Depots ohne portfolio).
+  `/api/v1/bank/` steht in `PASSWORD_PATHS`: eine 422 dort wiederholt keine Eingabe.
 - Rollen `va_read` (schreibgeschützte Verbindung), `va_web` und seit D1.1 `va_identity`. Die
   Zugangsdaten der Services bekommt es nie.
 - Anmeldung (D1.1, ADR-0012, `va_web_api.identity`): `POST /api/v1/auth/login` setzt ein
@@ -254,6 +260,17 @@ Zeichen), sonst antwortet er nicht. NATS-Nutzer `depot-gateway`: liest nur `rpc.
 sendet nur Antworten, nur das web-api fragt. Die Pakete des Image stehen alle im App-Image
 (Test in `tests/test_service_images.py`), dessen J4125-Prüfung deckt es ab. Seit D8.4 fragt
 das web-api (`RemoteBank`, Schlüssel `WEB_API_BANK_RPC_KEY`, in Compose aus `BANK_RPC_KEY`).
+Seit D9.1 mit Datenbank (`va_platform.service.rpc_main`, `RpcServiceSettings`: ohne Stream und
+Consumer; Schema `bank`, Rolle `va_bank`, Migration 0041): Bankverbindungen
+(`domain.connections`, `application.connections.Connections`, `PostgresConnectionStore` mit
+Transaktionssperre je Nutzer bzw. Verbindung, `MemoryConnectionStore` für Tests). Nur Banken aus
+`bank.sources`, höchstens 20 aktive je Nutzer, ein Anmeldename je Bank einmal aktiv, beendet
+bleibt beendet (der Zustand der Bank-Sitzung gilt dann nicht mehr). RPCs
+`bank.connections.list`, `.create`, `.rename`, `.end`, `.accounts`, `.export` (`ConnectionRpc`,
+signiert, je Nutzer; fremd ist `not_found`, im Log einer Ausnahme nur ihr Typ). Die Modelle
+stehen nicht in `src.db.models`: `migrations/env.py` nimmt `bank` aus `alembic check`
+(`SEPARATE_SCHEMAS`), die Migration schreibt die Tabellen selbst,
+`tests/db/depot_gateway/test_models.py` vergleicht beides.
 
 **Batch, nur auf Wunsch:** `src/main.py` (Profil `run`, `make docker-run`) startet dieselbe Kette
 im Prozess (`va_platform.bus.InProcessBus`). `src/composition.py` verdrahtet sie mit denselben
@@ -482,19 +499,21 @@ Warum: Snapshots sind nicht rekonstruierbar – yfinance liefert nur den
 aktuellen, teils nachträglich korrigierten Stand und maximal 4 Geschäftsjahre.
 - Schemas = spätere Services: `batch`, `market_data`, `scoring`, `reporting`, dazu seit P4.4
   `web` (Projektionen des web-api, seit P4.9 auch die Lesemodelle für REST), seit D1.1
-  `identity` (Konten und Sitzungen, persönliche Daten), seit D3.1 `portfolio` (Depots) und seit
-  D7.5 `digest` (Depotberichte). Alle stehen in `APP_SCHEMAS` (Löschschutz, Migrationen). Die
-  Grants für `va_app` und `va_read` gelten nur für `SCHEMAS` in `va_platform.db.ddl`;
-  `identity`, `portfolio` und `digest` stehen dort bewusst nicht.
+  `identity` (Konten und Sitzungen, persönliche Daten), seit D3.1 `portfolio` (Depots), seit
+  D7.5 `digest` (Depotberichte) und seit D9.1 `bank` (Bankverbindungen). Alle stehen in
+  `APP_SCHEMAS` (Löschschutz, Migrationen). Die Grants für `va_app` und `va_read` gelten nur für
+  `SCHEMAS` in `va_platform.db.ddl`; `identity`, `portfolio`, `digest` und `bank` stehen dort
+  bewusst nicht.
   Fremdschlüssel nur innerhalb eines Schemas, dazwischen Verweis per ID
   (`tests/db/test_schema_boundaries.py` prüft Modelle und migrierte DB).
 - Jedes Schema gehört einem Modul, Modelle und Repository liegen dort unter
   `adapters/postgres/`: `market_data` → `va_market_data`, `scoring` → `va_scoring`,
   `reporting` und `digest` → `va_notification`, `web` und `identity` → `va_web_api`,
-  `portfolio` → `va_portfolio`,
+  `portfolio` → `va_portfolio`, `bank` → `va_depot_gateway`,
   `batch` → `src/db` (Ablaufsteuerung). Basis,
   Engine/Session und DDL-Helfer stehen in `va_platform.db`. Die Alembic-Historie
-  ist eine; `src/db/models/__init__.py` sammelt alle Modelle für sie.
+  ist eine; `src/db/models/__init__.py` sammelt alle Modelle für sie, außer denen von
+  `bank` (depot-gateway steht nicht im App-Image, siehe oben).
 - Die DB erzwingt „niemals löschen“ selbst (`va_platform.db.ddl`): Trigger gegen
   DELETE/TRUNCATE auf jeder Tabelle, Faktentabellen zusätzlich gegen UPDATE.
   Einzige UPDATEs: einmaliger Abschluss von `batch.run`/`market_data.fetch_run`
@@ -503,8 +522,9 @@ aktuellen, teils nachträglich korrigierten Stand und maximal 4 Geschäftsjahre.
   `va_app` hat nur dieses Spaltenrecht). Projektionen sind veränderlich, aber nie löschbar
   (`MUTABLE_TABLES`, heute `web.run_status`). Einzige Ausnahme vom Löschverbot (ADR-0012, D1.6):
   `python -m src.erase_user <name> --by <admin> --yes` (seit D3.1) löscht auf Wunsch einer
-  Person ihre Zeilen in `portfolio`, seit D7.5 in `digest` und dann in `identity` (`erase_user` je
-  Besitzer, Rolle des
+  Person ihre Zeilen in `portfolio`, seit D7.5 in `digest`, seit D9.1 in `bank` (SQL-Funktion
+  `bank.erase_user` aus Migration 0041, `EXECUTE` nur der Besitzer) und dann in `identity`
+  (`erase_user` je Besitzer, Rolle des
   Besitzers aus `DATABASE_OWNER_URL`, Container `value-analyzer`). Es schaltet `va_no_delete` nur
   in seiner Transaktion ab und protokolliert ohne Inhalte in `identity.erasure_log`.
   `python -m va_web_api.admin erase-user` (D1.6) löscht nur das Konto. Ein neuer Besitzer
@@ -516,7 +536,8 @@ aktuellen, teils nachträglich korrigierten Stand und maximal 4 Geschäftsjahre.
   `VA_<SERVICE>_PASSWORD`); `va_app` bleibt für den Batch im Prozess. Seit D1.1 `va_identity`:
   liest und fügt nur im Schema `identity` an (`identity_grant_statements`, `VA_IDENTITY_PASSWORD`),
   keine andere Rolle sieht es. Seit D3.1 ebenso `va_portfolio` im Schema `portfolio`
-  (`portfolio_grant_statements`, `VA_PORTFOLIO_PASSWORD`). Eine Rolle, die nach
+  (`portfolio_grant_statements`, `VA_PORTFOLIO_PASSWORD`), seit D9.1 `va_bank` im Schema `bank`
+  (`bank_grant_statements`, `VA_BANK_PASSWORD`, nur depot-gateway). Eine Rolle, die nach
   dem ersten Start dazukommt, legt `python -m src.db.migrate` an (`db/init` läuft nur einmal).
 - Abdeckung (D2.2): Aktien außerhalb des Referenzuniversums, die in Depots stehen
   (`market_data.coverage_version`/`coverage_item`). Seit D3.3 meldet portfolio die Menge der ISINs

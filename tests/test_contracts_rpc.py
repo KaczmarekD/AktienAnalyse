@@ -103,6 +103,13 @@ class TestCatalog:
             # D8.3: depot-gateway, Dateien in fremdem Format
             "bank.sources",
             "bank.file.parse",
+            # D9.1: Bankverbindungen, je Nutzer
+            "bank.connections.list",
+            "bank.connections.create",
+            "bank.connections.rename",
+            "bank.connections.end",
+            "bank.connections.accounts",
+            "bank.connections.export",
         }
         assert RPCS["scoring.preview"] is SCORING_PREVIEW
 
@@ -424,7 +431,19 @@ class TestBank:
         assert {name for name in RPCS if name.startswith("bank.")} == {
             "bank.sources",
             "bank.file.parse",
+            "bank.connections.list",
+            "bank.connections.create",
+            "bank.connections.rename",
+            "bank.connections.end",
+            "bank.connections.accounts",
+            "bank.connections.export",
         }
+
+    def test_every_connection_command_names_its_user(self):
+        """D9.1: depot-gateway prueft den Besitz selbst, jede Anfrage nennt den Nutzer."""
+        connections = [spec for name, spec in RPCS.items() if name.startswith("bank.connections.")]
+        assert len(connections) == 6
+        assert all("user_id" in spec.request.model_fields for spec in connections)
 
     def test_the_sources_need_nothing_personal(self):
         from va_contracts.rpc.v1 import BANK_SOURCES

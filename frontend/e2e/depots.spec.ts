@@ -1,6 +1,8 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
+import { settled } from './settled';
+
 // Meine Depots im echten Browser (D3.6, Abnahme von D3): Ein Nutzer legt ein Depot an, trägt
 // Kasse ein und übernimmt eine Datei; der Wert stimmt. Ein zweiter Nutzer sieht es nicht.
 // Die Replay-Fixture hat keine Tageskurse: Die Position aus der Datei zeigt „Kurs fehlt“, der
@@ -13,6 +15,7 @@ const MUNICH = 'DE0008430026';
 
 /** Befunde von axe der Stufen „serious“ und „critical“, wie in design.spec.ts. */
 async function seriousViolations(page: Page): Promise<string[]> {
+  await settled(page);
   const result = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
     .analyze();

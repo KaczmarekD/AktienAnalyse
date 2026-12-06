@@ -9,7 +9,8 @@ export default defineConfig({
   testDir: './e2e',
   forbidOnly: !!process.env['CI'],
   retries: 0,
-  reporter: [['list']],
+  // In der CI zusätzlich Annotationen: Fehlschläge sind dann auch ohne Anmeldung lesbar (D9.1)
+  reporter: process.env['CI'] ? [['list'], ['github']] : [['list']],
   outputDir: 'test-results',
   use: {
     baseURL: process.env['E2E_BASE_URL'] ?? 'http://127.0.0.1:18080',

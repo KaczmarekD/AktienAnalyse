@@ -16,6 +16,8 @@
 > (D8.3, [unten](#stand-d83-dienst-ohne-datenbank)), der Import über den Port im web-api und in
 > portfolio (D8.4, [unten](#stand-d84-import-über-den-port)), die Wahl des Formats im UI mit
 > E2E-Abnahme (D8.5, [unten](#stand-d85-ansicht-und-abnahme)). D8 ist damit fertig.
+> Von D9: das Schema `bank` mit den Bankverbindungen (D9.1, Migration 0041,
+> [unten](#stand-d91-bankverbindungen)).
 >
 > **Schnitt vom 06.12.2026 (D9):** fünf Pakete
 > ([Implementierungsplan](../implementierungsplan.md#stufe-d9--dkb-über-fints-)). Verbindungen,
@@ -202,7 +204,8 @@ Gerät sein (PIN, Freigabe).
 
 - Container `depot-gateway`, Image `va-depot-gateway`, Einstieg `python -m va_depot_gateway`
   (`va_platform.service.stateless_main`). Er hat weder Datenbank noch Stream oder Consumer und
-  keinen Port, abhängig ist er nur von NATS. Schema `bank` und Rolle `va_bank` kommen mit D9.
+  keinen Port, abhängig ist er nur von NATS. Schema `bank` und Rolle `va_bank` kommen mit D9.1
+  ([unten](#stand-d91-bankverbindungen)).
 - Er beantwortet zwei Anfragen (`va_depot_gateway.entrypoints.rpc.BankRpc`):
 
   | Subject | Inhalt |
@@ -284,6 +287,40 @@ UI ─ POST /depots/{id}/import (If-Match, dieselbe Datei) ─► … ─ …sta
   Positionen, Stichtag und Anmerkung zum Einstand, axe hell und dunkel, Übernehmen, Depotstand 1
   mit Herkunft `import`, Menge und Einstand aus der Datei, die Notiz aus PP nicht.
 
+### Stand D9.1: Bankverbindungen
+
+- **Datenbank:** Schema `bank` (Migration 0041), Rolle `va_bank` nur dort (lesen und anfügen,
+  `VA_BANK_PASSWORD`), keine andere Rolle sieht es. Laufrahmen `va_platform.service.rpc_main`:
+  mit Datenbank, ohne Stream und Consumer. Compose gibt depot-gateway `DATABASE_URL` mit
+  `va_bank` und lässt ihn nach `migrate` starten. Die Modelle
+  (`va_depot_gateway.adapters.postgres.models`) stehen nicht im App-Image; die Migration
+  schreibt die Tabellen selbst, `migrations/env.py` nimmt `bank` aus `alembic check`, und
+  `tests/db/depot_gateway/test_models.py` vergleicht Modelle und migrierte Datenbank.
+- **Verbindung:** Quelle (nur eine Bank aus `bank.sources`, kein Datei-Adapter), Anmeldename
+  (`LoginName`, 1 bis 64 Zeichen ohne Steuerzeichen und ohne Leerraum am Rand) und Name. Je Nutzer
+  höchstens 20 aktive (`MAX_ACTIVE`), ein Anmeldename je Bank nur einmal aktiv (ohne
+  Groß-/Kleinschreibung). Beenden ist endgültig und lässt sich wiederholen; danach kein
+  Umbenennen mehr (`archived`, im web-api 409), ein gespeicherter Zustand der Bank-Sitzung gilt
+  nicht mehr (neue leere Zeile in `connection_state`). Die Prüfungen laufen unter einer
+  Transaktionssperre je Nutzer bzw. je Verbindung.
+- **RPCs** (`ConnectionRpc`, signiert wie D8.3, je Nutzer): `bank.connections.list`, `.create`,
+  `.rename`, `.end`, `.accounts`, `.export`. depot-gateway prüft den Besitz selbst, eine fremde
+  Verbindung ist `not_found` wie eine unbekannte. Eine Ausnahme im Speicher ergibt `internal` mit
+  festem Text, im Log nur ihr Typ (kein Anmeldename).
+- **web-api** (`api/bank.py`, echte Sitzung): `GET`/`POST /bank/connections`,
+  `PUT …/{id}`, `POST …/{id}/end`, `GET …/{id}/accounts` (Konten nur maskiert). Fremd oder
+  unbekannt 404, Doppelung und beendet 409, keine angebotene Bank oder zu viele 422,
+  depot-gateway nicht erreichbar 503, Fehler dort 502. Eine 422 unter `/bank/` wiederholt die
+  Eingabe nicht (wie bei Passwörtern). Eine PIN nimmt keiner dieser Endpunkte an.
+- **Export und Löschen:** `/me/export` enthält `bank_connections` mit allen Namen, Status und
+  Konten (kein Zustand, keine Kontonummer; ein Fehler dort ist 502, kein halber Export; ohne
+  `WEB_API_BANK_RPC_KEY` ist depot-gateway nicht eingerichtet und die Liste leer, wie die Depots
+  ohne portfolio). Das
+  Löschkommando ruft die SQL-Funktion `bank.erase_user` auf: `src.erase_user` darf
+  `va_depot_gateway` nicht importieren. Ausführen darf sie nur der Besitzer der Tabellen.
+- **Konten** (`account`) entstehen erst mit dem Abruf (D9.3). Die Datenbank nimmt nur einen
+  HMAC-SHA256 als Schlüssel und höchstens vier Zeichen der Nummer an.
+
 ### Datenmodell (Schema `bank`)
 
 | Tabelle | Inhalt | Schreibweise |
@@ -293,8 +330,8 @@ UI ─ POST /depots/{id}/import (If-Match, dieselbe Datei) ─► … ─ …sta
 | `connection_status` | connection_id, status (`active`/`ended`), at | anfügen |
 | `connection_state` | connection_id, state (verschlüsselt), key_id, created_at | anfügen, gültig ist die jüngste Zeile |
 | `account` | id, connection_id, account_key (HMAC-SHA256 der Konto- bzw. Depotnummer), masked (`…4711`), kind (`depot`/`cash`), first_seen_at | anfügen, eindeutig (connection_id, account_key) |
-| `sync_run` | id, connection_id, user_id, started_at | anfügen |
-| `sync_event` | sync_id, state, reason, detail (ohne Geheimnisse), at | anfügen |
+| `sync_run` (D9.3) | id, connection_id, user_id, started_at | anfügen |
+| `sync_event` (D9.3) | sync_id, state, reason, detail (ohne Geheimnisse), at | anfügen |
 | `outbox`, `inbox` | wie in den anderen Schemas | wie dort |
 
 Die Verknüpfung von Depotkonto und Depot liegt in portfolio (`portfolio.depot_link`: depot_id,

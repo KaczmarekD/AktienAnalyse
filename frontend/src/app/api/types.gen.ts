@@ -132,6 +132,104 @@ export type AllocationSlice = {
 };
 
 /**
+ * BankAccount
+ *
+ * D9.1: ein Konto einer Bankverbindung, nur maskiert (``…4711``).
+ */
+export type BankAccount = {
+  /**
+   * First Seen At
+   */
+  first_seen_at: string;
+  /**
+   * Id
+   */
+  id: number;
+  /**
+   * Kind
+   */
+  kind: 'depot' | 'cash';
+  /**
+   * Masked
+   */
+  masked: string;
+};
+
+/**
+ * BankConnection
+ *
+ * D9.1: eine eigene Bankverbindung (BANK-08). ``label`` ist ihr Name, ``status_at`` der
+ * Zeitpunkt des Status. Beendet bleibt beendet. Dieses System erteilt keine Auftraege.
+ */
+export type BankConnection = {
+  /**
+   * Created At
+   */
+  created_at: string;
+  /**
+   * Id
+   */
+  id: number;
+  /**
+   * Label
+   */
+  label: string;
+  /**
+   * Login Name
+   */
+  login_name: string;
+  /**
+   * Source
+   */
+  source: string;
+  /**
+   * Status
+   */
+  status: 'active' | 'ended';
+  /**
+   * Status At
+   */
+  status_at: string;
+};
+
+/**
+ * BankConnectionExport
+ *
+ * D9.1: eine Verbindung mit allen Namen, Status und Konten, aelteste zuerst (Datenexport).
+ */
+export type BankConnectionExport = {
+  /**
+   * Accounts
+   */
+  accounts: Array<BankAccount>;
+  connection: BankConnection;
+  /**
+   * Labels
+   */
+  labels: Array<BankLabelV1>;
+  /**
+   * Statuses
+   */
+  statuses: Array<BankStatusV1>;
+};
+
+/**
+ * BankLabelV1
+ *
+ * D9.1: ein Name der Verbindung ab ``at`` (Datenexport).
+ */
+export type BankLabelV1 = {
+  /**
+   * At
+   */
+  at: string;
+  /**
+   * Label
+   */
+  label: string;
+};
+
+/**
  * BankSource
  *
  * Eine Depotquelle von depot-gateway (D8.4, BANK-02): ``kind`` ``file`` ist eine Datei in
@@ -159,6 +257,22 @@ export type BankSource = {
    * Name
    */
   name: string;
+};
+
+/**
+ * BankStatusV1
+ *
+ * D9.1: ein Status der Verbindung ab ``at`` (Datenexport).
+ */
+export type BankStatusV1 = {
+  /**
+   * At
+   */
+  at: string;
+  /**
+   * Status
+   */
+  status: 'active' | 'ended';
 };
 
 /**
@@ -346,6 +460,27 @@ export type ConcentrationTitle = {
 };
 
 /**
+ * CreateBankConnection
+ *
+ * D9.1: eine Bank, die depot-gateway anbietet (``GET /bank/sources``, Art ``bank``), der
+ * Anmeldename dort und ein Name fuer die Verbindung. Keine PIN: Sie kommt erst beim Abruf.
+ */
+export type CreateBankConnection = {
+  /**
+   * Label
+   */
+  label: string;
+  /**
+   * Login Name
+   */
+  login_name: string;
+  /**
+   * Source
+   */
+  source: string;
+};
+
+/**
  * CreateDepot
  */
 export type CreateDepot = {
@@ -375,6 +510,10 @@ export type DataExport = {
   account: Array<{
     [key: string]: unknown;
   }>;
+  /**
+   * Bank Connections
+   */
+  bank_connections?: Array<BankConnectionExport>;
   /**
    * Credentials
    */
@@ -2745,6 +2884,16 @@ export type RejectedRow = {
 };
 
 /**
+ * RenameBankConnection
+ */
+export type RenameBankConnection = {
+  /**
+   * Label
+   */
+  label: string;
+};
+
+/**
  * Report
  */
 export type Report = {
@@ -3990,6 +4139,229 @@ export type CurrentSessionResponses = {
 };
 
 export type CurrentSessionResponse = CurrentSessionResponses[keyof CurrentSessionResponses];
+
+export type ListConnectionsData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/api/v1/bank/connections';
+};
+
+export type ListConnectionsErrors = {
+  /**
+   * Nicht angemeldet
+   */
+  401: unknown;
+  /**
+   * Nicht gefunden
+   */
+  404: unknown;
+  /**
+   * depot-gateway kann die Bankverbindungen gerade nicht lesen
+   */
+  502: unknown;
+  /**
+   * depot-gateway nicht erreichbar oder ohne Schluessel
+   */
+  503: unknown;
+};
+
+export type ListConnectionsResponses = {
+  /**
+   * Response List Connections
+   *
+   * Successful Response
+   */
+  200: Array<BankConnection>;
+};
+
+export type ListConnectionsResponse = ListConnectionsResponses[keyof ListConnectionsResponses];
+
+export type CreateConnectionData = {
+  body: CreateBankConnection;
+  path?: never;
+  query?: never;
+  url: '/api/v1/bank/connections';
+};
+
+export type CreateConnectionErrors = {
+  /**
+   * Nicht angemeldet
+   */
+  401: unknown;
+  /**
+   * Nicht gefunden
+   */
+  404: unknown;
+  /**
+   * Bankverbindung beendet oder Zugang schon verbunden
+   */
+  409: unknown;
+  /**
+   * Bank nicht angeboten, zu viele Verbindungen oder Eingabe falsch
+   */
+  422: unknown;
+  /**
+   * depot-gateway kann die Bankverbindungen gerade nicht lesen
+   */
+  502: unknown;
+  /**
+   * depot-gateway nicht erreichbar oder ohne Schluessel
+   */
+  503: unknown;
+};
+
+export type CreateConnectionResponses = {
+  /**
+   * Successful Response
+   */
+  201: BankConnection;
+};
+
+export type CreateConnectionResponse = CreateConnectionResponses[keyof CreateConnectionResponses];
+
+export type RenameConnectionData = {
+  body: RenameBankConnection;
+  path: {
+    /**
+     * Connection Id
+     */
+    connection_id: number;
+  };
+  query?: never;
+  url: '/api/v1/bank/connections/{connection_id}';
+};
+
+export type RenameConnectionErrors = {
+  /**
+   * Nicht angemeldet
+   */
+  401: unknown;
+  /**
+   * Nicht gefunden
+   */
+  404: unknown;
+  /**
+   * Bankverbindung beendet oder Zugang schon verbunden
+   */
+  409: unknown;
+  /**
+   * Bank nicht angeboten, zu viele Verbindungen oder Eingabe falsch
+   */
+  422: unknown;
+  /**
+   * depot-gateway kann die Bankverbindungen gerade nicht lesen
+   */
+  502: unknown;
+  /**
+   * depot-gateway nicht erreichbar oder ohne Schluessel
+   */
+  503: unknown;
+};
+
+export type RenameConnectionResponses = {
+  /**
+   * Successful Response
+   */
+  200: BankConnection;
+};
+
+export type RenameConnectionResponse = RenameConnectionResponses[keyof RenameConnectionResponses];
+
+export type ConnectionAccountsData = {
+  body?: never;
+  path: {
+    /**
+     * Connection Id
+     */
+    connection_id: number;
+  };
+  query?: never;
+  url: '/api/v1/bank/connections/{connection_id}/accounts';
+};
+
+export type ConnectionAccountsErrors = {
+  /**
+   * Nicht angemeldet
+   */
+  401: unknown;
+  /**
+   * Nicht gefunden
+   */
+  404: unknown;
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+  /**
+   * depot-gateway kann die Bankverbindungen gerade nicht lesen
+   */
+  502: unknown;
+  /**
+   * depot-gateway nicht erreichbar oder ohne Schluessel
+   */
+  503: unknown;
+};
+
+export type ConnectionAccountsError = ConnectionAccountsErrors[keyof ConnectionAccountsErrors];
+
+export type ConnectionAccountsResponses = {
+  /**
+   * Response Connection Accounts
+   *
+   * Successful Response
+   */
+  200: Array<BankAccount>;
+};
+
+export type ConnectionAccountsResponse =
+  ConnectionAccountsResponses[keyof ConnectionAccountsResponses];
+
+export type EndConnectionData = {
+  body?: never;
+  path: {
+    /**
+     * Connection Id
+     */
+    connection_id: number;
+  };
+  query?: never;
+  url: '/api/v1/bank/connections/{connection_id}/end';
+};
+
+export type EndConnectionErrors = {
+  /**
+   * Nicht angemeldet
+   */
+  401: unknown;
+  /**
+   * Nicht gefunden
+   */
+  404: unknown;
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+  /**
+   * depot-gateway kann die Bankverbindungen gerade nicht lesen
+   */
+  502: unknown;
+  /**
+   * depot-gateway nicht erreichbar oder ohne Schluessel
+   */
+  503: unknown;
+};
+
+export type EndConnectionError = EndConnectionErrors[keyof EndConnectionErrors];
+
+export type EndConnectionResponses = {
+  /**
+   * Successful Response
+   */
+  200: BankConnection;
+};
+
+export type EndConnectionResponse = EndConnectionResponses[keyof EndConnectionResponses];
 
 export type BankSourcesData = {
   body?: never;
@@ -5290,6 +5662,10 @@ export type ExportDataErrors = {
    * Nicht angemeldet
    */
   401: unknown;
+  /**
+   * depot-gateway konnte die Bankverbindungen nicht lesen
+   */
+  502: unknown;
   /**
    * Anmeldung nicht eingerichtet (ohne Identitaets-Datenbank)
    */

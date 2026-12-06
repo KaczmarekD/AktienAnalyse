@@ -1,0 +1,28 @@
+{
+  "description": "D9.1: neuer Name; eine beendete Verbindung ergibt ``archived``.",
+  "properties": {
+    "connection_id": {
+      "minimum": 1,
+      "title": "Connection Id",
+      "type": "integer"
+    },
+    "label": {
+      "maxLength": 100,
+      "minLength": 1,
+      "title": "Label",
+      "type": "string"
+    },
+    "user_id": {
+      "minimum": 1,
+      "title": "User Id",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "user_id",
+    "connection_id",
+    "label"
+  ],
+  "title": "BankConnectionRenameRequestV1",
+  "type": "object"
+}

@@ -26,7 +26,16 @@ from ..identity.service import (
     WeakPassword,
     WrongPassword,
 )
-from ..models import DataExport, DepotExport, Me, PasswordChange, ProfileUpdate, SessionInfo
+from ..models import (
+    BankConnectionExport,
+    DataExport,
+    DepotExport,
+    Me,
+    PasswordChange,
+    ProfileUpdate,
+    SessionInfo,
+)
+from ..ports import BankFailed
 from .auth import (
     ME_RESPONSES,
     Identity,
@@ -149,12 +158,15 @@ def publish_identity_outbox(app: FastAPI) -> None:
     response_model=DataExport,
     responses={
         200: {"description": "JSON-Datei zum Herunterladen"},
+        502: {"description": "depot-gateway konnte die Bankverbindungen nicht lesen"},
         **ME_RESPONSES,
     },
 )
 def export_data(request: Request, user: SessionUser, identity: Identity) -> JSONResponse:
     """Alle eigenen Daten als JSON-Datei (NUT-12), ohne Hashes und Tokens; seit D3.2 mit den
-    eigenen Depots aus portfolio (ist portfolio eingerichtet, aber weg: 503, kein halber Export)."""
+    eigenen Depots aus portfolio (ist portfolio eingerichtet, aber weg: 503, kein halber Export),
+    seit D9.1 mit den Bankverbindungen aus depot-gateway (ebenso; ein Fehler dort 502). Ohne
+    eingerichteten Dienst (kein Schluessel) fehlen seine Daten, wie bisher die Depots."""
     now = identity.now()
     directory = getattr(request.app.state, "depots", None)
     depots = (
@@ -162,7 +174,15 @@ def export_data(request: Request, user: SessionUser, identity: Identity) -> JSON
         if directory is None
         else [DepotExport.model_validate(d.model_dump()) for d in directory.export(user.id)]
     )
-    data = DataExport(exported_at=now, depots=depots, **identity.export(user))
+    bank = getattr(request.app.state, "bank", None)
+    try:
+        exported = [] if bank is None else bank.export(user.id)
+    except BankFailed as e:
+        raise HTTPException(status_code=502, detail=str(e)) from e
+    connections = [BankConnectionExport.model_validate(c.model_dump()) for c in exported]
+    data = DataExport(
+        exported_at=now, depots=depots, bank_connections=connections, **identity.export(user)
+    )
     filename = f"va-daten-{user.username}-{now:%Y-%m-%d}.json"
     return JSONResponse(
         jsonable_encoder(data),

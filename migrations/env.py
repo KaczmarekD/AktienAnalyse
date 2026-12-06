@@ -30,9 +30,16 @@ def _url() -> str:
     return normalize_url(url)
 
 
+# D9.1: Das Schema bank gehoert depot-gateway, dessen Modelle nicht im App-Image stehen (und nicht
+# in src.db.models). Ohne sie wollte --autogenerate (und alembic check) seine Tabellen loeschen.
+# Migrationen fuer bank entstehen von Hand; tests/db/depot_gateway/test_models.py vergleicht
+# Modelle und migrierte Datenbank.
+SEPARATE_SCHEMAS = ("bank",)
+
+
 def _include_name(name: str | None, type_: str, _parent_names: object) -> bool:
     if type_ == "schema":
-        return name in APP_SCHEMAS
+        return name in APP_SCHEMAS and name not in SEPARATE_SCHEMAS
     return True
 
 

@@ -1,6 +1,8 @@
 import AxeBuilder from '@axe-core/playwright';
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
 
+import { settled } from './settled';
+
 // Depotberichte im echten Browser (D7.6b, Abnahme von D7.6): Ein Nutzer mit Mail-Adresse legt ein
 // Abo an, sieht die Vorschau abgeschottet im iframe, fordert „Jetzt senden“ an, die Mail kommt in
 // Mailpit an, und das Archiv zeigt den Bericht. Den Nutzer legt der Admin mit Adresse an; die
@@ -15,6 +17,7 @@ interface MailpitMessage {
 
 /** Befunde von axe der Stufen „serious“ und „critical“; die Mail im iframe ist nicht Teil des UI. */
 async function seriousViolations(page: Page): Promise<string[]> {
+  await settled(page);
   const result = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
     .exclude('iframe')

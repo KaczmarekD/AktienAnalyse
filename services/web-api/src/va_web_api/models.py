@@ -12,7 +12,18 @@ from typing import Annotated, Any, Literal
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field
 
-from va_contracts.bank import SOURCE_ID_PATTERN, SourceAuth, SourceCapability, SourceKind
+from va_contracts.bank import (
+    SOURCE_ID_PATTERN,
+    AccountKind,
+    BankLabelV1,
+    BankStatusV1,
+    ConnectionLabel,
+    ConnectionStatus,
+    LoginName,
+    SourceAuth,
+    SourceCapability,
+    SourceKind,
+)
 from va_contracts.events.v1.ranking import ValueTrapReason
 from va_contracts.news import NewsKind, NewsMatchedBy, NewsRelevance
 from va_contracts.portfolio import (
@@ -384,6 +395,8 @@ class DataExport(_Model):
     report_subscriptions: list[dict[str, Any]] = Field(default_factory=list)
     # D7.3: Slots der Depotberichte mit allen Zustaenden
     report_slots: list[dict[str, Any]] = Field(default_factory=list)
+    # D9.1: Bankverbindungen aus depot-gateway mit allen Namen, Status und Konten (maskiert)
+    bank_connections: list[BankConnectionExport] = Field(default_factory=list)
 
 
 class SessionInfo(_Model):
@@ -1020,6 +1033,50 @@ class BankSource(_Model):
     kind: SourceKind
     auth: SourceAuth
     capabilities: list[SourceCapability]
+
+
+class BankConnection(_Model):
+    """D9.1: eine eigene Bankverbindung (BANK-08). ``label`` ist ihr Name, ``status_at`` der
+    Zeitpunkt des Status. Beendet bleibt beendet. Dieses System erteilt keine Auftraege."""
+
+    id: int
+    source: str
+    login_name: str
+    label: str
+    status: ConnectionStatus
+    created_at: datetime
+    status_at: datetime
+
+
+class BankAccount(_Model):
+    """D9.1: ein Konto einer Bankverbindung, nur maskiert (``…4711``)."""
+
+    id: int
+    masked: str
+    kind: AccountKind
+    first_seen_at: datetime
+
+
+class CreateBankConnection(_Model):
+    """D9.1: eine Bank, die depot-gateway anbietet (``GET /bank/sources``, Art ``bank``), der
+    Anmeldename dort und ein Name fuer die Verbindung. Keine PIN: Sie kommt erst beim Abruf."""
+
+    source: Annotated[str, Field(pattern=SOURCE_ID_PATTERN)]
+    login_name: LoginName
+    label: ConnectionLabel
+
+
+class RenameBankConnection(_Model):
+    label: ConnectionLabel
+
+
+class BankConnectionExport(_Model):
+    """D9.1: eine Verbindung mit allen Namen, Status und Konten, aelteste zuerst (Datenexport)."""
+
+    connection: BankConnection
+    labels: list[BankLabelV1]
+    statuses: list[BankStatusV1]
+    accounts: list[BankAccount]
 
 
 class HistoryEntry(_Model):

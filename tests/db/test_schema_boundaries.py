@@ -13,6 +13,10 @@ import pytest
 from sqlalchemy import Engine, text
 
 from src.db.models import Base
+
+# D9.1: Die Modelle von depot-gateway stehen nicht in src.db.models (nicht im App-Image), haengen
+# aber an derselben Base; erst der Import macht sie hier sichtbar.
+from va_depot_gateway.adapters.postgres import models as bank_models
 from va_platform.db import APP_SCHEMAS
 
 # Modul, das ein Schema besitzt -> Schema
@@ -25,6 +29,7 @@ OWNERS = {
     "va_web_api.adapters.postgres.identity_models": "identity",  # D1.1: Konten, Sitzungen
     "va_portfolio.adapters.postgres.models": "portfolio",  # D3.1: Depots
     "va_notification.adapters.postgres.digest_models": "digest",  # D7.5: Depotberichte
+    bank_models.__name__: "bank",  # D9.1: Bankverbindungen
 }
 
 

@@ -1,0 +1,21 @@
+{
+  "description": "D9.1: eine Verbindung beenden oder ihre Konten lesen; eine fremde ist ``not_found``.",
+  "properties": {
+    "connection_id": {
+      "minimum": 1,
+      "title": "Connection Id",
+      "type": "integer"
+    },
+    "user_id": {
+      "minimum": 1,
+      "title": "User Id",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "user_id",
+    "connection_id"
+  ],
+  "title": "BankConnectionRefRequestV1",
+  "type": "object"
+}

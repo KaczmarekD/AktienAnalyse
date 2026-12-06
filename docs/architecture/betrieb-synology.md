@@ -129,7 +129,7 @@ Docker-Netz des Projekts, nur `frontend` hat einen Port im LAN.
 | `scoring` | `va-scoring` | wie oben | Bewertung, Scoring-Profile, Vorschau |
 | `notification` | `va-notification` | wie oben | Mails über SMTP: Report, Bestätigungen (D1.6), Depotberichte (D7.5), Sofortmeldungen (D7.7); Healthchecks.io |
 | `portfolio` | `va-portfolio` | wie oben | Depots (D3.1), ihre Bewertung (D3.4) und Hinweise (D5), News der Depots (D6.4), Inhalt der Depotberichte (D7.4) |
-| `depot-gateway` | `va-depot-gateway` | `nats` | liest fremde Dateiformate (seit D8.3), ohne Datenbank, nur für das web-api |
+| `depot-gateway` | `va-depot-gateway` | `db`, `nats`, `migrate` | liest fremde Dateiformate (seit D8.3), Bankverbindungen (seit D9.1, Rolle `va_bank`), nur für das web-api |
 | `web-api` | `va-web-api` | `db`, `nats`, `migrate` | REST, WebSocket, Anmeldung, [Zeitpläne](#zeitpläne), Watchdog |
 | `frontend` | `va-frontend` | `web-api` | UI (nginx), Port 8080 |
 | `value-analyzer` | `value-analyzer` | `db` | Batch und Werkzeuge, nur mit Profil `run` |
@@ -177,6 +177,7 @@ docker compose ps  # migrate "exited (0)", alle anderen "running" bzw. "healthy"
 Pflicht in der `.env` sind `POSTGRES_PASSWORD`, `VA_APP_PASSWORD`, `VA_READ_PASSWORD`,
 `VA_PROFILES_PASSWORD`, `VA_WEB_PASSWORD`, `VA_MARKET_DATA_PASSWORD`, `VA_SCORING_PASSWORD`,
 `VA_NOTIFICATION_PASSWORD`, seit D1.1 `VA_IDENTITY_PASSWORD`, seit D3.1 `VA_PORTFOLIO_PASSWORD`,
+seit D9.1 `VA_BANK_PASSWORD`,
 seit D1.5 die `NATS_*_PASSWORD` (seit D8.3 sieben, mit `NATS_PORTFOLIO_PASSWORD` und
 `NATS_DEPOT_GATEWAY_PASSWORD`) (nur Buchstaben, Ziffern und Bindestrich, sie stehen in URLs),
 seit D8.3 `BANK_RPC_KEY` (mindestens 32 Zeichen, `openssl rand -hex 32`; damit signiert das
@@ -261,7 +262,7 @@ Housekeeping beim nächsten Lauf Altdateien, die der Import braucht.
    `POSTGRES_PASSWORD`, `VA_APP_PASSWORD` und `VA_READ_PASSWORD` (Phase 2),
    `VA_PROFILES_PASSWORD` (P3.3), `VA_WEB_PASSWORD` (P4.4), die drei `VA_<SERVICE>_PASSWORD`
    (P5.3), `VA_IDENTITY_PASSWORD` (D1.1), die `NATS_*_PASSWORD` (D1.5, seit D8.3 sieben),
-   `VA_PORTFOLIO_PASSWORD` (D3.1) und `BANK_RPC_KEY` (D8.3). Seit D1.5 gibt es das UI nur über HTTPS mit Anmeldung:
+   `VA_PORTFOLIO_PASSWORD` (D3.1), `BANK_RPC_KEY` (D8.3) und `VA_BANK_PASSWORD` (D9.1). Seit D1.5 gibt es das UI nur über HTTPS mit Anmeldung:
    `UI_SERVER_NAMES` und `UI_ORIGINS` setzen wie unter
    [HTTPS über den Reverse-Proxy von DSM](#https-über-den-reverse-proxy-von-dsm),
    `UI_LAN_BIND` nicht setzen bzw. entfernen.

@@ -25,6 +25,8 @@ services:
       VA_IDENTITY_PASSWORD: ${VA_IDENTITY_PASSWORD:-}
       # D3.1: Depots im Dienst portfolio (Schema portfolio)
       VA_PORTFOLIO_PASSWORD: ${VA_PORTFOLIO_PASSWORD:-}
+      # D9.1: Bankverbindungen in depot-gateway (Schema bank)
+      VA_BANK_PASSWORD: ${VA_BANK_PASSWORD:-}
     volumes:
       # Ab PostgreSQL 18 liegt der Mountpunkt eine Ebene hoeher (nicht mehr .../data).
       # Bind-Mount statt Named Volume: 'docker compose down -v' kann ihn nicht loeschen,
@@ -88,6 +90,7 @@ services:
       VA_NOTIFICATION_PASSWORD: ${VA_NOTIFICATION_PASSWORD:?VA_NOTIFICATION_PASSWORD in .env setzen}
       VA_IDENTITY_PASSWORD: ${VA_IDENTITY_PASSWORD:?VA_IDENTITY_PASSWORD in .env setzen}
       VA_PORTFOLIO_PASSWORD: ${VA_PORTFOLIO_PASSWORD:?VA_PORTFOLIO_PASSWORD in .env setzen}
+      VA_BANK_PASSWORD: ${VA_BANK_PASSWORD:?VA_BANK_PASSWORD in .env setzen}
 
   value-analyzer:
     # Fertiges Image aus der CI (P0.6b, ADR-0008) - die NAS baut nicht selbst.
@@ -206,18 +209,18 @@ services:
       OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER:-}
 
   # D8.3 (ADR-0014): liest Bestaende aus Dateien in fremdem Format, spaeter Banken (nur
-  # lesend). Ohne Datenbank und ohne Port, speichert nichts; eigener NATS-Nutzer, der nur
-  # rpc.va.bank.> beantwortet, und nur Anfragen mit Signatur (BANK_RPC_KEY, ausser ihm hat
-  # ihn nur das web-api, seit D8.4; der Batch bekommt die ganze .env und hat ohnehin alle Rechte)
+  # lesend). Ohne Port; seit D9.1 mit eigener Rolle nur im Schema bank (Bankverbindungen, keine
+  # Dateien). Eigener NATS-Nutzer, der nur rpc.va.bank.> beantwortet, und nur Anfragen mit
+  # Signatur (BANK_RPC_KEY, ausser ihm hat ihn nur das web-api, seit D8.4; der Batch bekommt die
+  # ganze .env und hat ohnehin alle Rechte)
   depot-gateway:
     image: ${REG:-ghcr.io/kaczmarekd}/va-depot-gateway:${VERSION:-latest}
     container_name: value-analyzer-depot-gateway
     restart: unless-stopped
-    depends_on:
-      nats:
-        condition: service_healthy
+    depends_on: *service-depends-on
     environment:
       TZ: Europe/Berlin
+      DATABASE_URL: postgresql+psycopg://va_bank:${VA_BANK_PASSWORD:?VA_BANK_PASSWORD in .env setzen}@db:5432/value_analyzer
       NATS_URL: nats://depot-gateway:${NATS_DEPOT_GATEWAY_PASSWORD:?NATS_DEPOT_GATEWAY_PASSWORD in .env setzen}@nats:4222
       BANK_RPC_KEY: ${BANK_RPC_KEY:?BANK_RPC_KEY in .env setzen (mindestens 32 Zeichen)}
       OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER:-}

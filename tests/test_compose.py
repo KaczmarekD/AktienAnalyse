@@ -392,9 +392,17 @@ class TestNasDefinition:
             "VA_NOTIFICATION_PASSWORD",
             "VA_IDENTITY_PASSWORD",  # D1.1
             "VA_PORTFOLIO_PASSWORD",  # D3.1
+            "VA_BANK_PASSWORD",  # D9.1
         ):
             assert variable in env
-        for name in ("market-data", "scoring", "notification", "portfolio", "web-api"):
+        for name in (
+            "market-data",
+            "scoring",
+            "notification",
+            "portfolio",
+            "depot-gateway",  # D9.1: mit Datenbank
+            "web-api",
+        ):
             assert nas["services"][name]["depends_on"]["migrate"]["condition"] == (
                 "service_completed_successfully"
             )
@@ -476,19 +484,30 @@ class TestNasDefinition:
         assert env["WEB_API_IDENTITY_DATABASE_URL"].startswith("postgresql+psycopg://va_identity:")
         assert env["WEB_API_OTEL_TRACES_EXPORTER"] == "none"
 
-    def test_depot_gateway_without_database_or_port(self, nas):
-        """D8.3 (ADR-0014): eigenes Image, eigener NATS-Nutzer, keine Datenbank, kein Port.
-        Den Schluessel der Signaturen hat sonst nur das web-api (seit D8.4)."""
+    def test_depot_gateway_with_its_own_role_without_port(self, nas):
+        """D8.3 (ADR-0014): eigenes Image, eigener NATS-Nutzer, kein Port. Den Schluessel der
+        Signaturen hat sonst nur das web-api (seit D8.4). Seit D9.1 mit Datenbank, aber nur mit
+        der Rolle va_bank (Schema bank), nie mit der des Besitzers."""
         gateway = nas["services"]["depot-gateway"]
         assert gateway["image"] == "ghcr.io/kaczmarekd/va-depot-gateway:latest"
         assert gateway.get("entrypoint") is None
         assert "ports" not in gateway
         assert gateway["depends_on"]["nats"]["condition"] == "service_healthy"
-        assert set(gateway["depends_on"]) == {"nats"}
+        assert gateway["depends_on"]["db"]["condition"] == "service_healthy"
+        assert set(gateway["depends_on"]) == {"db", "nats", "migrate"}
         env = gateway["environment"]
-        assert set(env) == {"TZ", "NATS_URL", "BANK_RPC_KEY", "OTEL_TRACES_EXPORTER"}
+        assert set(env) == {
+            "TZ",
+            "DATABASE_URL",
+            "NATS_URL",
+            "BANK_RPC_KEY",
+            "OTEL_TRACES_EXPORTER",
+        }
+        assert env["DATABASE_URL"].startswith("postgresql+psycopg://va_bank:")
+        assert env["DATABASE_URL"].endswith("@db:5432/value_analyzer")
         assert _nats_user(env["NATS_URL"]) == "depot-gateway"
         assert len(env["BANK_RPC_KEY"]) >= 32
+        assert "VA_BANK_PASSWORD" in nas["services"]["db"]["environment"]
 
     def test_the_placeholder_key_does_not_start_it(self):
         """Der Platzhalter in .env.example ist kuerzer als ein gueltiger Schluessel: Wer ihn nicht
