@@ -3,7 +3,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 
 import { depotAnalysisResource } from '../api/@angular/common.gen';
 import type { AllocationSlice } from '../api/types.gen';
-import { DayPipe, DecPipe, EurPipe, NumPipe, PctPipe, sectorName } from '../shared/format';
+import { DayPipe, EurPipe, NumPipe, PctPipe, sectorName } from '../shared/format';
 import { loaded, loadError } from '../shared/resource';
 import { Score } from '../shared/ui/score';
 import { AppSection } from '../shared/ui/section';
@@ -34,17 +34,7 @@ const QUINTILE_LABEL: Record<number, string> = {
  */
 @Component({
   selector: 'app-analysis-panel',
-  imports: [
-    AppSection,
-    AppState,
-    DayPipe,
-    DecPipe,
-    EurPipe,
-    MatTooltipModule,
-    NumPipe,
-    PctPipe,
-    Score,
-  ],
+  imports: [AppSection, AppState, DayPipe, EurPipe, MatTooltipModule, NumPipe, PctPipe, Score],
   templateUrl: './analysis-panel.html',
   styleUrl: './analysis-panel.scss',
   changeDetection: ChangeDetectionStrategy.OnPush,
