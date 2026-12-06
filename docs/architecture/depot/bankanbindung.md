@@ -16,6 +16,13 @@
 > (D8.3, [unten](#stand-d83-dienst-ohne-datenbank)), der Import über den Port im web-api und in
 > portfolio (D8.4, [unten](#stand-d84-import-über-den-port)), die Wahl des Formats im UI mit
 > E2E-Abnahme (D8.5, [unten](#stand-d85-ansicht-und-abnahme)). D8 ist damit fertig.
+>
+> **Schnitt vom 06.12.2026 (D9):** fünf Pakete
+> ([Implementierungsplan](../implementierungsplan.md#stufe-d9--dkb-über-fints-)). Verbindungen,
+> FinTS-Adapter, Abruf und Oberfläche entstehen zuerst ohne Bank (nachgebildeter Dialog,
+> Test-Adapter `fake-bank` nur in Tests und im E2E-Stack). Der Spike unten („Erster Schritt von
+> D9“) braucht die Produktnummer und kommt deshalb mit der Abnahme an der DKB in D9.5. Abweichend
+> von NUT-08 geht der Fortschritt eines Abrufs an `user:<id>` statt an `bank-sync:<id>`.
 
 ## Ziel
 

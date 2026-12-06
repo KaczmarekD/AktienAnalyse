@@ -5236,3 +5236,126 @@ Pakete. Jedes Paket bekommt `/code-review high` und `/security-review` (🔒).
 **Fertig, wenn:** ein Bestand aus einer Portfolio-Performance-CSV über den Port ins Depot kommt
 (mit D8.5). Erreicht am 06.12.2026: Der E2E-Test von D8.5 importiert eine Vermögensaufstellung im
 UI über depot-gateway.
+
+#### Stufe D9 – DKB über FinTS 🔒
+
+Spezifikation: [depot/bankanbindung.md](depot/bankanbindung.md), Entscheidung
+[ADR-0014](../adr/0014-bankanbindung-nur-lesend-ueber-ports.md), Recherche
+[DKB-Zugangswege](../research/2026-11-depot-datenquellen-und-bankzugang.md#dkb-zugangswege).
+Geschnitten am 06.12.2026 in fünf Pakete. Jedes Paket bekommt `/code-review high` und
+`/security-review` (🔒).
+
+- **Ausgangslage im Code (D8):** depot-gateway läuft als eigener Container ohne Datenbank
+  (`va_platform.service.stateless_main`), beantwortet nur signierte Anfragen (`bank.sources`,
+  `bank.file.parse`) und steht nicht im App-Image (Gruppe `dev`, import-linter). Port
+  `DepotSource` mit `start`, `resume`, `cancel`, `SyncRunner` (ein Abruf je Verbindung, nur für
+  den startenden Nutzer, kein Retry, Abbruch nach 5 Minuten ohne Freigabe), `Secret` für PIN und
+  TAN. portfolio gleicht einen normierten Bestand ab (`va_portfolio.domain.statement`, D8.4), das
+  web-api fragt depot-gateway über `RemoteBank`. HIN-D02 steht im Katalog (`d02_bank_days`,
+  Standard 30), wird aber nicht gerechnet (`NOT_EVALUATED`).
+- **Stand python-fints (06.12.2026):** 5.0.1 vom 09.10.2026, `requires_python >= 3.11`, Python
+  3.14 in den Klassifikatoren, reines Python. Neu ins Lockfile kämen `bleach`, `mt-940`,
+  `sepaxml`, `enum-tools` (rein Python) und für die Verschlüsselung des Zustands `cryptography`;
+  `lxml` ist schon da. Das entkoppelte Verfahren (`NeedTANResponse.decoupled`, erneutes
+  `send_tan` bis zur Freigabe) läuft laut #183 mit 5.0.0 bei der DKB. Offen: #195 (Einstand je
+  Posten geht verloren, daher eigener Parser für MT535) und #212 (TAN-Verfahren bleibt auf 999,
+  Umgehung: Verfahren vor dem Dialog setzen). Der Betreuer pflegt mit wenig Zeit und nur für
+  Banken, bei denen er ein Konto hat.
+- **Schnitt:** Die Spezifikation stellt einen Spike mit dem Konto des Users an den Anfang. Er
+  braucht die FinTS-Produktnummer (10–15 Arbeitstage nach dem Antrag) und den User am Gerät.
+  Damit D9 nicht wartet, entstehen Verbindungen, Adapter, Abruf und Oberfläche zuerst ohne Bank:
+  der Adapter gegen einen nachgebildeten Dialog, Abruf und UI mit einem Test-Adapter, der nur in
+  Tests und im E2E-Stack läuft. Der Spike kommt mit der Abnahme an echter Bank in D9.5. Ohne
+  Produktnummer bietet depot-gateway `dkb-fints` gar nicht an, gemergte Pakete ändern für die
+  Nutzer also nichts. **Abbruchkriterium:** Zeigt der Spike, dass die DKB keinen Bestand per
+  HKWPD liefert, endet D9 nach D9.5 ohne Bankabruf; der Datei-Import (D8) bleibt der Weg.
+- **Migrationen:** zwei, D9.1 (Schema `bank`) und D9.3 (Abrufe, `portfolio.depot_link`).
+  Nächste freie Nummer ist 0041 (0037 gehört F2.5a), vor jeder mit Track F abstimmen.
+- **Nicht in D9:** Depotumsätze (HKWDU, BANK-11, DEP-12), weitere FinTS-Banken (BANK-12), andere
+  Schnittstellen (BANK-13), Abrufe im Zeitplan (BANK-06 schließt sie aus).
+- **Fragen an den User:**
+  1. Ist die FinTS-Produktnummer beantragt (offene Frage 13)? Sie blockiert nur D9.5.
+  2. Kasse: Bei der DKB ist das Verrechnungskonto meist das Girokonto. Soll sein Saldo (HKSAL)
+     als Kasse des Depots zählen? Empfehlung: nur, wenn der User es je Verknüpfung einschaltet;
+     sonst bleibt die Kasse wie beim Datei-Import.
+
+**D9.1 Schema `bank` und Bankverbindungen** (BANK-08, NUT-03, NUT-12)
+- **Test:** depot-gateway bekommt eine Datenbank: Schema `bank`, Rolle `va_bank` (nur das eigene
+  Schema, keine Rechte für `va_read`, `VA_BANK_PASSWORD`), Migration mit `connection`,
+  `connection_version`, `connection_status`, `account` und `connection_state` (Löschschutz,
+  Fremdschlüssel nur im Schema). Laufrahmen mit Datenbank, aber ohne Stream und Consumer.
+  RPCs `bank.connections.list`, `.create`, `.rename`, `.end`, `.accounts` und `.export`
+  (signiert, je Nutzer; eine fremde Verbindung ist `not_found`, depot-gateway prüft den Besitz
+  selbst). web-api: `GET`/`POST /bank/connections`, `PUT …/{id}`, `POST …/{id}/end`,
+  `GET …/{id}/accounts` (echte Sitzung wie die Depots, fremd 404, ohne depot-gateway 503);
+  `/me/export` mit `bank_connections` (Anmeldename, Name, Status, Konten nur maskiert);
+  Löschkommando mit dem Schema `bank`. Eine beendete Verbindung bleibt beendet. Einträge in
+  `test_authz.py`, OpenAPI-Snapshot und TS-Client additiv.
+- **Zu klären im Paket:** `src.erase_user` darf `va_depot_gateway` nicht importieren (App-Image).
+  Vorschlag: Die Migration legt eine SQL-Funktion `bank.erase_user(user_id)` an, die
+  `src.erase_user` als Besitzer in seiner Transaktion aufruft; Test wie bei den anderen
+  Besitzern. Ebenso darf die Migration nichts aus `va_depot_gateway` importieren (der Dienst
+  `migrate` läuft im App-Image), Modelle und migrierte Datenbank vergleicht ein eigener Test.
+- **Review:** `/code-review high`, `/security-review`.
+
+**D9.2 FinTS-Adapter ohne Bank** (BANK-01, 04, 05, 10, 14)
+- **Test:** `va_depot_gateway.adapters.fints` mit python-fints 5.0.x, nur im Dienst
+  (`pyproject.toml` von depot-gateway, nicht im App-Image). Erlaubnisliste vor dem Senden: nur
+  HKIDN, HKVVB, HKSYN, HKTAN, HKEND, HKSPA, HKWPD, HKSAL; jeder andere Vorfall wirft, bevor etwas
+  das Netz erreicht (Test mit `simple_sepa_transfer` über den umhüllten Dialog, Test auf genau
+  diese Liste). import-linter: nur dieses Modul importiert `fints`. Eigener Parser für MT535
+  (`va_depot_gateway.domain.mt535`, reine Funktionen): ISIN, Menge in Stück oder Nennwert
+  (`UNIT`/`FAMT`), Kurs, Kursdatum, Marktwert, Einstand je Posten (die DKB-Zeilen aus #195),
+  Stichtag; synthetische Proben nach der SWIFT-Beschreibung, Unlesbares als Warnung oder
+  abgelehnte Zeile. Abbildung der Freigaben auf `Challenge` (entkoppelt mit Frist, chipTAN mit
+  Text oder Bild), Fehler auf `SyncFailed` (`auth`, `sca_timeout`, `unsupported`, `bank_error`,
+  `parse_error`) ohne Geheimnisse und ohne Wiederholung. Zustand aus `deconstruct()` ohne PIN,
+  verschlüsselt (Fernet mit `DEPOT_GATEWAY_STATE_KEY` und `key_id`). Produktnummer aus
+  `DEPOT_GATEWAY_FINTS_PRODUCT_ID`; ohne sie fehlt `dkb-fints` in `bank.sources`. Logger
+  `fints` nie unter WARNING. Getestet gegen python-fints mit nachgebildeter HTTP-Schicht
+  (wie `YfData` bei yfinance), ohne Netz.
+- **J4125:** fints und cryptography stehen nicht im App-Image, dessen Prüfung deckt das Image von
+  depot-gateway dann nicht mehr ab. Das Paket ergänzt `make check-j4125` und die CI um das Image
+  von depot-gateway und passt `tests/test_service_images.py` an.
+- **Review:** `/code-review high`, `/security-review`.
+
+**D9.3 Abruf durch die Dienste** (BANK-04, 06, 07, 08, 14; NUT-08; HIN-D02)
+- **Test:** signierte RPCs `bank.sync.start` (mit PIN, nur Core-NATS), `.answer` (TAN),
+  `.cancel`, `.status`; `SyncRunner` mit `sync_run` und `sync_event` (Migration, ohne
+  Geheimnisse), Zustand nach Erfolg gespeichert, PIN danach verworfen; bei der Freigabe in der
+  App fragt depot-gateway im Takt der Bank nach (höchstens 5 Minuten). Fortschritt als
+  `live.va.bank.sync.progressed` (flüchtig), das web-api schickt ihn an `user:<id>` (statt eines
+  eigenen Topics `bank-sync:<id>`: `user:<id>` hat seinen Besitzer schon), `GET /bank/syncs/{id}`
+  als Rückfall. Bestand als `priv.va.bank.holdings.fetched` über `VA_PRIVATE`, ohne Outbox;
+  portfolio-Consumer `portfolio-private` mit diesem Filter. `portfolio.depot_link` (Migration im
+  Schema `portfolio`), RPC und `PUT /depots/{id}/bank-link`: je Depotkonto ein Depot. Je
+  verknüpftem Depot ein Depotstand mit Herkunft `bank` über denselben Abgleich wie D8.4,
+  unverknüpfte Konten nur in der Liste der Konten. HIN-D02 gerechnet (Depot mit Verknüpfung,
+  letzter Stand von der Bank älter als `d02_bank_days`). web-api: `POST
+  /bank/connections/{id}/syncs` (202), höchstens 3 Abrufe je Verbindung und Stunde, ein zweiter
+  gleichzeitig 409; eine echte Bank nur über HTTPS. Test-Adapter `fake-bank` (nur mit
+  `DEPOT_GATEWAY_FAKE_BANK=true`, das `docker-compose.yml` nie setzt). Rechte in `nats.conf`. Ein
+  Test sucht die PIN in Logs, Traces, Streams, Datenbank und Fehlertexten.
+- **Review:** `/code-review high`, `/security-review`.
+
+**D9.4 Oberfläche und E2E** (BANK-06, 07, 08)
+- **Test:** Seite „Bankverbindungen“ (anlegen mit Depotquelle, Anmeldename und Name,
+  umbenennen, beenden, Konten maskiert, Depotkonto mit Depot verknüpfen) und im Depot „Bestand
+  von der Bank abrufen“ (nur verknüpft): PIN-Feld (`autocomplete="off"`, nur in einem sicheren
+  Kontext), Live-Status „Bitte in der DKB-App freigeben“ mit Frist, bei chipTAN Text oder Bild
+  und TAN-Feld, Abbrechen, am Ende der Abgleich zum vorherigen Depotstand. Überall der Satz „Nur
+  lesender Zugriff. Dieses System kann keine Aufträge erteilen.“ Texte in `controls.ts`, Begriffe
+  im Glossar. E2E im Wegwerf-Stack mit `fake-bank`: Verbindung anlegen, verknüpfen, abrufen,
+  Freigabe abwarten, Depotstand mit Herkunft `bank`; axe hell und dunkel; die PIN steht in keiner
+  Antwort und keiner Konsole.
+- **Review:** `/code-review high`, `/security-review`.
+
+**D9.5 Spike und Abnahme an der DKB** (BANK-10; braucht Produktnummer und den User am Gerät)
+- **Test:** Werkzeug `python -m va_depot_gateway.spike` (PIN per `getpass`, nichts gespeichert):
+  Bankparameter (HIWPDS, HIWDUS, HISALS, TAN-Verfahren), Konten (HKSPA), Bestand als rohes MT535.
+  Eine Anonymisierung (Depotnummer, Namen, Mengen und Beträge) macht daraus Proben für den Parser
+  aus D9.2, Bericht unter `docs/research/`. Danach die Abnahme: Ein Abruf mit Freigabe in der
+  DKB-App erzeugt einen Depotstand mit Herkunft `bank`, auf der NAS oder lokal.
+- **Review:** `/code-review high`, `/security-review`.
+
+**Fertig, wenn:** ein Abruf mit Freigabe in der DKB-App einen Depotstand erzeugt (D9.5).

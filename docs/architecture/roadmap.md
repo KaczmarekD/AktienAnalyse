@@ -333,7 +333,12 @@ Spezifikation: [depot/README.md](depot/README.md). Details:
   - [x] D8.3 Dienst depot-gateway (eigener Container, signierte Anfragen) (`68f0475`; keine Migration; NAS: `NATS_DEPOT_GATEWAY_PASSWORD` und `BANK_RPC_KEY` in die `.env`, `docker compose restart nats`)
   - [x] D8.4 Import über den Port (web-api, portfolio) (`846af6c`; keine Migration; NAS: web-api bekommt `BANK_RPC_KEY` aus der `.env`, `make pull` und `make up`)
   - [x] D8.5 Ansicht und Abnahme (`976ae63`; Formatwahl im `ImportPanel`, E2E mit einer Vermögensaufstellung aus Portfolio Performance; keine Migration, NAS: `make pull` und `make up`)
-- [ ] D9 DKB über FinTS 🔒
+- [ ] D9 DKB über FinTS 🔒 (geschnitten am 06.12.2026, Implementierungsplan; Spike mit der Abnahme in D9.5, weil er die Produktnummer braucht)
+  - [ ] D9.1 Schema `bank` und Bankverbindungen
+  - [ ] D9.2 FinTS-Adapter ohne Bank (Erlaubnisliste, MT535-Parser, verschlüsselter Zustand)
+  - [ ] D9.3 Abruf durch die Dienste (Fortschritt, `holdings.fetched`, `depot_link`, HIN-D02)
+  - [ ] D9.4 Oberfläche und E2E mit Test-Adapter
+  - [ ] D9.5 Spike und Abnahme an der DKB (Produktnummer, User am Gerät)
 - [ ] NAS (du): HTTPS einrichten (mit D1), neue Passwörter der Rollen in die `.env` (je Stufe)
 
 **Fertig, wenn:** Nutzer ihre Depots angelegt haben, Analyse, Hinweise, News und Berichte darauf
