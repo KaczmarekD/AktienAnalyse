@@ -334,7 +334,7 @@ Spezifikation: [depot/README.md](depot/README.md). Details:
   - [x] D8.4 Import über den Port (web-api, portfolio) (`846af6c`; keine Migration; NAS: web-api bekommt `BANK_RPC_KEY` aus der `.env`, `make pull` und `make up`)
   - [x] D8.5 Ansicht und Abnahme (`976ae63`; Formatwahl im `ImportPanel`, E2E mit einer Vermögensaufstellung aus Portfolio Performance; keine Migration, NAS: `make pull` und `make up`)
 - [ ] D9 DKB über FinTS 🔒 (geschnitten am 06.12.2026, Implementierungsplan; Spike mit der Abnahme in D9.5, weil er die Produktnummer braucht)
-  - [ ] D9.1 Schema `bank` und Bankverbindungen
+  - [x] D9.1 Schema `bank` und Bankverbindungen (`46b4a51`; Migration 0041, Rolle `va_bank`, depot-gateway mit Datenbank nach `migrate`, `/bank/connections`, Export und Löschkommando; NAS: `VA_BANK_PASSWORD` in die `.env`, `make pull` und `make up`)
   - [ ] D9.2 FinTS-Adapter ohne Bank (Erlaubnisliste, MT535-Parser, verschlüsselter Zustand)
   - [ ] D9.3 Abruf durch die Dienste (Fortschritt, `holdings.fetched`, `depot_link`, HIN-D02)
   - [ ] D9.4 Oberfläche und E2E mit Test-Adapter
