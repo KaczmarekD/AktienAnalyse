@@ -338,6 +338,7 @@ Spezifikation: [depot/README.md](depot/README.md). Details:
   - [x] D9.2 FinTS-Adapter ohne Bank (`a612561`; Erlaubnisliste, MT535-Parser, verschlüsselter Zustand, eigene J4125-Prüfung des Images; keine Migration; NAS: optional `FINTS_PRODUCT_ID` und `BANK_STATE_KEY` in die `.env`, ohne beide bietet depot-gateway nur Dateien an; `make pull` und `make up`)
   - [x] D9.3a Abruf in depot-gateway und web-api (`5de6ddb`; Migration 0042 `bank.sync_run` und `sync_event`, Endpunkte `/bank/connections/{id}/syncs` und `/bank/syncs/{id}`, Fortschritt an `user:<id>`, `priv.va.bank.holdings.fetched` noch ohne Empfänger, Testbank nur mit `DEPOT_GATEWAY_FAKE_BANK`; eine echte Bank nur mit `WEB_API_COOKIE_SECURE`; NAS: `make pull`, `make up`, danach `docker compose restart nats` wegen der geänderten `nats.conf`)
   - [ ] D9.3b Depotstände aus dem Abruf (`depot_link`, `PUT /depots/{id}/bank-link`, Herkunft `bank`, HIN-D02, Migration 0043)
+  - [ ] D9.3c Kasse vom Verrechnungskonto (Schalter je Verknüpfung, standardmäßig aus; HKSAL nur für eingeschaltete Konten; ohne Migration)
   - [ ] D9.4 Oberfläche und E2E mit Test-Adapter
   - [ ] D9.5 Spike und Abnahme an der DKB (Produktnummer, User am Gerät)
 - [ ] NAS (du): HTTPS einrichten (mit D1), neue Passwörter der Rollen in die `.env` (je Stufe)

@@ -440,7 +440,9 @@ UI ─ POST /depots/{id}/import (If-Match, dieselbe Datei) ─► … ─ …sta
     der Lieferung wartet sie ab und kommt zu spät, der Abruf endet mit `done` (so antwortet
     auch der Abbruch). Die Frist für einen hängenden Adapter (`CALL_TIMEOUT`) beendet ihn
     während der Lieferung nicht. Nach dem Beenden der Verbindung speichert er nichts mehr.
-  - Eine Kasse liefert der Abruf noch nicht (offene Frage 2 im Implementierungsplan).
+  - Eine Kasse liefert der Abruf noch nicht. Entschieden am 07.12.2026: Das Guthaben des
+    Verrechnungskontos zählt nur mit einem Schalter je Verknüpfung (standardmäßig aus) als
+    Kasse, den Saldo holt depot-gateway nur dafür (D9.3c).
 - **RPCs:** `bank.sync.start` (mit PIN), `.answer` (TAN oder keine), `.cancel` und `.status`
   (`SyncRpc`, signiert, je Nutzer). Die Fehlercodes:
   - `not_found`: fremd oder unbekannt
@@ -490,8 +492,10 @@ UI ─ POST /depots/{id}/import (If-Match, dieselbe Datei) ─► … ─ …sta
 | `outbox`, `inbox` | wie in den anderen Schemas | wie dort |
 
 Die Verknüpfung von Depotkonto und Depot liegt in portfolio (`portfolio.depot_link`: depot_id,
-connection_id, account_id, at; anfügen). Die maskierte Nummer ist dafür kein Schlüssel, sie kann
-bei zwei Konten gleich enden.
+connection_id, account_id, cash_account_id, at; anfügen). Die maskierte Nummer ist dafür kein
+Schlüssel, sie kann bei zwei Konten gleich enden. `cash_account_id` ist der Schalter für die
+Kasse: leer (Standard) heißt, die Kasse des Depots bleibt, wie sie ist; sonst ersetzt das
+Guthaben dieses Verrechnungskontos sie bei jedem Abruf (D9.3c).
 
 ## API
 
@@ -504,7 +508,7 @@ bei zwei Konten gleich enden.
 | `GET /api/v1/bank/syncs/{id}` | Stand des Abrufs, ggf. mit Challenge |
 | `POST /api/v1/bank/syncs/{id}/tan`, `…/cancel` | TAN senden, abbrechen |
 | `GET /api/v1/bank/connections/{id}/accounts` | Konten der Verbindung aus `bank.account` (maskiert) |
-| `PUT /api/v1/depots/{id}/bank-link` | Depot mit einem Depotkonto (`account_id`) verknüpfen oder lösen |
+| `PUT /api/v1/depots/{id}/bank-link` | Depot mit einem Depotkonto (`account_id`) verknüpfen oder lösen, Kasse aus dem Verrechnungskonto (`cash_account_id`) ein- oder ausschalten |
 | `POST /api/v1/depots/{id}/import/preview` mit `{"source": "file-portfolio-performance", …}` | Datei über einen Datei-Adapter lesen |
 
 Die PIN steht nur im Body von `…/syncs`. Das Rate-Limit erlaubt 3 Abrufe je Verbindung und

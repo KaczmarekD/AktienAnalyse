@@ -5269,15 +5269,16 @@ Geschnitten am 06.12.2026 in fünf Pakete. Jedes Paket bekommt `/code-review hig
   Produktnummer bietet depot-gateway `dkb-fints` gar nicht an, gemergte Pakete ändern für die
   Nutzer also nichts. **Abbruchkriterium:** Zeigt der Spike, dass die DKB keinen Bestand per
   HKWPD liefert, endet D9 nach D9.5 ohne Bankabruf; der Datei-Import (D8) bleibt der Weg.
-- **Migrationen:** zwei, D9.1 (Schema `bank`) und D9.3 (Abrufe, `portfolio.depot_link`).
-  Nächste freie Nummer ist 0041 (0037 gehört F2.5a), vor jeder mit Track F abstimmen.
+- **Migrationen:** D9.1 (0041, Schema `bank`), D9.3a (0042, Abrufe) und D9.3b (0043,
+  `portfolio.depot_link`); 0037 gehört F2.5a, vor jeder mit Track F abstimmen.
 - **Nicht in D9:** Depotumsätze (HKWDU, BANK-11, DEP-12), weitere FinTS-Banken (BANK-12), andere
   Schnittstellen (BANK-13), Abrufe im Zeitplan (BANK-06 schließt sie aus).
-- **Fragen an den User:**
-  1. Ist die FinTS-Produktnummer beantragt (offene Frage 13)? Sie blockiert nur D9.5.
+- **Fragen an den User** (beantwortet am 07.12.2026):
+  1. Ist die FinTS-Produktnummer beantragt (offene Frage 13)? Noch nicht. Sie blockiert nur
+     D9.5.
   2. Kasse: Bei der DKB ist das Verrechnungskonto meist das Girokonto. Soll sein Saldo (HKSAL)
-     als Kasse des Depots zählen? Empfehlung: nur, wenn der User es je Verknüpfung einschaltet;
-     sonst bleibt die Kasse wie beim Datei-Import.
+     als Kasse des Depots zählen? Entscheidung: nur mit einem Schalter je Verknüpfung,
+     standardmäßig aus; sonst bleibt die Kasse wie beim Datei-Import. Kommt mit D9.3c.
 
 **D9.1 Schema `bank` und Bankverbindungen** (BANK-08, NUT-03, NUT-12)
 - **Test:** depot-gateway bekommt eine Datenbank: Schema `bank`, Rolle `va_bank` (nur das eigene
@@ -5408,12 +5409,31 @@ Geschnitten am 06.12.2026 in fünf Pakete. Jedes Paket bekommt `/code-review hig
     der PIN, Löschkommando und Export mit den Abrufen.
   - **D9.3b Verknüpfung und Depotstand in portfolio** (Migration 0043, Schema `portfolio`):
     `depot_link`, RPC und `PUT /depots/{id}/bank-link`, Consumer `portfolio-private` mit dem
-    zweiten Filter, Depotstand mit Herkunft `bank`, HIN-D02.
+    zweiten Filter, Depotstand mit Herkunft `bank`, HIN-D02. Die Kasse bleibt wie im
+    Depotstand. `depot_link` bekommt schon die Spalte `cash_account_id` (leer heißt aus), damit
+    D9.3c keine Migration braucht; bis dahin nimmt die API dort nur „aus“ an.
+  - **D9.3c Kasse vom Verrechnungskonto** (ohne Migration, nach D9.3b): Der Schalter je
+    Verknüpfung ist das Verrechnungskonto (`cash_account_id`, ein Konto der Art `cash`
+    derselben Verbindung), standardmäßig aus.
+    - depot-gateway: Konten der Kontoart 1 bis 9 aus den Kontodaten (UPD) kommen maskiert als
+      Konten der Art `cash` nach `bank.account` (die Art gibt es seit D9.1), ohne Saldo. Den
+      Saldo (HKSAL) fragt es im selben Dialog nach der Freigabe, nur für die Konten, die
+      `bank.sync.start` nennt. Ein fremdes Konto oder eines anderer Art ist `invalid`.
+    - web-api: Vor dem Start fragt es portfolio nach den eingeschalteten Verrechnungskonten der
+      Verbindung (RPC) und gibt sie mit. Ohne portfolio startet der Abruf ohne Kasse. So holt
+      niemand einen Saldo, den keine Verknüpfung will. Beim ersten Abruf kennt die Verbindung
+      noch keine Konten; der Saldo kommt dann mit dem nächsten.
+    - Event: `HoldingsFetchedV1` additiv um die Salden (`account_id`, Währung, Betrag).
+    - portfolio: Mit Schalter ersetzt der Saldo die Kasse des Depotstands. Ein Minus, eine
+      fremde Währung oder ein fehlender Saldo ergibt eine Warnung, die Kasse bleibt dann. Ohne
+      Schalter bleibt sie immer.
+    - Den Schalter im UI zeigt D9.4.
   - **Schlüssel der Konten:** `account_key` ist ein HMAC der Depotnummer mit einem aus
     `DEPOT_GATEWAY_STATE_KEY` abgeleiteten Schlüssel. Ohne diesen Schlüssel bietet depot-gateway
     keine Bank an. Ein neuer Schlüssel ergibt neue Konten, die Depots werden neu verknüpft.
-  - **Kasse:** bleibt offen (Frage 2 an den User); bis dahin liefert der Abruf keine Kasse, sie
-    bleibt im Depotstand wie beim Datei-Import.
+  - **Kasse:** entschieden am 07.12.2026 (Frage 2): Schalter je Verknüpfung, standardmäßig
+    aus (D9.3c). Bis dahin liefert der Abruf keine Kasse, sie bleibt im Depotstand wie beim
+    Datei-Import.
 - **Umgesetzt D9.3a (06.12.2026):** wie geschnitten, Migration 0042
   ([Stand](depot/bankanbindung.md#stand-d93a-abruf-in-depot-gateway-und-web-api)), dazu:
   - Contracts: `BankSyncV1`, `BankChallengeV1`, `BankSyncLogV1`/`BankSyncEventV1` im Export,
