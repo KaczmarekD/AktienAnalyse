@@ -89,12 +89,16 @@ def _comment(url: str, profile_id: int, version: int) -> str | None:
         engine.dispose()
 
 
-def test_adds_v2_after_v1_and_activates_it(before_url):
+def test_adds_v2_after_v1_and_keeps_v1_active(before_url):
+    # Entscheidung 07.12.2026: Aktiv wird v2 erst nach dem Vergleich v1/v2 (F2.5b), nicht mit dem
+    # Deployment
     profile_id = _with_engine(before_url, _standard_v1)
     upgrade(before_url)
     active = _with_engine(before_url, lambda repo: repo.get_active_profile_version())
-    assert (active.profile_id, active.label) == (profile_id, "Standard v2")
-    assert active.params == standard_v2(V1)
+    assert (active.profile_id, active.label) == (profile_id, "Standard v1")
+    v2 = _with_engine(before_url, lambda repo: repo.get_profile_version(profile_id, 2))
+    assert v2 is not None
+    assert v2.params == standard_v2(V1)
     assert _comment(before_url, profile_id, 2) == STANDARD_V2_COMMENT
     parent = _with_engine(
         before_url,
@@ -107,11 +111,12 @@ def test_adds_v2_after_v1_and_activates_it(before_url):
 
 def test_keeps_the_deployment_values_of_v1(before_url):
     v1 = profile_params(ScoringConfig(min_market_cap=500_000_000.0, value_weight=0.7))
-    _with_engine(before_url, lambda repo: _standard_v1(repo, v1))
+    profile_id = _with_engine(before_url, lambda repo: _standard_v1(repo, v1))
     upgrade(before_url)
-    active = _with_engine(before_url, lambda repo: repo.get_active_profile_version())
-    assert active.params == standard_v2(v1)
-    assert (active.params["min_market_cap"], active.params["value_weight"]) == (500_000_000.0, 0.7)
+    v2 = _with_engine(before_url, lambda repo: repo.get_profile_version(profile_id, 2))
+    assert v2 is not None
+    assert v2.params == standard_v2(v1)
+    assert (v2.params["min_market_cap"], v2.params["value_weight"]) == (500_000_000.0, 0.7)
 
 
 def test_without_standard_nothing_happens(before_url):
@@ -150,5 +155,7 @@ def test_template_is_the_active_version_of_standard(before_url):
     profile_id = _with_engine(before_url, setup)
     upgrade(before_url)
     active = _with_engine(before_url, lambda repo: repo.get_active_profile_version())
-    assert (active.profile_id, active.version) == (profile_id, 3)
-    assert active.params == standard_v2(V1)
+    assert (active.profile_id, active.version) == (profile_id, 1)
+    v3 = _with_engine(before_url, lambda repo: repo.get_profile_version(profile_id, 3))
+    assert v3 is not None
+    assert v3.params == standard_v2(V1)

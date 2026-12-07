@@ -2,17 +2,17 @@
 
 Gibt es das Profil "Standard", bekommt es die naechste Version: die Faktoren mit belegter
 Praemie, die Branchenregel und die Value-Trap-Regel mit Momentum, alles andere wie in der Vorlage.
-Vorlage ist die aktive Version von "Standard", sonst seine neueste. Aktiviert wird die neue
-Version, wenn "Standard" aktiv ist oder gar nichts; ein anderes aktives Profil bleibt aktiv. Ohne
-"Standard" (frische Datenbank) tut die Migration nichts. Zurueckrollen: v1 im UI aktivieren.
+Vorlage ist die aktive Version von "Standard", sonst seine neueste. Aktiviert wird nichts: Die
+aktive Version bleibt aktiv, v2 schaltet der User nach dem Vergleich v1/v2 im UI ein (F2.5b,
+entschieden am 07.12.2026). Ohne "Standard" (frische Datenbank) tut die Migration nichts.
 
 Die Werte stehen hier als Literal, damit die Migration nicht vom spaeteren Code abhaengt. Ein
 DB-Test haelt sie gleich mit ``va_scoring.domain.profile.standard_v2``. Nur Zeilen zum Anfuegen,
-kein Schema. Track D hat 0038 und 0039 zuerst gemergt; 0037 haengt deshalb an 0039, die Nummer
+kein Schema. Track D hat 0038 bis 0042 zuerst gemergt; 0037 haengt deshalb an 0042, die Nummer
 bleibt (mit der Depot-Session abgestimmt).
 
 Revision ID: 0037
-Revises: 0039
+Revises: 0042
 """
 
 import json
@@ -22,7 +22,7 @@ import sqlalchemy as sa
 from alembic import op
 
 revision: str = "0037"
-down_revision: str | None = "0039"
+down_revision: str | None = "0042"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 
@@ -58,10 +58,7 @@ def upgrade() -> None:
     ).scalar()
     if newest is None:
         return
-    if active is not None and active.profile_id == profile_id:
-        template, activate = active.version, True
-    else:
-        template, activate = newest, active is None
+    template = active.version if active is not None and active.profile_id == profile_id else newest
     bind.execute(
         sa.text(
             """
@@ -79,14 +76,6 @@ def upgrade() -> None:
             "template": template,
         },
     )
-    if activate:
-        bind.execute(
-            sa.text(
-                "INSERT INTO scoring.profile_activation (profile_id, version) "
-                "VALUES (:id, :version)"
-            ),
-            {"id": profile_id, "version": newest + 1},
-        )
 
 
 def downgrade() -> None:

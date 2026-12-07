@@ -2927,12 +2927,13 @@ Aus dem Gesamt-Review am 19.10.2026 entstanden.
   - Ein Rescore mit v1 reproduziert das alte Ranking.
   - Die Golden-Files werden bewusst aktualisiert: neues Ranking, Abschnitt „Finanzwerte“, die
     Spalte „Abdeckung“ (vorhandene Faktoren x/y je Titel) und der Footer „Standard v2“.
-- **Implementierung:** Seed-Migration für v2 samt Aktivierung, dazu die Spalte „Abdeckung“ im
-  Report.
+- **Implementierung:** Seed-Migration für v2 (seit 07.12.2026 ohne Aktivierung), dazu die Spalte
+  „Abdeckung“ im Report.
 - **Review:** Die Top- und Flop-Listen von v1 und v2 werden auf einem echten Snapshot verglichen und
   die Unterschiede in der Abnahme begründet.
 - **Doku:** Den Methodik-Abschnitt in CLAUDE.md auf den neuen Ist-Stand umschreiben.
-- **NAS (du):** v2 wirkt ab dem nächsten Lauf. Rollback heißt: v1 aktivieren.
+- **NAS (du):** v2 wirkt ab dem nächsten Lauf, nachdem du es im UI aktiviert hast. Rollback heißt:
+  v1 aktivieren.
 - **Zuschnitt (02.12.2026):** F2.5 wird auf einem Branch vorbereitet. Gemergt wird erst nach dem
   Vergleich auf dem NAS-Export und deiner Abnahme.
   - **F2.5a, ohne Daten von der NAS:** die Parameter von v2, die Seed-Migration, die Replay-Regression
@@ -2941,6 +2942,10 @@ Aus dem Gesamt-Review am 19.10.2026 entstanden.
     der Vergleich v1/v2 und CLAUDE.md. Auf den gespeicherten Wochen gäbe v2 keinem Titel einen
     Composite: Es fehlen F-Score, Accruals und CFO/Bilanzsumme, damit liegen höchstens 2 von 5
     Quality-Faktoren vor, nötig sind 3.
+- **F2.5a vorgezogen gemergt (07.12.2026, Entscheidung des Users):** F2.5a kommt vor F2.5b auf
+  main. Damit der Merge das Ranking nicht ändert, legt die Seed-Migration v2 nur an und aktiviert
+  nichts. v2 schaltest du nach dem Vergleich v1/v2 im UI ein. Die Wochenmail bekommt mit dem Merge
+  schon die Spalte „Abdeckung“, noch mit v1.
 - **Festgelegt für F2.5a (02.12.2026):**
   - **Parameter von v2:** `standard_v2()` in `va_scoring.domain.profile` setzt auf eine gespeicherte
     Version die Faktoren und Schalter aus ADR-0011: Value `ev_ebit`, `p_fcf`, `net_share_issuance`,
@@ -2950,12 +2955,13 @@ Aus dem Gesamt-Review am 19.10.2026 entstanden.
   - **Seed-Migration** `0037` (mit der Depot-Session abgestimmt, bleibt reserviert): Gibt es das Profil
     „Standard“, bekommt es die nächste Version mit diesen Werten. Vorlage ist die aktive Version von
     „Standard“, sonst seine neueste. Die neue Version nennt die Vorlage als `parent_version` und
-    trägt den Kommentar „ADR-0011 (F2.5)“. Aktiviert wird sie, wenn „Standard“ aktiv ist oder gar
-    nichts. Ein anderes aktives Profil bleibt aktiv. Ohne „Standard“ tut die Migration nichts. Auf
-    der NAS heißt das nach der Umstellung: v1 bleibt, v2 kommt dazu und ist aktiv. Die Migration
+    trägt den Kommentar „ADR-0011 (F2.5)“. Aktiviert wird nichts (seit 07.12.2026, vorher: v2, wenn
+    „Standard“ aktiv war); die aktive Version bleibt aktiv. Ohne „Standard“ tut die Migration
+    nichts. Auf der NAS heißt das nach der Umstellung: v1 bleibt aktiv, v2 steht daneben. Die Migration
     schreibt die Werte als Literal, damit sie nicht vom späteren Code abhängt. Ein DB-Test hält sie
     gleich mit `standard_v2()`. Beim Merge kommt ihre `down_revision` auf den dann aktuellen Kopf
-    von main (Stand 03.12.2026: `0039`, davor `0038` aus Track D). Die Nummer bleibt `0037`.
+    von main (Stand 07.12.2026: `0042`, davor `0038` bis `0041` aus Track D). Die Nummer bleibt
+    `0037`.
     `tests/test_migrate.py` prüft, dass die Kette genau einen Kopf hat.
   - **Replay-Regression:** `make regression` und der Fixture-Test spielen jeden Lauf mit seiner
     gespeicherten Konfiguration nach, bisher mit der aus den Settings. Sonst meldete `make
@@ -2969,6 +2975,7 @@ Aus dem Gesamt-Review am 19.10.2026 entstanden.
     Zahlenspalten `factors_present` und `factors_active`, denn Excel liest „7/9“ als Datum. Die
     Golden-Files werden dafür bewusst erneuert, noch mit v1.
 - **Offen für F2.5b:**
+  - v2 auf der NAS aktivieren: nach dem Vergleich und deiner Abnahme im UI, nicht per Migration.
   - Fixture des NAS-Laufs unter `tests/fixtures/replay/`, `E2E_FIXTURE` darauf umstellen.
   - Frische Datenbanken (E2E, neue Installation): Der erste Lauf legt v1 aus den ENV-Werten an,
     dazu v2, und aktiviert v2. Sonst rechnete eine neue Installation still mit der alten
