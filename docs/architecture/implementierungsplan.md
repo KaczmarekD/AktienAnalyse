@@ -2960,7 +2960,7 @@ Aus dem Gesamt-Review am 19.10.2026 entstanden.
     nichts. Auf der NAS heißt das nach der Umstellung: v1 bleibt aktiv, v2 steht daneben. Die Migration
     schreibt die Werte als Literal, damit sie nicht vom späteren Code abhängt. Ein DB-Test hält sie
     gleich mit `standard_v2()`. Beim Merge kommt ihre `down_revision` auf den dann aktuellen Kopf
-    von main (Stand 07.12.2026: `0042`, davor `0038` bis `0041` aus Track D). Die Nummer bleibt
+    von main (Stand 08.12.2026: `0043`, davor `0038` bis `0042` aus Track D). Die Nummer bleibt
     `0037`.
     `tests/test_migrate.py` prüft, dass die Kette genau einen Kopf hat.
   - **Replay-Regression:** `make regression` und der Fixture-Test spielen jeden Lauf mit seiner
