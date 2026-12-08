@@ -33,6 +33,7 @@ from ..bank import (
 )
 from ..base import Contract, PositiveId
 from ..digest import DigestDepotV1, DigestMarketV1
+from ..events.v1.payloads import MAX_FETCHED_ACCOUNTS
 from ..events.v1.ranking import ValueTrapReason
 from ..news import NewsKind
 from ..portfolio import (
@@ -395,7 +396,8 @@ class DepotReplyV1(RpcReplyV1):
 class BankLinkRequestV1(Contract):
     """D9.3b: das Depot mit einem Depotkonto verknuepfen (``connection_id`` und ``account_id``)
     oder loesen (beide leer). Den Besitz von Verbindung und Konto prueft das web-api vorher bei
-    depot-gateway. ``cash_account_id`` kommt mit D9.3c, bis dahin nur leer."""
+    depot-gateway. ``cash_account_id`` (D9.3c, nur mit Depotkonto): das Verrechnungskonto
+    derselben Verbindung, dessen Saldo die Kasse ersetzt; leer heisst aus."""
 
     user_id: PositiveId
     depot_id: PositiveId
@@ -409,6 +411,19 @@ class BankLinkRequestV1(Contract):
             msg = "Verbindung und Depotkonto: beide oder keins"
             raise ValueError(msg)
         return self
+
+
+class CashAccountsRequestV1(Contract):
+    """D9.3c: die eingeschalteten Verrechnungskonten einer Bankverbindung (``cash_account_id``
+    der aktiven Depots des Nutzers, die mit ihr verknuepft sind). Das web-api fragt vor dem
+    Start eines Abrufs; nur fuer sie holt depot-gateway den Saldo."""
+
+    user_id: PositiveId
+    connection_id: BankId
+
+
+class CashAccountsReplyV1(RpcReplyV1):
+    account_ids: list[BankId] = Field(default_factory=list, max_length=MAX_FETCHED_ACCOUNTS)
 
 
 class ComparisonRequestV1(Contract):
@@ -678,11 +693,14 @@ class BankSyncStartRequestV1(Contract):
     Core-NATS, und wird nie gespeichert (BANK-04). Eine fremde oder unbekannte Verbindung ist
     ``not_found``, eine beendete ``archived``, ein laufender Abruf derselben Verbindung
     ``conflict``, zu viele Abrufe in der letzten Stunde ``rate_limited``. Die Antwort kommt
-    sofort, der Abruf laeuft im Hintergrund weiter."""
+    sofort, der Abruf laeuft im Hintergrund weiter. ``cash_account_ids`` (D9.3c): die
+    Verrechnungskonten, deren Saldo der Abruf holt; eines, das kein Verrechnungskonto dieser
+    Verbindung ist, ergibt ``invalid``."""
 
     user_id: PositiveId
     connection_id: PositiveId
     pin: Secret
+    cash_account_ids: list[BankId] = Field(default_factory=list, max_length=MAX_FETCHED_ACCOUNTS)
 
     @field_serializer("pin", when_used="json")
     def _reveal(self, pin: SecretStr) -> str:
@@ -783,6 +801,10 @@ DEPOTS_ARCHIVE = RpcSpec("portfolio.depots.archive", DepotRefRequestV1, DepotRep
 DEPOTS_RESTORE = RpcSpec("portfolio.depots.restore", DepotRefRequestV1, DepotReplyV1)
 # D9.3b: Depot und Depotkonto der Bank
 DEPOTS_BANK_LINK = RpcSpec("portfolio.depots.bank_link", BankLinkRequestV1, DepotReplyV1)
+# D9.3c: die eingeschalteten Verrechnungskonten einer Verbindung, vor dem Start eines Abrufs
+DEPOTS_CASH_ACCOUNTS = RpcSpec(
+    "portfolio.depots.cash_accounts", CashAccountsRequestV1, CashAccountsReplyV1
+)
 HOLDINGS_GET = RpcSpec("portfolio.holdings.get", HoldingsGetRequestV1, HoldingsReplyV1)
 HOLDINGS_SAVE = RpcSpec("portfolio.holdings.save", HoldingsSaveRequestV1, HoldingsReplyV1)
 HOLDINGS_HISTORY = RpcSpec("portfolio.holdings.history", DepotRefRequestV1, HistoryReplyV1)
@@ -874,6 +896,7 @@ RPCS: dict[str, RpcSpec[Any, Any]] = {
         DEPOTS_ARCHIVE,
         DEPOTS_RESTORE,
         DEPOTS_BANK_LINK,
+        DEPOTS_CASH_ACCOUNTS,
         HOLDINGS_GET,
         HOLDINGS_SAVE,
         HOLDINGS_HISTORY,
@@ -924,6 +947,8 @@ __all__ = [
     "BANK_SYNC_STATUS",
     "DEPOTS_ANALYSIS",
     "DEPOTS_ARCHIVE",
+    "DEPOTS_BANK_LINK",
+    "DEPOTS_CASH_ACCOUNTS",
     "DEPOTS_COMPARISON",
     "DEPOTS_CREATE",
     "DEPOTS_EXPORT",
@@ -977,12 +1002,15 @@ __all__ = [
     "BankExportRequestV1",
     "BankFileParseReplyV1",
     "BankFileParseRequestV1",
+    "BankLinkRequestV1",
     "BankSourcesReplyV1",
     "BankSourcesRequestV1",
     "BankSyncAnswerRequestV1",
     "BankSyncRefRequestV1",
     "BankSyncReplyV1",
     "BankSyncStartRequestV1",
+    "CashAccountsReplyV1",
+    "CashAccountsRequestV1",
     "DepotCreateRequestV1",
     "DepotExportReplyV1",
     "DepotExportRequestV1",

@@ -77,6 +77,7 @@ class TestCatalog:
             "portfolio.depots.archive",
             "portfolio.depots.restore",
             "portfolio.depots.bank_link",  # D9.3b: Depotkonto der Bank
+            "portfolio.depots.cash_accounts",  # D9.3c: Verrechnungskonten einer Verbindung
             "portfolio.holdings.get",
             "portfolio.holdings.save",
             "portfolio.holdings.history",
@@ -472,6 +473,47 @@ class TestBank:
             .model_dump_json()
             .endswith('"tan":null}')
         )
+
+    def test_a_start_names_the_cash_accounts(self):
+        """D9.3c: Den Saldo holt depot-gateway nur fuer die Verrechnungskonten, die der Start
+        nennt; ohne sie keinen."""
+        from pydantic import ValidationError
+
+        from va_contracts.events.v1 import MAX_FETCHED_ACCOUNTS
+        from va_contracts.rpc.v1 import BankSyncStartRequestV1
+
+        plain = BankSyncStartRequestV1(user_id=1, connection_id=2, pin="40711")  # pyright: ignore[reportArgumentType]
+        assert plain.cash_account_ids == []
+        start = BankSyncStartRequestV1(
+            user_id=1,
+            connection_id=2,
+            pin="40711",  # pyright: ignore[reportArgumentType]
+            cash_account_ids=[7, 8],
+        )
+        assert BankSyncStartRequestV1.model_validate_json(start.model_dump_json()) == start
+        for ids in ([0], [2**63], list(range(1, MAX_FETCHED_ACCOUNTS + 2))):
+            with pytest.raises(ValidationError):
+                BankSyncStartRequestV1(
+                    user_id=1,
+                    connection_id=2,
+                    pin="40711",  # pyright: ignore[reportArgumentType]
+                    cash_account_ids=ids,
+                )
+
+    def test_portfolio_names_the_cash_accounts_of_a_connection(self):
+        """D9.3c: Vor dem Start fragt das web-api portfolio nach den eingeschalteten
+        Verrechnungskonten der Verbindung: nur IDs, je Nutzer."""
+        from va_contracts.rpc.v1 import (
+            DEPOTS_CASH_ACCOUNTS,
+            CashAccountsReplyV1,
+            CashAccountsRequestV1,
+        )
+
+        assert DEPOTS_CASH_ACCOUNTS.request is CashAccountsRequestV1
+        assert set(CashAccountsRequestV1.model_fields) == {"user_id", "connection_id"}
+        reply = CashAccountsReplyV1(account_ids=[3, 4])
+        assert CashAccountsReplyV1.model_validate_json(reply.model_dump_json()) == reply
+        assert CashAccountsReplyV1().account_ids == []
 
     @pytest.mark.parametrize("pin", ["", "1" * 65])
     def test_a_pin_has_bounds(self, pin):

@@ -575,7 +575,7 @@
       },
       "BankSync": {
         "additionalProperties": false,
-        "description": "D9.3a: Stand eines Abrufs (BANK-07): ``started`` (verbinden, abrufen), ``challenge``\n(Freigabe noetig), ``done``, ``failed`` (mit ``reason`` und ``text``) oder ``cancelled``.\n``accounts`` sind die Depotkonten des Abrufs, nur maskiert und nur bei ``done``. Ohne\nGeheimnisse.",
+        "description": "D9.3a: Stand eines Abrufs (BANK-07): ``started`` (verbinden, abrufen), ``challenge``\n(Freigabe noetig), ``done``, ``failed`` (mit ``reason`` und ``text``) oder ``cancelled``.\n``accounts`` sind die Konten des Abrufs (Depots, seit D9.3c auch Verrechnungskonten der Art\n``cash``), nur maskiert und nur bei ``done``. Ohne Geheimnisse.",
         "properties": {
           "accounts": {
             "items": {
@@ -6942,7 +6942,7 @@
       },
       "SetBankLink": {
         "additionalProperties": false,
-        "description": "D9.3b: ``connection_id`` und ``account_id`` (ein Depotkonto der Verbindung aus\n``/bank/connections/{id}/accounts``) verknuepfen, beide leer loesen. ``cash_account_id``\n(Verrechnungskonto als Kasse) kommt mit D9.3c, bis dahin nur leer.",
+        "description": "D9.3b: ``connection_id`` und ``account_id`` (ein Depotkonto der Verbindung aus\n``/bank/connections/{id}/accounts``) verknuepfen, beide leer loesen. ``cash_account_id``\n(D9.3c, nur mit Depotkonto): ein Verrechnungskonto derselben Verbindung, dessen Saldo bei\njedem Abruf die Kasse ersetzt; leer heisst aus.",
         "properties": {
           "account_id": {
             "anyOf": [
@@ -8224,7 +8224,7 @@
     },
     "/api/v1/bank/connections/{connection_id}/syncs": {
       "post": {
-        "description": "Startet einen Abruf mit der PIN (BANK-06). Die Antwort kommt sofort, der Abruf laeuft in\ndepot-gateway weiter; seinen Stand meldet der WebSocket an ``user:<id>``, sonst\n``GET /bank/syncs/{id}``. Die PIN wird nie gespeichert. Ein zweiter Abruf derselben\nVerbindung ist 409, mehr als drei je Stunde 429 (BANK-14).",
+        "description": "Startet einen Abruf mit der PIN (BANK-06). Die Antwort kommt sofort, der Abruf laeuft in\ndepot-gateway weiter; seinen Stand meldet der WebSocket an ``user:<id>``, sonst\n``GET /bank/syncs/{id}``. Die PIN wird nie gespeichert. Ein zweiter Abruf derselben\nVerbindung ist 409, mehr als drei je Stunde 429 (BANK-14). Den Saldo eines\nVerrechnungskontos holt er nur, wenn ein Depot ihn als Kasse eingeschaltet hat (D9.3c).",
         "operationId": "start_sync",
         "parameters": [
           {
@@ -8816,7 +8816,7 @@
     },
     "/api/v1/depots/{depot_id}/bank-link": {
       "put": {
-        "description": "D9.3b (BANK-08): das Depot mit einem Depotkonto der Bank verknuepfen (``connection_id``\nund ``account_id``) oder loesen (beide leer). Danach bringt jeder Abruf dieser Verbindung\neinen Depotstand mit Herkunft ``bank``; die Kasse bleibt. Dieselbe Verknuepfung noch einmal\naendert nichts.",
+        "description": "D9.3b (BANK-08): das Depot mit einem Depotkonto der Bank verknuepfen (``connection_id``\nund ``account_id``) oder loesen (beide leer). Danach bringt jeder Abruf dieser Verbindung\neinen Depotstand mit Herkunft ``bank``. Die Kasse bleibt, ausser ``cash_account_id`` (D9.3c,\nein Verrechnungskonto derselben Verbindung) schaltet die Kasse vom Verrechnungskonto ein:\nDann ersetzt sein Saldo die Kasse bei jedem Abruf. Ein Verrechnungskonto ist die Kasse\nhoechstens eines Depots (409). Dieselbe Verknuepfung noch einmal aendert nichts.",
         "operationId": "set_bank_link",
         "parameters": [
           {

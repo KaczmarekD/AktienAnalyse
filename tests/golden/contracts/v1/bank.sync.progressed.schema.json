@@ -104,7 +104,7 @@
       "type": "object"
     },
     "BankSyncV1": {
-      "description": "D9.3a: Stand eines Abrufs (BANK-07), ohne Geheimnisse.\n\n``challenge`` nur im Zustand ``challenge``, ``reason`` und ``text`` nur bei ``failed``,\n``accounts`` (die Depotkonten des Abrufs, nur maskiert) nur bei ``done``.",
+      "description": "D9.3a: Stand eines Abrufs (BANK-07), ohne Geheimnisse.\n\n``challenge`` nur im Zustand ``challenge``, ``reason`` und ``text`` nur bei ``failed``,\n``accounts`` (die Konten des Abrufs, nur maskiert: die Depots, seit D9.3c auch die\nVerrechnungskonten) nur bei ``done``.",
       "properties": {
         "accounts": {
           "items": {

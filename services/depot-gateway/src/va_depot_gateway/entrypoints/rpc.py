@@ -283,6 +283,7 @@ class SyncRpc:
                 request.user_id,
                 request.connection_id,
                 pin=Secret(request.pin.get_secret_value()),
+                cash_account_ids=request.cash_account_ids,
             ),
         )
 

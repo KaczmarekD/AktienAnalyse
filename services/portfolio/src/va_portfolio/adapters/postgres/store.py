@@ -121,6 +121,17 @@ WHERE d.owner_user_id = :owner AND l.connection_id = :connection AND l.account_i
 ORDER BY d.id
 """
 
+# D9.3c: die Depots des Nutzers, deren juengste Verknuepfung das Verrechnungskonto als Kasse nennt
+_CASH_LINKED = """
+SELECT d.id
+FROM portfolio.depot d
+CROSS JOIN LATERAL (
+    SELECT connection_id, cash_account_id FROM portfolio.depot_link
+    WHERE depot_id = d.id ORDER BY id DESC LIMIT 1) l
+WHERE d.owner_user_id = :owner AND l.connection_id = :connection AND l.cash_account_id = :cash
+ORDER BY d.id
+"""
+
 
 def _bank_link(row: Any) -> BankLink:
     return BankLink(
@@ -513,6 +524,17 @@ class PostgresDepotStore:
                 ).scalars()
                 if any(int(depot_id) != link.depot_id for depot_id in taken):
                     raise AccountLinked
+            if link.cash_account_id is not None:
+                cashed = session.execute(
+                    text(_CASH_LINKED),
+                    {
+                        "owner": owner_user_id,
+                        "connection": link.connection_id,
+                        "cash": link.cash_account_id,
+                    },
+                ).scalars()
+                if any(int(depot_id) != link.depot_id for depot_id in cashed):
+                    raise AccountLinked(cash=True)
             session.execute(
                 insert(DepotLink).values(
                     depot_id=link.depot_id,

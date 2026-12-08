@@ -4,7 +4,8 @@
 mit ``post`` wie an eine echte Bank (Base64, FinTS 3.0), python-fints liest die Antworten wie
 echte. Die Bank versteht genau, was der Abruf braucht: Dialog mit System-ID, TAN-Verfahren
 (entkoppelt in der App, chipTAN mit Text oder Bild), Konten (UPD), Depotaufstellung (HKWPD mit
-Aufsetzpunkt), Dialogende. Sie merkt sich, was ankam (``messages``, ``bodies``).
+Aufsetzpunkt), seit D9.3c der Saldo eines Girokontos (HKSAL 5 bis 7), Dialogende. Sie merkt sich,
+was ankam (``messages``, ``bodies``, ``sal_accounts``).
 """
 
 from __future__ import annotations
@@ -12,16 +13,24 @@ from __future__ import annotations
 import base64
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
+from decimal import Decimal
 from typing import TYPE_CHECKING, Any, ClassVar
 
 import pytest
 from fints.formals import (
+    KTI1,
     KTZ1,
+    Account2,
+    Account3,
     AccountInformation,
     AllowedTransaction,
+    Amount1,
+    Balance1,
+    Balance2,
     BankIdentifier,
     ChallengeValidUntil,
+    CreditDebit2,
     GetSEPAAccountParameter1,
     Language2,
     ParameterPinTan,
@@ -38,6 +47,7 @@ from fints.segments.bank import HIBPA3, HIUPA4, HIUPD6
 from fints.segments.depot import HIWPD5, HIWPD6
 from fints.segments.dialog import HIRMG2, HIRMS2, HISYN4
 from fints.segments.message import HNHBK3, HNHBS1
+from fints.segments.saldo import HISAL5, HISAL6, HISAL7
 from fints.types import SegmentSequence
 
 if TYPE_CHECKING:
@@ -48,6 +58,7 @@ LOGIN = "alice.depot"
 PIN = "Geheim-4711"
 TAN = "918273"
 GIRO = "1234567890"
+GIRO_IBAN = "DE02120300001234567890"
 DEPOT = "987654321"
 CARD = "4930123412341234"  # Kreditkarte, Kontoart 50: kein Depot
 SYSTEM_ID = "SYS4711"
@@ -132,6 +143,15 @@ class FakeBank:
     Vorgespräch (dem ersten Dialog), den python-fints dort duldet. Verfahren: 940 entkoppelt,
     972 chipTAN QR, 973 chipTAN optisch, 941 entkoppelt mit TAN-Medium. ``pace``: Takt der
     Statusabfragen von 940 (erste, folgende in Sekunden, Hoechstzahl).
+
+    D9.3c: ``giros`` Girokonten (Kontoart 1, HKSAL erlaubt), ``sal_version`` die Version von
+    HKSAL laut Bankparametern (0: keine), ``balance`` der gebuchte Saldo (Soll/Haben, Betrag,
+    Währung) jedes Girokontos, ``None``: die Bank antwortet ohne Saldo. ``sal_accounts``: die
+    Konten, nach deren Saldo gefragt wurde. ``sal_needs_tan``: Der Saldo braucht eine eigene
+    Freigabe; ein Fehlercode aus ``fail`` für HKSAL kommt dann erst nach der Freigabe.
+    ``sal_tan_fail``: Code am HKTAN, das HKSAL begleitet (python-fints wirft dann selbst).
+    ``sal_no_status``: Die Freigabe des Saldos kommt ohne HITAN zurück (python-fints wirft in
+    ``send_tan``).
     """
 
     LOGIN: ClassVar[str] = LOGIN
@@ -140,6 +160,7 @@ class FakeBank:
     DEPOT: ClassVar[str] = DEPOT
     CARD: ClassVar[str] = CARD
     GIRO: ClassVar[str] = GIRO
+    GIRO_IBAN: ClassVar[str] = GIRO_IBAN
     SYSTEM_ID: ClassVar[str] = SYSTEM_ID
     PNG: ClassVar[bytes] = PNG
     FIRST_PART: ClassVar[str] = MT535
@@ -160,6 +181,13 @@ class FakeBank:
     valid_until: datetime | None = None
     pace: tuple[int | None, int | None, int | None] = (2, 2, 999)
     fail: dict[str, str] = field(default_factory=dict)
+    giros: Sequence[str] = (GIRO,)
+    sal_version: int = 7
+    balance: tuple[str, str, str] | None = ("C", "1234.56", "EUR")
+    sal_accounts: list[str] = field(default_factory=list)
+    sal_needs_tan: bool = False
+    sal_tan_fail: str | None = None
+    sal_no_status: bool = False
     status_code: int = 200
     on_post: Callable[[], None] | None = None
     messages: list[list[str]] = field(default_factory=list)
@@ -170,6 +198,8 @@ class FakeBank:
     dialogs: int = 0
     ended: int = 0
     _pending_wpd: tuple[int, str | None] | None = None
+    _pending_sal: Any = None
+    _failed_release: bool = False
     _parts_sent: int = 0
 
     # --- requests.Session -----------------------------------------------------------------
@@ -206,7 +236,7 @@ class FakeBank:
         tans = [
             TransactionTanRequired("HKSPA", False),
             TransactionTanRequired("HKWPD", self.wpd_needs_tan),
-            TransactionTanRequired("HKSAL", False),
+            TransactionTanRequired("HKSAL", self.sal_needs_tan),
             TransactionTanRequired("HKCCS", True),
             TransactionTanRequired("HKTAN", False),
         ]
@@ -258,18 +288,25 @@ class FakeBank:
 
     def _raw_bpd(self) -> list[bytes]:
         """Parametersegmente ohne Klasse in python-fints, als Text."""
-        return [
+        raw = [
             f"HIWPDS:{{n}}:{self.wpd_version}:4+1+1+0+J:J'".encode(),
             b"HICCSS:{n}:1:4+1+1+0'",  # Ueberweisung: fuer den Test der Erlaubnisliste
             b"HITABS:{n}:4:4+1+1+0'",  # TAN-Medien: ebenso
         ]
+        if self.sal_version:
+            raw.append(f"HISALS:{{n}}:{self.sal_version}:4+1+1+0'".encode())
+        return raw
+
+    @staticmethod
+    def iban(number: str) -> str:
+        return GIRO_IBAN if number == GIRO else f"DE02{BLZ}{number[-10:]:0>10}"
 
     def _upd(self) -> list[FinTS3Segment]:
         bank = BankIdentifier("280", BLZ)
         accounts = [
             HIUPD6(
-                account_information=AccountInformation(GIRO, "", bank),
-                iban="DE02120300001234567890",
+                account_information=AccountInformation(giro, "", bank),
+                iban=self.iban(giro),
                 customer_id=LOGIN,
                 account_type=1,
                 account_currency="EUR",
@@ -279,6 +316,7 @@ class FakeBank:
                     AllowedTransaction("HKSAL", 1),
                 ],
             )
+            for giro in self.giros
         ]
         accounts.append(
             HIUPD6(
@@ -374,8 +412,14 @@ class FakeBank:
             segments.append(HISYN4(system_id=SYSTEM_ID))
             answers.append((syn.header.number, [Response("0020", "", "System-ID vergeben.")]))
         wpd = message.find_segment_first("HKWPD")
-        if tan is not None and tan.tan_process == "4":
-            if self.tan_mode == "none" and wpd is None:
+        sal: Any = message.find_segment_first("HKSAL")
+        if tan is not None and tan.tan_process == "4" and sal is not None and self.sal_tan_fail:
+            self.sal_accounts.append(str(sal.account.account_number))
+            answers.append((tan.header.number, [Response(self.sal_tan_fail, "", "Abgelehnt.")]))
+            answers.append((sal.header.number, [Response(self.sal_tan_fail, "", "Abgelehnt.")]))
+            sal = None
+        elif tan is not None and tan.tan_process == "4":
+            if self.tan_mode == "none" and wpd is None and sal is None:
                 answers.append((tan.header.number, [Response("3076", "", "Keine SCA nötig.")]))
             else:
                 code = "3955" if self.tan_mode == "decoupled" else "0030"
@@ -384,14 +428,20 @@ class FakeBank:
                 if wpd is not None:
                     self._pending_wpd = (wpd.header.number, wpd.touchdown_point)
                     wpd = None
+                if sal is not None:
+                    self.sal_accounts.append(str(sal.account.account_number))
+                    self._pending_sal, sal = sal, None
         elif tan is not None and tan.tan_process == "S":
-            segments.append(HITAN7(tan_process="S", task_reference="TASK-1"))
+            if not (self.sal_no_status and self._pending_sal is not None):
+                segments.append(HITAN7(tan_process="S", task_reference="TASK-1"))
             if self.pending > 0:
                 self.pending -= 1
                 answers.append((tan.header.number, [Response("3956", "", "Noch offen.")]))
             else:
                 answers.append((tan.header.number, [Response("0020", "", "Freigegeben.")]))
-                self._release_wpd(segments, answers)
+                self._release(segments, answers)
+                if self._failed_release:
+                    overall = [Response("9050", "", "Teilweise fehlerhaft.")]
         elif tan is not None and tan.tan_process == "2":
             if signature.user_defined_signature.tan != self.tan:
                 overall = [Response("9050", "", "Teilweise fehlerhaft.")]
@@ -399,7 +449,9 @@ class FakeBank:
             else:
                 segments.append(HITAN7(tan_process="2", task_reference="TASK-1"))
                 answers.append((tan.header.number, [Response("0020", "", "Freigegeben.")]))
-                self._release_wpd(segments, answers)
+                self._release(segments, answers)
+                if self._failed_release:
+                    overall = [Response("9050", "", "Teilweise fehlerhaft.")]
         spa = message.find_segment_first("HKSPA")
         if spa is not None:
             bank = BankIdentifier("280", BLZ)
@@ -413,22 +465,70 @@ class FakeBank:
             answers.append((spa.header.number, [Response("0020", "", "ok")]))
         if wpd is not None:
             self._holdings(wpd.header.number, wpd.touchdown_point, segments, answers)
+        if sal is not None:
+            self.sal_accounts.append(str(sal.account.account_number))
+            if self.balance is not None:
+                segments.append(self._hisal(sal))
+            answers.append((sal.header.number, [Response("0020", "", "ok")]))
         if message.find_segment_first("HKEND") is not None:
             self.ended += 1
             overall = [Response("0100", "", "Dialog beendet.")]
         for kind, code in self.fail.items():
             seg = message.find_segment_first(kind)
+            if kind == "HKSAL" and self.sal_needs_tan:
+                continue  # erst nach der Freigabe (_release)
             if seg is not None and kind != "HKIDN":
                 overall = [Response("9050", "", "Teilweise fehlerhaft.")]
                 answers.append((seg.header.number, [Response(code, "", "Fehler.")]))
                 segments = [s for s in segments if s.header.reference != seg.header.number]
         return self._render(head.message_number, dialog_id, overall, answers, segments, raw)
 
-    def _release_wpd(self, segments: list[FinTS3Segment], answers: list[Any]) -> None:
+    def _hisal(self, sal: Any) -> FinTS3Segment:
+        """Der Saldo in der Version der Anfrage, mit Bezug auf sie."""
+        assert self.balance is not None
+        sign, value, currency = self.balance
+        number = str(sal.account.account_number)
+        day, bank, kind = date(2025, 12, 5), BankIdentifier("280", BLZ), CreditDebit2(sign)
+        common: dict[str, Any] = {"account_product": "Girokonto", "currency": currency}
+        seg: Any
+        if sal.header.version == 5:
+            seg = HISAL5(
+                account=Account2(number, None, "280", BLZ),
+                balance_booked=Balance1(kind, Decimal(value), currency, day),
+                **common,
+            )
+        elif sal.header.version == 6:
+            seg = HISAL6(
+                account=Account3(number, None, bank),
+                balance_booked=Balance2(kind, Amount1(Decimal(value), currency), day),
+                **common,
+            )
+        else:
+            seg = HISAL7(
+                account=KTI1(iban=self.iban(number)),
+                balance_booked=Balance2(kind, Amount1(Decimal(value), currency), day),
+                **common,
+            )
+        seg.header.reference = sal.header.number
+        return seg
+
+    def _release(self, segments: list[FinTS3Segment], answers: list[Any]) -> None:
+        """Nach der Freigabe: die zurückgehaltene Depotaufstellung bzw. den Saldo."""
+        self._failed_release = False
         if self._pending_wpd is not None:
             number, touchdown = self._pending_wpd
             self._pending_wpd = None
             self._holdings(number, touchdown, segments, answers)
+        if self._pending_sal is not None:
+            sal, self._pending_sal = self._pending_sal, None
+            code = self.fail.get("HKSAL")
+            if code is not None:
+                answers.append((sal.header.number, [Response(code, "", "Fehler.")]))
+                self._failed_release = True
+                return
+            if self.balance is not None:
+                segments.append(self._hisal(sal))
+            answers.append((sal.header.number, [Response("0020", "", "ok")]))
 
     def _holdings(
         self,

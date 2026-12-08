@@ -5540,6 +5540,24 @@ Geschnitten am 06.12.2026 in fünf Pakete. Jedes Paket bekommt `/code-review hig
     `Pace`; dieselbe Freigabe behält im `SyncRunner` ihre Frist, auch wenn sich ihr Takt
     ändert). Dazu: Ein Start, der vor dem Anlegen scheitert, zählt nicht gegen das Limit; der
     Abbruch während der Übergabe antwortet mit `done`; eine Sperre je Abruf statt einer für alle.
+- **Umgesetzt D9.3c (08.12.2026):** wie geschnitten, ohne Migration
+  ([Stand](depot/bankanbindung.md#datenmodell-schema-bank)), dazu:
+  - Contracts (additiv): `FetchedBalanceV1` und `HoldingsFetchedV1.balances`,
+    `BankSyncStartRequestV1.cash_account_ids` (höchstens 20), RPC
+    `portfolio.depots.cash_accounts` (`CashAccountsRequestV1`/`CashAccountsReplyV1`). Die Konten
+    in `BankSyncV1.accounts` nennen jetzt auch die Verrechnungskonten.
+  - depot-gateway: `SyncRequest.balance_for`, `CashBalance`, `HoldingsResult.cash_numbers` und
+    `.balances`; `save_result` mit der Art des Kontos, `cash_keys`. Die Testbank hat ein
+    Girokonto (`GIRO`, Saldo `BALANCE`).
+  - Zusätzlich zum Schnitt: je Verrechnungskonto höchstens ein Depot des Nutzers als Kasse
+    (409), sonst zählte sein Saldo in zwei Depots.
+  - HKSAL 7 nennt das Konto mit IBAN und Kontonummer ohne BIC (die Kontodaten haben keine BIC).
+    Geprüft nur gegen die nachgebildete Bank; die DKB zeigt es in D9.5.
+  - Review: Eine eigene Freigabe für den Saldo scheiterte an python-fints (`send_tan` setzt über
+    den Namen einer Methode des Clients fort, eine Funktion ging verloren); Ausnahmen von
+    python-fints beim Saldo kosten nur ihn (außer Anmeldung, Sperre, Verbindung, verbotenes
+    Segment); 3938 beim Saldo beendet den Abruf; `CashAccountsReplyV1.account_ids` höchstens 20
+    wie der Start (sonst 500 beim Start), portfolio nennt die kleinsten IDs.
 
 **D9.4 Oberfläche und E2E** (BANK-06, 07, 08)
 - **Test:** Seite „Bankverbindungen“ (anlegen mit Depotquelle, Anmeldename und Name,

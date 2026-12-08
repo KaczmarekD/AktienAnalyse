@@ -7,8 +7,8 @@ nur dieses Modul importiert es (import-linter).
   der Umschlag (``ENVELOPE``) und die Geschäftsvorfälle aus ``ALLOWED_SEGMENTS``, auch im
   verschlüsselten Teil. Alles andere wirft ``ForbiddenSegment``, bevor etwas das Netz erreicht:
   eine Überweisung, die python-fints sonst senden könnte, ebenso wie Abfragen außerhalb der Liste
-  (TAN-Medien). HKSAL (Saldo) steht auf der Liste, gefragt wird er noch nicht: Ob das Guthaben
-  des Verrechnungskontos Kasse ist, entscheidet D9.3.
+  (TAN-Medien). HKSAL (Saldo) fragt der Adapter seit D9.3c nur für die Girokonten, die
+  ``SyncRequest.balance_for`` will (siehe unten).
 - **Ablauf:** TAN-Verfahren holen (Vorgespräch, beim ersten Mal mit System-ID), ein Verfahren
   wählen (entkoppelt in der App zuerst, sonst chipTAN, nie optisch oder mit TAN-Medium), Dialog
   eröffnen. Verlangt die Bank eine Freigabe, liefert ``start`` eine ``Challenge`` (jede neue mit
@@ -34,6 +34,14 @@ nur dieses Modul importiert es (import-linter).
   dem Nutzer (danach ohne Takt), eine weitere beendet den Abruf (``sca_timeout``). Das Ergebnis
   nennt je Bestand die Depotnummer
   (``HoldingsResult.account_numbers``), aus der depot-gateway den Schlüssel des Kontos bildet.
+- **Seit D9.3c:** Das Ergebnis nennt die Girokonten aus den Kontodaten (Kontoart 1 bis 9,
+  ``HoldingsResult.cash_numbers``). Nach den Depotaufstellungen fragt der Adapter im selben
+  Dialog den gebuchten Saldo (HKSAL 5 bis 7, die höchste der Bank) nur für die Konten, für die
+  ``balance_for`` ja sagt und die HKSAL erlauben; ohne ``balance_for`` keinen. Im Soll ist er
+  negativ, die Währung nennt die Bank. Lehnt die Bank nur den Saldo ab, fehlt er, der Abruf geht
+  weiter (keine Wiederholung); lehnt sie dabei Anmeldung oder Freigabe ab, endet der Abruf.
+  HKSAL 7 nennt das Konto mit IBAN und Kontonummer (ohne BIC: die Kontodaten haben keine); ob die
+  DKB das annimmt, zeigt erst der Abruf bei der echten Bank (D9.5).
 - **Grenzen:** Jede Anfrage an die Bank hat ein Zeitlimit (``HTTP_TIMEOUT``) und folgt keiner
   Umleitung. Ein Verfahren mit TAN-Medium wählt der Adapter nicht (HKTAB steht nicht auf der
   Liste).
@@ -51,6 +59,7 @@ from collections import OrderedDict
 from collections.abc import Callable, Generator, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from decimal import Decimal
 from typing import Any, Final
 from zoneinfo import ZoneInfo
 
@@ -64,15 +73,17 @@ from fints.exceptions import (
     FinTSError,
     FinTSUnsupportedOperation,
 )
-from fints.formals import Account2, Account3, BankIdentifier, DescriptionRequired
+from fints.formals import KTI1, Account2, Account3, BankIdentifier, DescriptionRequired
 from fints.message import FinTSInstituteMessage, FinTSMessage
 from fints.segments.depot import HKWPD5, HKWPD6
 from fints.segments.dialog import HIRMG2, HIRMS2
+from fints.segments.saldo import HKSAL5, HKSAL6, HKSAL7
 
 from va_contracts.bank import HoldingsStatementV1, SourceCapability, SourceInfoV1
 from va_contracts.portfolio import MAX_TEXT
 from va_depot_gateway.adapters.state import StateCipher, StateUnreadable
 from va_depot_gateway.application.ports import (
+    CashBalance,
     Challenge,
     ChallengeAnswer,
     FailReason,
@@ -111,6 +122,7 @@ BANK_TIME: Final = ZoneInfo("Europe/Berlin")  # Fristen der Bank sind Ortszeit
 # Kontoart laut FinTS: 30 bis 39 Wertpapierdepot, 60 bis 69 Fondsdepot (50 bis 59 sind
 # Kreditkarten)
 DEPOT_TYPES: Final = frozenset((*range(30, 40), *range(60, 70)))
+CASH_TYPES: Final = frozenset(range(1, 10))  # Kontokorrent und Girokonto (D9.3c)
 EMPTY_DEPOT: Final = "3010"  # „Es liegen keine Einträge vor“
 # Was im Vorgespräch die Anmeldung trifft: Ablehnungen dieser Segmente beenden den Abruf
 LOGIN_SEGMENTS: Final = frozenset({"HKIDN", "HNSHK", "HNSHA"})
@@ -257,6 +269,15 @@ class GuardedConnection(FinTSHTTPSConnection):
         return list(self._since_mark)
 
 
+class _Client(FinTS3PinTanClient):
+    """python-fints mit einer Methode für die rohe Antwort auf HKSAL: Verlangt die Bank eine
+    Freigabe, setzt ``send_tan`` über den *Namen* einer Methode des Clients fort, eine Funktion
+    ginge dort verloren."""
+
+    def _hisal_segments(self, command_seg: Any, response: Any) -> list[Any]:
+        return list(response.response_segments(command_seg, "HISAL"))
+
+
 def fints_client(
     bank: FintsBank,
     *,
@@ -267,7 +288,7 @@ def fints_client(
     session: requests.Session,
 ) -> FinTS3PinTanClient:
     """Ein Client von python-fints, der nur über ``GuardedConnection`` spricht."""
-    client = FinTS3PinTanClient(
+    client = _Client(
         bank.blz,
         login,
         pin,
@@ -371,6 +392,17 @@ class _Depot:
     bank: BankIdentifier
 
 
+@dataclass(frozen=True, slots=True)
+class _Cash:
+    """D9.3c: ein Girokonto laut Kontodaten der Bank; ``balance``: HKSAL erlaubt."""
+
+    number: str
+    subaccount: str | None
+    bank: BankIdentifier
+    iban: str | None
+    balance: bool
+
+
 @dataclass
 class _Session:
     """Ein Abruf, wie der Adapter ihn hält. ``lock`` schützt den Client: Er wird nie von zwei
@@ -384,6 +416,9 @@ class _Session:
     pending: NeedTANResponse | None = field(default=None, repr=False)
     challenge: Challenge | None = field(default=None, repr=False)
     numbers: list[str] = field(default_factory=list, repr=False)  # Depotnummern (D9.3a)
+    cash_numbers: list[str] = field(default_factory=list, repr=False)  # Girokonten (D9.3c)
+    balances: list[CashBalance] = field(default_factory=list, repr=False)
+    asking_balance: bool = False  # eine Freigabe gilt dem Saldo: Fehler prüft der Ablauf
     entered: bool = False
     cancelled: bool = False
     approvals: int = 0  # Nummer der aktuellen Freigabe
@@ -397,6 +432,16 @@ class _Cancelled(Exception):
 
 class _Exhausted(Exception):
     """D9.3a: Die Statusabfragen, die die Bank zu einer Freigabe erlaubt, sind verbraucht."""
+
+
+# Fehler beim Saldo, die den ganzen Abruf beenden (D9.3c): Anmeldung, Sperre, Verbindung,
+# verbotenes Segment, Abbruch. Jeder andere kostet nur den Saldo.
+_BALANCE_FATAL: Final = (
+    FinTSClientPINError,
+    FinTSClientTemporaryAuthError,
+    FinTSConnectionError,
+    ForbiddenSegment,
+)
 
 
 class _Unsupported(Exception):
@@ -456,7 +501,7 @@ class FintsDepotSource:
         with session.lock:
             try:
                 session.client = self._client(request, connection)
-                session.flow = self._flow(session)
+                session.flow = self._flow(session, request.balance_for)
                 return self._advance(handle, session, None)
             except Exception as error:
                 return self._fail(handle, session, error)
@@ -478,9 +523,20 @@ class FintsDepotSource:
                 if pending.decoupled:
                     self._within_limit(session)
                 # entkoppelt prüft die Bank die Freigabe in der App, die TAN bleibt leer
-                result = session.client.send_tan(pending, tan.reveal() if tan is not None else "")
+                try:
+                    result = session.client.send_tan(
+                        pending, tan.reveal() if tan is not None else ""
+                    )
+                except Exception as error:
+                    if not session.asking_balance:
+                        raise
+                    # D9.3c: Ob ein Fehler bei der Freigabe des Saldos den Abruf beendet,
+                    # entscheidet der Ablauf (``_flow``)
+                    session.client._pending_tan = None
+                    return self._advance(handle, session, None, error=error)
                 session.client._pending_tan = None
-                self._check(session)
+                if not session.asking_balance:  # sonst prüft ``_booked`` (D9.3c)
+                    self._check(session)
                 return self._advance(handle, session, result)
             except Exception as error:
                 return self._fail(handle, session, error)
@@ -538,7 +594,7 @@ class FintsDepotSource:
         return client
 
     def _flow(
-        self, session: _Session
+        self, session: _Session, balance_for: Callable[[str], bool] | None
     ) -> Generator[NeedTANResponse, Any, tuple[HoldingsStatementV1, ...]]:
         """Der ganze Abruf; liefert jede Freigabe, die die Bank verlangt, und bekommt die Antwort
         von ``send_tan`` zurück."""
@@ -584,6 +640,30 @@ class FintsDepotSource:
                 statement.model_copy(update={"account_ref": mask_account(account.number)})
             )
             session.numbers.append(account.number)
+        cash = self._cash(client)
+        session.cash_numbers = [account.number for account in cash]
+        wanted = [
+            a for a in cash if balance_for is not None and a.balance and balance_for(a.number)
+        ]
+        hksal = self._balance_command(client) if wanted else None
+        for account in wanted if hksal is not None else []:
+            _stop_if_cancelled(session)
+            session.asking_balance = True
+            try:
+                segments = yield from self._approved(self._balance(client, hksal, account))
+            except (*_BALANCE_FATAL, _Cancelled, _Exhausted, _BankRejected):
+                raise
+            except Exception as error:
+                if isinstance(error.__cause__, ForbiddenSegment):
+                    raise
+                # python-fints wirft selbst, etwa bei 9xxx am HKTAN: nur der Saldo fehlt
+                _log.warning("Saldo nicht abgerufen: %s", type(error).__name__)
+                segments = None
+            finally:
+                session.asking_balance = False
+            booked = self._booked(session, segments)
+            if booked is not None:
+                session.balances.append(CashBalance(account.number, *booked))
         return tuple(statements)
 
     @staticmethod
@@ -642,11 +722,118 @@ class FintsDepotSource:
                 "HIWPD",
             )
 
-    def _advance(self, handle: SyncHandle, session: _Session, value: Any) -> SyncStep:
-        """Den Ablauf bis zur nächsten Freigabe oder zum Ende treiben."""
+    @staticmethod
+    def _cash(client: FinTS3PinTanClient) -> list[_Cash]:
+        """D9.3c: die Girokonten laut Kontodaten der Bank (UPD, Kontoart 1 bis 9), jedes
+        einmal; HKSAL erlaubt, wenn das Konto ihn nennt oder gar keine Geschäftsvorfälle."""
+        found: dict[str, _Cash] = {}
+        for account in client.get_information().get("accounts", []):
+            number = account.get("account_number")
+            bank = account.get("bank_identifier")
+            operations = account.get("supported_operations", {})
+            if (
+                not number
+                or account.get("type") not in CASH_TYPES
+                or not isinstance(bank, BankIdentifier)
+            ):
+                continue
+            balance = bool(operations.get(FinTSOperations.GET_BALANCE)) or not any(
+                operations.values()
+            )
+            found.setdefault(
+                number,
+                _Cash(
+                    number,
+                    account.get("subaccount_number") or None,
+                    bank,
+                    account.get("iban") or None,
+                    balance,
+                ),
+            )
+        return list(found.values())
+
+    @staticmethod
+    def _balance_command(client: FinTS3PinTanClient) -> Any:
+        """Die höchste Version von HKSAL, die die Bank kennt; ``None``: keine."""
+        try:
+            return client._find_highest_supported_command(HKSAL5, HKSAL6, HKSAL7)
+        except FinTSUnsupportedOperation:
+            _log.info("Die Bank bietet keinen Saldo an (HKSAL)")
+            return None
+
+    @staticmethod
+    def _balance(client: FinTS3PinTanClient, hksal: Any, cash: _Cash) -> Any:
+        """HKSAL für ein Girokonto, wie ``get_balance`` von python-fints, aber mit dem Konto
+        aus den Kontodaten und den rohen Segmenten der Antwort."""
+        account: Any
+        if hksal is HKSAL5:
+            account = Account2(
+                account_number=cash.number,
+                subaccount_number=cash.subaccount,
+                country_identifier=cash.bank.country_identifier,
+                bank_code=cash.bank.bank_code,
+            )
+        elif hksal is HKSAL6:
+            account = Account3(
+                account_number=cash.number,
+                subaccount_number=cash.subaccount,
+                bank_identifier=cash.bank,
+            )
+        else:
+            account = KTI1(
+                iban=cash.iban,
+                account_number=cash.number,
+                subaccount_number=cash.subaccount,
+                bank_identifier=cash.bank,
+            )
+        segment = hksal(account=account, all_accounts=False)
+        assert isinstance(client, _Client)
+        with client._get_dialog() as dialog:
+            return client._send_with_possible_retry(dialog, segment, client._hisal_segments)
+
+    @staticmethod
+    def _booked(session: _Session, segments: Any) -> tuple[str, Decimal] | None:
+        """Währung und gebuchter Saldo aus der Antwort auf HKSAL; ``None``: keiner. Lehnt die
+        Bank Anmeldung oder Freigabe ab, endet der Abruf; jeder andere Fehler kostet nur den
+        Saldo. Im Log nur die Codes."""
+        codes = [code for code, _ in session.connection.take_codes()]
+        errors = [code for code in codes if code.startswith("9") or code in AUTH_CODES]
+        if AUTH_CODES.intersection(errors):  # auch 3938 (Zugang gesperrt)
+            raise _BankRejected(errors)
+        if errors:
+            _log.warning("Saldo nicht geliefert (Codes %s)", ", ".join(errors))
+            return None
+        segment = next(iter(segments), None) if isinstance(segments, list) else None
+        booked = getattr(segment, "balance_booked", None)
+        if booked is None:
+            _log.info("Saldo nicht geliefert (keine Angabe)")
+            return None
+        try:
+            raw = booked.amount
+            currency = getattr(booked, "currency", None)
+            if hasattr(raw, "amount"):  # ab HKSAL 6: Betrag mit Währung
+                currency = raw.currency
+                raw = raw.amount
+            amount = Decimal(raw)
+            sign = getattr(booked.credit_debit, "value", booked.credit_debit)
+        except Exception as error:  # ohne Text: er kann den Betrag nennen
+            _log.warning("Saldo nicht lesbar: %s", type(error).__name__)
+            return None
+        currency = currency or getattr(segment, "currency", None)
+        if not currency:
+            _log.warning("Saldo ohne Währung")
+            return None
+        return str(currency), -amount if sign == "D" else amount
+
+    def _advance(
+        self, handle: SyncHandle, session: _Session, value: Any, *, error: Exception | None = None
+    ) -> SyncStep:
+        """Den Ablauf bis zur nächsten Freigabe oder zum Ende treiben; mit ``error`` bekommt
+        ihn der Ablauf an der Stelle, an der er auf die Freigabe wartet."""
         assert session.flow is not None
         try:
-            pending = session.flow.send(value)
+            flow = session.flow
+            pending = flow.throw(error) if error is not None else flow.send(value)
         except StopIteration as done:
             statements: tuple[HoldingsStatementV1, ...] = done.value
             return self._finish(handle, session, statements)
@@ -704,11 +891,17 @@ class FintsDepotSource:
             _log.info("Dialogende nicht bestätigt: %s", type(error).__name__)
         state = self._cipher.seal(client.deconstruct(including_private=False))
         numbers = tuple(session.numbers)
-        session.numbers.clear()
+        cash, balances = tuple(session.cash_numbers), tuple(session.balances)
         self._forget(handle, session)
         if session.cancelled:
             return SyncFailed(reason="bank_error", text=TEXTS["cancelled"])
-        return HoldingsResult(statements=statements, state=state, account_numbers=numbers)
+        return HoldingsResult(
+            statements=statements,
+            state=state,
+            account_numbers=numbers,
+            cash_numbers=cash,
+            balances=balances,
+        )
 
     @staticmethod
     def _check(session: _Session, *, login_only: bool = False) -> None:
@@ -746,6 +939,9 @@ class FintsDepotSource:
         session.client = None
         session.flow = None
         session.pending = None
+        session.numbers.clear()
+        session.cash_numbers.clear()
+        session.balances.clear()
 
     @staticmethod
     def _close(session: _Session) -> None:

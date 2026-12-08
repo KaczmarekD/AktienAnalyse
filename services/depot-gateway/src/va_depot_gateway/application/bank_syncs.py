@@ -24,6 +24,12 @@ Abrufs).
 - **Abbrechen** wartet eine laufende Uebergabe ab (eine Sperre je Abruf). Danach geht es nicht
   mehr: Der Bestand ist schon gesendet, der Abruf endet mit ``done``, und das sagt auch die
   Antwort auf den Abbruch.
+- **Verrechnungskonten** (D9.3c): Der Adapter nennt die Girokonten der Verbindung, sie kommen
+  als Konten der Art ``cash`` in den Speicher (ein bekanntes Konto behaelt seine Art). Den Saldo
+  fragt er nur fuer die Konten, die der Start nennt (``cash_account_ids``, nur Verrechnungskonten
+  dieser Verbindung, sonst ``ConnectionRejected`` vor dem Anlegen); er erfaehrt sie nur als
+  Pruefung ``balance_for`` ueber den Schluessel, nie als Liste. ``HoldingsFetchedV1.balances``
+  enthaelt nur diese Salden; einer, der sich nicht lesen laesst, fehlt, der Abruf nicht.
 
 PIN und TAN reichen nur bis zum Adapter (BANK-04). Im Log stehen nur IDs und Typen von
 Ausnahmen; ein Fehler beim Speichern oder Senden aendert den Abruf, nie den Text, den der Nutzer
@@ -35,20 +41,24 @@ from __future__ import annotations
 import logging
 import threading
 import uuid
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Collection, Iterable, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import TYPE_CHECKING, Literal, Protocol
+
+from pydantic import ValidationError
 
 from va_contracts.bank import BankAccountV1, BankChallengeV1, BankSyncV1
 from va_contracts.events.v1 import (
     MAX_FETCHED_ACCOUNTS,
     BankSyncProgressedV1,
     FetchedAccountV1,
+    FetchedBalanceV1,
     HoldingsFetchedV1,
 )
 from va_depot_gateway.application.connections import UNKNOWN_BANK
 from va_depot_gateway.application.ports import (
+    CashBalance,
     ChallengeAnswer,
     DepotSource,
     HoldingsResult,
@@ -73,7 +83,7 @@ from va_depot_gateway.domain.connections import (
 )
 
 if TYPE_CHECKING:
-    from va_contracts.bank import SyncState
+    from va_contracts.bank import AccountKind, SyncState
     from va_depot_gateway.application.ports import FailReason
     from va_depot_gateway.domain.accounts import AccountKeys
     from va_depot_gateway.domain.connections import Account, Connection
@@ -91,6 +101,9 @@ TEXTS = {
     "too_many": "Die Bank meldet mehr Depots, als ein Abruf übernehmen kann.",
     "not_delivered": "Der Bestand ließ sich nicht übernehmen. Bitte später erneut versuchen.",
 }
+
+NO_CASH_ACCOUNT = "Kein Verrechnungskonto dieser Bankverbindung"
+TOO_MANY_CASH = "Zu viele Verrechnungskonten für einen Abruf"
 
 SyncOpening = Literal["opened", "ended", "limited"]
 
@@ -128,13 +141,18 @@ class SyncStore(Protocol):
         connection_id: int,
         *,
         state: bytes | None,
-        accounts: Sequence[tuple[str, str]],
+        accounts: Sequence[tuple[str, str, AccountKind]],
         at: datetime,
     ) -> list[Account] | None:
-        """Speichert den neuen Zustand (verschluesselt, falls einer) und die Depotkonten
-        (Schluessel, maskiert; ein bekanntes bleibt, wie es ist) in einer Transaktion und
-        liefert die Konten in der Reihenfolge von ``accounts``; ``None`` und nichts gespeichert,
-        wenn die Verbindung inzwischen beendet ist."""
+        """Speichert den neuen Zustand (verschluesselt, falls einer) und die Konten
+        (Schluessel, maskiert, Art; ein bekanntes bleibt, wie es ist, auch seine Art) in einer
+        Transaktion und liefert die Konten in der Reihenfolge von ``accounts``; ``None`` und
+        nichts gespeichert, wenn die Verbindung inzwischen beendet ist."""
+        ...
+
+    def cash_keys(self, connection_id: int, account_ids: Collection[int]) -> dict[int, str]:
+        """D9.3c: die Schluessel der Verrechnungskonten unter ``account_ids``, nur Art
+        ``cash`` dieser Verbindung; ein anderes Konto fehlt im Ergebnis."""
         ...
 
 
@@ -157,6 +175,7 @@ class _Meta:
     user_id: int
     connection_id: int
     source: str
+    cash_keys: frozenset[str] = frozenset()  # D9.3c: Saldo fuer diese Verrechnungskonten
     accounts: list[BankAccountV1] = field(default_factory=list)
     handing_over: bool = False  # das Ergebnis wird gerade uebergeben
     delivered: bool = False
@@ -231,7 +250,16 @@ class BankSyncs:
         self._start_lock = threading.Lock()  # ein Start nach dem anderen
 
     # --- Befehle -------------------------------------------------------------------------
-    def start(self, user_id: int, connection_id: int, *, pin: Secret) -> BankSyncV1:
+    def start(
+        self,
+        user_id: int,
+        connection_id: int,
+        *,
+        pin: Secret,
+        cash_account_ids: Collection[int] = (),
+    ) -> BankSyncV1:
+        """Startet den Abruf; ``cash_account_ids`` (D9.3c): fuer diese Verrechnungskonten
+        der Verbindung auch den Saldo."""
         connection = self._store.connection(connection_id)
         if connection is None or connection.owner_user_id != user_id:
             raise ConnectionNotFound
@@ -243,6 +271,7 @@ class BankSyncs:
             if connection.source not in self._banks:
                 raise ConnectionRejected(UNKNOWN_BANK)
             # vor dem Anlegen: Scheitert das Lesen, zaehlt der Abruf nicht gegen RATE_LIMIT
+            cash_keys = self._cash_keys(connection_id, cash_account_ids)
             state = self._store.state(connection_id)
             now = self._clock()
             sync_id = uuid.uuid4().hex
@@ -259,8 +288,13 @@ class BankSyncs:
             if opened == "limited":
                 raise TooManySyncs
             with self._lock:
-                self._meta[sync_id] = _Meta(user_id, connection_id, connection.source)
-            request = SyncRequest(login_name=connection.login_name, pin=pin, state=state)
+                self._meta[sync_id] = _Meta(user_id, connection_id, connection.source, cash_keys)
+            request = SyncRequest(
+                login_name=connection.login_name,
+                pin=pin,
+                state=state,
+                balance_for=self._balance_for(cash_keys),
+            )
             status = self._runner.start(
                 user_id=user_id,
                 connection_id=connection_id,
@@ -323,6 +357,35 @@ class BankSyncs:
                     self._polls.pop(sync_id, None)
 
     # --- intern --------------------------------------------------------------------------
+    def _cash_keys(self, connection_id: int, account_ids: Collection[int]) -> frozenset[str]:
+        """Die Schluessel der gewuenschten Verrechnungskonten; jedes muss eins dieser
+        Verbindung sein."""
+        wanted = set(account_ids)
+        if not wanted:
+            return frozenset()
+        if len(wanted) > MAX_FETCHED_ACCOUNTS:
+            raise ConnectionRejected(TOO_MANY_CASH)
+        keys = self._store.cash_keys(connection_id, wanted)
+        if set(keys) != wanted:
+            raise ConnectionRejected(NO_CASH_ACCOUNT)
+        return frozenset(keys.values())
+
+    def _balance_for(self, cash_keys: frozenset[str]) -> Callable[[str], bool] | None:
+        """Fuer den Adapter: Will der Abruf den Saldo dieser Kontonummer? Er bekommt nur die
+        Pruefung, nicht die Schluessel."""
+        if not cash_keys:
+            return None
+        account_keys = self._account_keys
+        assert account_keys is not None
+
+        def wants(number: str) -> bool:
+            try:
+                return account_keys.key(number) in cash_keys
+            except ValueError:
+                return False
+
+        return wants
+
     def _spared(self, sync_id: str) -> bool:
         """Fuer ``SyncRunner.expire``: Das Ergebnis wird gerade uebergeben oder ist es schon."""
         with self._lock:
@@ -395,12 +458,19 @@ class BankSyncs:
 
     def _save_and_send(self, sync_id: str, meta: _Meta, result: HoldingsResult) -> SyncStep:
         assert self._account_keys is not None
-        keys = [
-            (self._account_keys.key(number), mask_account(number))
+        keys: list[tuple[str, str, AccountKind]] = [
+            (self._account_keys.key(number), mask_account(number), "depot")
             for number in result.account_numbers
         ]
-        if len({key for key, _ in keys}) != len(keys):
+        seen = {key for key, _, _ in keys}
+        if len(seen) != len(keys):
             return SyncFailed(reason="bank_error", text=TEXTS["not_delivered"])
+        depots = len(keys)
+        for number in result.cash_numbers:  # D9.3c; dieselbe Nummer als Depot bleibt Depot
+            key = self._key(number)
+            if key is not None and key not in seen:
+                seen.add(key)
+                keys.append((key, mask_account(number), "cash"))
         now = self._clock()
         accounts = self._store.save_result(
             meta.connection_id, state=result.state, accounts=keys, at=now
@@ -412,8 +482,9 @@ class BankSyncs:
                 account_id=account.id,
                 statement=statement.model_copy(update={"account_ref": account.masked}),
             )
-            for account, statement in zip(accounts, result.statements, strict=True)
+            for account, statement in zip(accounts[:depots], result.statements, strict=True)
         ]
+        by_key = {key: account for (key, _, _), account in zip(keys, accounts, strict=True)}
         self._holdings(
             HoldingsFetchedV1(
                 sync_id=sync_id,
@@ -422,11 +493,49 @@ class BankSyncs:
                 source=meta.source,
                 fetched_at=now,
                 accounts=fetched,
+                balances=self._balances(sync_id, meta, result.balances, by_key),
             )
         )
         with self._lock:
             meta.accounts = [_account(account) for account in accounts]
         return HoldingsResult()
+
+    def _key(self, number: str) -> str | None:
+        assert self._account_keys is not None
+        try:
+            return self._account_keys.key(number)
+        except ValueError:
+            return None
+
+    def _balances(
+        self,
+        sync_id: str,
+        meta: _Meta,
+        balances: Sequence[CashBalance],
+        by_key: dict[str, Account],
+    ) -> list[FetchedBalanceV1]:
+        """Die Salden, die der Start wollte, je Konto einmal; nur Verrechnungskonten."""
+        found: dict[int, FetchedBalanceV1] = {}
+        unreadable = 0
+        for balance in balances:
+            key = self._key(balance.account_number)
+            account = None if key is None else by_key.get(key)
+            if (
+                key not in meta.cash_keys
+                or account is None
+                or account.kind != "cash"
+                or account.id in found
+            ):
+                continue
+            try:
+                found[account.id] = FetchedBalanceV1(
+                    account_id=account.id, currency=balance.currency, amount=balance.amount
+                )
+            except ValidationError:
+                unreadable += 1
+        if unreadable:  # ohne Betrag und Waehrung: Sie koennen im Text der Ausnahme stehen
+            _log.warning("Abruf %s: %d Salden nicht lesbar", sync_id, unreadable)
+        return list(found.values())
 
     def _view(self, status: SyncStatus, *, image: bool) -> BankSyncV1:
         challenge = status.challenge

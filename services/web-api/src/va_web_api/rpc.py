@@ -47,6 +47,7 @@ from va_contracts.rpc.v1 import (
     DEPOTS_ANALYSIS,
     DEPOTS_ARCHIVE,
     DEPOTS_BANK_LINK,
+    DEPOTS_CASH_ACCOUNTS,
     DEPOTS_COMPARISON,
     DEPOTS_CREATE,
     DEPOTS_EXPORT,
@@ -101,6 +102,7 @@ from va_contracts.rpc.v1 import (
     BankSyncRefRequestV1,
     BankSyncReplyV1,
     BankSyncStartRequestV1,
+    CashAccountsRequestV1,
     ComparisonRequestV1,
     DepotCreateRequestV1,
     DepotExportRequestV1,
@@ -383,7 +385,7 @@ class RemoteDepots:
         if error.code == "archived":
             raise DepotArchived(error.message)
         if error.code == "conflict":
-            raise DepotConflict(error.newest)
+            raise DepotConflict(error.newest, error.message)
         if error.code == "invalid":
             raise DepotInvalid(error.message)
         msg = f"portfolio: {error.code}: {error.message}"
@@ -432,7 +434,8 @@ class RemoteDepots:
         account_id: int | None,
         cash_account_id: int | None,
     ) -> DepotV1:
-        """D9.3b: ``conflict`` heisst hier: Das Konto haengt an einem anderen Depot."""
+        """D9.3b: ``conflict`` heisst hier: Das Konto haengt an einem anderen Depot (seit D9.3c
+        auch das Verrechnungskonto als Kasse)."""
         request = BankLinkRequestV1(
             user_id=user_id,
             depot_id=depot_id,
@@ -443,7 +446,11 @@ class RemoteDepots:
         try:
             return self._depot(DEPOTS_BANK_LINK, request)
         except DepotConflict as e:
-            raise DepotAccountLinked from e
+            raise DepotAccountLinked(e.message) from e
+
+    def cash_accounts(self, user_id: int, connection_id: int) -> list[int]:
+        request = CashAccountsRequestV1(user_id=user_id, connection_id=connection_id)
+        return list(self._call(DEPOTS_CASH_ACCOUNTS, request).account_ids)
 
     def holdings(self, user_id: int, depot_id: int, version: int | None) -> HoldingsV1:
         request = HoldingsGetRequestV1(user_id=user_id, depot_id=depot_id, version=version)
@@ -823,8 +830,20 @@ class RemoteBank:
     # Die PIN und die TAN reisen als ``SecretStr`` (``repr`` zeigt ``**********``), nur das JSON
     # fuer NATS traegt sie; nichts davon steht in einem Log oder einer Antwort.
 
-    def start_sync(self, user_id: int, connection_id: int, *, pin: SecretStr) -> BankSyncV1:
-        request = BankSyncStartRequestV1(user_id=user_id, connection_id=connection_id, pin=pin)
+    def start_sync(
+        self,
+        user_id: int,
+        connection_id: int,
+        *,
+        pin: SecretStr,
+        cash_account_ids: Sequence[int] = (),
+    ) -> BankSyncV1:
+        request = BankSyncStartRequestV1(
+            user_id=user_id,
+            connection_id=connection_id,
+            pin=pin,
+            cash_account_ids=list(cash_account_ids),
+        )
         return _sync_of(self._call(BANK_SYNC_START, request), BankConnectionNotFound)
 
     def sync(self, user_id: int, sync_id: str) -> BankSyncV1:

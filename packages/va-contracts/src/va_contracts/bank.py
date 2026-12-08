@@ -159,7 +159,8 @@ class BankSyncV1(Contract):
     """D9.3a: Stand eines Abrufs (BANK-07), ohne Geheimnisse.
 
     ``challenge`` nur im Zustand ``challenge``, ``reason`` und ``text`` nur bei ``failed``,
-    ``accounts`` (die Depotkonten des Abrufs, nur maskiert) nur bei ``done``."""
+    ``accounts`` (die Konten des Abrufs, nur maskiert: die Depots, seit D9.3c auch die
+    Verrechnungskonten) nur bei ``done``."""
 
     sync_id: SyncId
     connection_id: PositiveId

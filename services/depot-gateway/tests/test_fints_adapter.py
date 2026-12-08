@@ -10,6 +10,9 @@ ohne Netz:
 - Fehler werden ``SyncFailed`` (``auth``, ``unsupported``, ``bank_error``, ``parse_error``),
   ohne Wiederholung (BANK-14) und ohne Geheimnisse (BANK-04): Weder PIN, TAN, Anmeldename noch
   Kontonummern erscheinen im Log, im Zustand oder in einem Text.
+- D9.3c: Girokonten (Kontoart 1 bis 9) nennt das Ergebnis, ihren Saldo (HKSAL) fragt der
+  Adapter nach der Depotaufstellung nur für die Konten, die ``SyncRequest.balance_for`` will.
+  Eine Ablehnung des Saldos kostet nur ihn, eine der Anmeldung den Abruf.
 """
 
 from __future__ import annotations
@@ -17,6 +20,7 @@ from __future__ import annotations
 import logging
 import threading
 import warnings
+from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from decimal import Decimal
 from zoneinfo import ZoneInfo
@@ -37,6 +41,7 @@ from va_depot_gateway.adapters.fints import (
 )
 from va_depot_gateway.adapters.state import StateCipher
 from va_depot_gateway.application.ports import (
+    CashBalance,
     Challenge,
     ChallengeAnswer,
     HoldingsResult,
@@ -57,8 +62,16 @@ def _source(bank, *, key: str = KEY) -> FintsDepotSource:
     )
 
 
-def _request(bank, *, state: bytes | None = None, pin: str | None = None) -> SyncRequest:
-    return SyncRequest(login_name=bank.LOGIN, pin=Secret(pin or bank.PIN), state=state)
+def _request(
+    bank,
+    *,
+    state: bytes | None = None,
+    pin: str | None = None,
+    balance_for: Callable[[str], bool] | None = None,
+) -> SyncRequest:
+    return SyncRequest(
+        login_name=bank.LOGIN, pin=Secret(pin or bank.PIN), state=state, balance_for=balance_for
+    )
 
 
 def _sent(bank) -> list[str]:
@@ -586,3 +599,159 @@ class TestSyncInTheService:
         assert result.account_numbers == (bank.DEPOT, "5550001111")
         assert [s.account_ref for s in result.statements] == ["…4321", "…1111"]
         assert bank.DEPOT not in repr(result)
+
+
+class TestCash:
+    """D9.3c: Girokonten und ihr Saldo, nur wenn ``balance_for`` das Konto will."""
+
+    def test_giro_accounts_are_named_but_not_asked(self, make_bank):
+        bank = make_bank(tan_mode="none", giros=(make_bank.GIRO, "2223334445"))
+        result = _source(bank).start(SyncHandle("s1", 7), _request(bank))
+        assert isinstance(result, HoldingsResult)
+        # Kontoart 1, nie die Kreditkarte (50) oder ein Depot
+        assert result.cash_numbers == (bank.GIRO, "2223334445")
+        assert result.balances == ()
+        assert "HKSAL" not in _sent(bank)
+        assert bank.GIRO not in repr(result)
+
+    def test_the_balance_only_for_wanted_accounts(self, make_bank):
+        bank = make_bank(tan_mode="none", giros=(make_bank.GIRO, "2223334445"))
+        request = _request(bank, balance_for=lambda number: number == bank.GIRO)
+        result = _source(bank).start(SyncHandle("s1", 7), request)
+        assert isinstance(result, HoldingsResult)
+        assert result.balances == (CashBalance(bank.GIRO, "EUR", Decimal("1234.56")),)
+        assert bank.sal_accounts == [bank.GIRO]
+        assert [h.isin for h in result.statements[0].holdings] == ["DE0005140008"]
+        assert set(_sent(bank)) <= ALLOWED_SEGMENTS | ENVELOPE
+        # nach der Depotaufstellung, im selben Dialog
+        sent = _sent(bank)
+        assert sent.index("HKSAL") > sent.index("HKWPD")
+        assert bank.dialogs == 2
+        assert bank.GIRO not in repr(result)
+
+    @pytest.mark.parametrize("version", [5, 6, 7])
+    def test_every_version_of_the_bank(self, make_bank, version):
+        bank = make_bank(tan_mode="none", sal_version=version)
+        request = _request(bank, balance_for=lambda _: True)
+        result = _source(bank).start(SyncHandle("s1", 7), request)
+        assert isinstance(result, HoldingsResult)
+        assert result.balances == (CashBalance(bank.GIRO, "EUR", Decimal("1234.56")),)
+
+    def test_a_debit_is_negative(self, make_bank):
+        bank = make_bank(tan_mode="none", balance=("D", "50.25", "EUR"))
+        result = _source(bank).start(SyncHandle("s1", 7), _request(bank, balance_for=bool))
+        assert isinstance(result, HoldingsResult)
+        assert result.balances == (CashBalance(bank.GIRO, "EUR", Decimal("-50.25")),)
+
+    def test_another_currency_as_the_bank_names_it(self, make_bank):
+        # "10.00": python-fints schreibt Decimal("10") als "1" (Nullen ab ohne Komma), eine
+        # Bank schreibt "10,"
+        bank = make_bank(tan_mode="none", balance=("C", "10.00", "USD"))
+        result = _source(bank).start(SyncHandle("s1", 7), _request(bank, balance_for=bool))
+        assert isinstance(result, HoldingsResult)
+        assert result.balances == (CashBalance(bank.GIRO, "USD", Decimal(10)),)
+
+    def test_without_hksal_at_the_bank(self, make_bank):
+        bank = make_bank(tan_mode="none", sal_version=0)
+        result = _source(bank).start(SyncHandle("s1", 7), _request(bank, balance_for=bool))
+        assert isinstance(result, HoldingsResult)
+        assert (result.cash_numbers, result.balances) == ((bank.GIRO,), ())
+        assert "HKSAL" not in _sent(bank)
+
+    def test_an_answer_without_balance(self, make_bank):
+        bank = make_bank(tan_mode="none", balance=None)
+        result = _source(bank).start(SyncHandle("s1", 7), _request(bank, balance_for=bool))
+        assert isinstance(result, HoldingsResult)
+        assert result.balances == ()
+        assert len(result.statements) == 1
+
+    def test_a_rejected_balance_keeps_the_holdings(self, make_bank, caplog):
+        """Lehnt die Bank nur den Saldo ab, fehlt er; der Bestand kommt (keine Wiederholung)."""
+        caplog.set_level(logging.DEBUG)
+        bank = make_bank(tan_mode="none", fail={"HKSAL": "9210"})
+        result = _source(bank).start(SyncHandle("s1", 7), _request(bank, balance_for=bool))
+        assert isinstance(result, HoldingsResult)
+        assert result.balances == ()
+        assert [h.isin for h in result.statements[0].holdings] == ["DE0005140008"]
+        assert bank.sal_accounts == [bank.GIRO]
+        assert "9210" in caplog.text
+        for secret in (bank.GIRO, bank.GIRO_IBAN, bank.PIN, bank.LOGIN):
+            assert secret not in caplog.text
+
+    def test_a_rejected_login_on_the_balance_ends_the_sync(self, make_bank):
+        bank = make_bank(tan_mode="none", fail={"HKSAL": "9931"})
+        result = _source(bank).start(SyncHandle("s1", 7), _request(bank, balance_for=bool))
+        assert isinstance(result, SyncFailed)
+        assert result.reason == "auth"
+        assert bank.sal_accounts == [bank.GIRO]
+
+    def test_a_balance_with_its_own_approval(self, make_bank):
+        bank = make_bank(pending=0, sal_needs_tan=True)
+        source, handle = _source(bank), SyncHandle("s1", 7)
+        first = source.start(handle, _request(bank, balance_for=bool))
+        assert isinstance(first, Challenge)
+        second = source.resume(handle, ChallengeAnswer())  # Anmeldung frei, Saldo braucht eine
+        assert isinstance(second, Challenge)
+        assert second.number == first.number + 1
+        result = source.resume(handle, ChallengeAnswer())
+        assert isinstance(result, HoldingsResult)
+        assert result.balances == (CashBalance(bank.GIRO, "EUR", Decimal("1234.56")),)
+
+    def test_a_balance_rejected_after_its_approval_keeps_the_holdings(self, make_bank, caplog):
+        """Lehnt die Bank den Saldo erst nach seiner Freigabe ab, fehlt nur er."""
+        caplog.set_level(logging.DEBUG)
+        bank = make_bank(pending=0, sal_needs_tan=True, fail={"HKSAL": "9210"})
+        result = _run(_source(bank), bank, SyncHandle("s1", 7), balance_for=bool)
+        assert result.balances == ()
+        assert [h.isin for h in result.statements[0].holdings] == ["DE0005140008"]
+        assert "9210" in caplog.text
+
+    def test_an_error_python_fints_raises_at_the_balance_keeps_the_holdings(
+        self, make_bank, caplog
+    ):
+        """9xxx am HKTAN, das HKSAL begleitet: python-fints wirft selbst, nur der Saldo fehlt."""
+        bank = make_bank(pending=0, sal_needs_tan=True, sal_tan_fail="9800")
+        result = _run(_source(bank), bank, SyncHandle("s1", 7), balance_for=bool)
+        assert result.balances == ()
+        assert [h.isin for h in result.statements[0].holdings] == ["DE0005140008"]
+        assert bank.sal_accounts == [bank.GIRO]
+        assert "Saldo nicht abgerufen: Exception" in caplog.text
+
+    def test_an_error_at_the_approval_of_the_balance_keeps_the_holdings(self, make_bank):
+        """Kommt die Freigabe des Saldos ohne Status zurück, wirft ``send_tan``: nur der Saldo
+        fehlt."""
+        bank = make_bank(pending=0, sal_needs_tan=True, sal_no_status=True)
+        source, handle = _source(bank), SyncHandle("s1", 7)
+        step = source.start(handle, _request(bank, balance_for=bool))
+        while isinstance(step, Challenge):
+            step = source.resume(handle, ChallengeAnswer())
+        assert isinstance(step, HoldingsResult)
+        assert step.balances == ()
+        assert [h.isin for h in step.statements[0].holdings] == ["DE0005140008"]
+
+    def test_a_locked_access_at_the_balance_ends_the_sync(self, make_bank):
+        bank = make_bank(fail={"HKSAL": "3938"})
+        source, handle = _source(bank), SyncHandle("s1", 7)
+        step = source.start(handle, _request(bank, balance_for=bool))
+        while isinstance(step, Challenge):
+            step = source.resume(handle, ChallengeAnswer())
+        assert isinstance(step, SyncFailed)
+        assert step.reason == "auth"
+
+    def test_a_rejected_tan_for_the_balance_ends_the_sync(self, make_bank):
+        bank = make_bank(tan_mode="chiptan", sal_needs_tan=True)
+        source, handle = _source(bank), SyncHandle("s1", 7)
+        step = source.start(handle, _request(bank, balance_for=bool))
+        assert isinstance(step, Challenge)
+        step = source.resume(handle, ChallengeAnswer(tan=Secret(bank.TAN)))
+        assert isinstance(step, Challenge)  # die Freigabe des Saldos
+        step = source.resume(handle, ChallengeAnswer(tan=Secret("000000")))
+        assert isinstance(step, SyncFailed)
+        assert step.reason == "auth"
+
+    def test_no_account_number_in_the_log(self, make_bank, caplog):
+        caplog.set_level(logging.DEBUG)
+        bank = make_bank(pending=1)
+        _run(_source(bank), bank, SyncHandle("s1", 7), balance_for=bool)
+        for secret in (bank.GIRO, bank.GIRO_IBAN, "1234,56", "1234.56"):
+            assert secret not in caplog.text

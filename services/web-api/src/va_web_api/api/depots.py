@@ -154,7 +154,8 @@ def _guarded[T](work: Callable[[], T]) -> T:
         raise HTTPException(status_code=422, detail=str(e)) from e
     except DepotAccountLinked as e:
         raise HTTPException(
-            status_code=409, detail="Das Depotkonto ist schon mit einem anderen Depot verknüpft"
+            status_code=409,
+            detail=str(e) or "Das Depotkonto ist schon mit einem anderen Depot verknüpft",
         ) from e
 
 
@@ -393,21 +394,21 @@ def set_bank_link(
 ) -> Depot:
     """D9.3b (BANK-08): das Depot mit einem Depotkonto der Bank verknuepfen (``connection_id``
     und ``account_id``) oder loesen (beide leer). Danach bringt jeder Abruf dieser Verbindung
-    einen Depotstand mit Herkunft ``bank``; die Kasse bleibt. Dieselbe Verknuepfung noch einmal
-    aendert nichts."""
-    if body.cash_account_id is not None:
-        raise HTTPException(
-            status_code=422, detail="Die Kasse vom Verrechnungskonto gibt es noch nicht"
-        )
+    einen Depotstand mit Herkunft ``bank``. Die Kasse bleibt, ausser ``cash_account_id`` (D9.3c,
+    ein Verrechnungskonto derselben Verbindung) schaltet die Kasse vom Verrechnungskonto ein:
+    Dann ersetzt sein Saldo die Kasse bei jedem Abruf. Ein Verrechnungskonto ist die Kasse
+    hoechstens eines Depots (409). Dieselbe Verknuepfung noch einmal aendert nichts."""
     if body.connection_id is not None and body.account_id is not None:
-        check_depot_account(request, user.id, body.connection_id, body.account_id)
+        check_depot_account(
+            request, user.id, body.connection_id, body.account_id, body.cash_account_id
+        )
     depot = _guarded(
         lambda: directory.link_bank(
             user.id,
             depot_id,
             connection_id=body.connection_id,
             account_id=body.account_id,
-            cash_account_id=None,
+            cash_account_id=body.cash_account_id,
         )
     )
     return _depot(depot)

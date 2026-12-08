@@ -1,5 +1,5 @@
 {
-  "description": "D9.3b: das Depot mit einem Depotkonto verknuepfen (``connection_id`` und ``account_id``)\noder loesen (beide leer). Den Besitz von Verbindung und Konto prueft das web-api vorher bei\ndepot-gateway. ``cash_account_id`` kommt mit D9.3c, bis dahin nur leer.",
+  "description": "D9.3b: das Depot mit einem Depotkonto verknuepfen (``connection_id`` und ``account_id``)\noder loesen (beide leer). Den Besitz von Verbindung und Konto prueft das web-api vorher bei\ndepot-gateway. ``cash_account_id`` (D9.3c, nur mit Depotkonto): das Verrechnungskonto\nderselben Verbindung, dessen Saldo die Kasse ersetzt; leer heisst aus.",
   "properties": {
     "account_id": {
       "anyOf": [

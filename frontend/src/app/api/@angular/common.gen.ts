@@ -383,7 +383,8 @@ export const endConnectionRequest = <ThrowOnError extends boolean = false>(
  * Startet einen Abruf mit der PIN (BANK-06). Die Antwort kommt sofort, der Abruf laeuft in
  * depot-gateway weiter; seinen Stand meldet der WebSocket an ``user:<id>``, sonst
  * ``GET /bank/syncs/{id}``. Die PIN wird nie gespeichert. Ein zweiter Abruf derselben
- * Verbindung ist 409, mehr als drei je Stunde 429 (BANK-14).
+ * Verbindung ist 409, mehr als drei je Stunde 429 (BANK-14). Den Saldo eines
+ * Verrechnungskontos holt er nur, wenn ein Depot ihn als Kasse eingeschaltet hat (D9.3c).
  */
 export const startSyncRequest = <ThrowOnError extends boolean = false>(
   options: Options<StartSyncData, ThrowOnError>,
@@ -551,8 +552,10 @@ export const archiveDepotRequest = <ThrowOnError extends boolean = false>(
  *
  * D9.3b (BANK-08): das Depot mit einem Depotkonto der Bank verknuepfen (``connection_id``
  * und ``account_id``) oder loesen (beide leer). Danach bringt jeder Abruf dieser Verbindung
- * einen Depotstand mit Herkunft ``bank``; die Kasse bleibt. Dieselbe Verknuepfung noch einmal
- * aendert nichts.
+ * einen Depotstand mit Herkunft ``bank``. Die Kasse bleibt, ausser ``cash_account_id`` (D9.3c,
+ * ein Verrechnungskonto derselben Verbindung) schaltet die Kasse vom Verrechnungskonto ein:
+ * Dann ersetzt sein Saldo die Kasse bei jedem Abruf. Ein Verrechnungskonto ist die Kasse
+ * hoechstens eines Depots (409). Dieselbe Verknuepfung noch einmal aendert nichts.
  */
 export const setBankLinkRequest = <ThrowOnError extends boolean = false>(
   options: Options<SetBankLinkData, ThrowOnError>,
@@ -1546,7 +1549,8 @@ export const endConnectionResource = <ThrowOnError extends boolean = false>(
  * Startet einen Abruf mit der PIN (BANK-06). Die Antwort kommt sofort, der Abruf laeuft in
  * depot-gateway weiter; seinen Stand meldet der WebSocket an ``user:<id>``, sonst
  * ``GET /bank/syncs/{id}``. Die PIN wird nie gespeichert. Ein zweiter Abruf derselben
- * Verbindung ist 409, mehr als drei je Stunde 429 (BANK-14).
+ * Verbindung ist 409, mehr als drei je Stunde 429 (BANK-14). Den Saldo eines
+ * Verrechnungskontos holt er nur, wenn ein Depot ihn als Kasse eingeschaltet hat (D9.3c).
  */
 export const startSyncResource = <ThrowOnError extends boolean = false>(
   options: () => Options<StartSyncData, ThrowOnError> | undefined,
@@ -1692,8 +1696,10 @@ export const archiveDepotResource = <ThrowOnError extends boolean = false>(
  *
  * D9.3b (BANK-08): das Depot mit einem Depotkonto der Bank verknuepfen (``connection_id``
  * und ``account_id``) oder loesen (beide leer). Danach bringt jeder Abruf dieser Verbindung
- * einen Depotstand mit Herkunft ``bank``; die Kasse bleibt. Dieselbe Verknuepfung noch einmal
- * aendert nichts.
+ * einen Depotstand mit Herkunft ``bank``. Die Kasse bleibt, ausser ``cash_account_id`` (D9.3c,
+ * ein Verrechnungskonto derselben Verbindung) schaltet die Kasse vom Verrechnungskonto ein:
+ * Dann ersetzt sein Saldo die Kasse bei jedem Abruf. Ein Verrechnungskonto ist die Kasse
+ * hoechstens eines Depots (409). Dieselbe Verknuepfung noch einmal aendert nichts.
  */
 export const setBankLinkResource = <ThrowOnError extends boolean = false>(
   options: () => Options<SetBankLinkData, ThrowOnError> | undefined,

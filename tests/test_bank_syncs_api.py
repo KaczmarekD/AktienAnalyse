@@ -188,7 +188,11 @@ class TestSync:
             world.run()
             done = anna.get(path).json()
         assert done["state"] == "done"
-        assert [a["masked"] for a in done["accounts"]] == ["…7890", "…3210"]
+        assert [(a["masked"], a["kind"]) for a in done["accounts"]] == [
+            ("…7890", "depot"),
+            ("…3210", "depot"),
+            ("…6677", "cash"),  # D9.3c: das Girokonto der Testbank
+        ]
         assert set(done) == {
             "sync_id",
             "connection_id",

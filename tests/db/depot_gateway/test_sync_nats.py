@@ -33,7 +33,7 @@ from va_contracts.rpc.v1 import (
     BankSyncRefRequestV1,
     BankSyncStartRequestV1,
 )
-from va_depot_gateway.adapters.fake import FAKE_BANK, FAKE_PIN, FAKE_TAN
+from va_depot_gateway.adapters.fake import FAKE_BANK, FAKE_PIN, FAKE_TAN, GIRO
 from va_depot_gateway.entrypoints.service import setup
 from va_depot_gateway.entrypoints.settings import DepotGatewaySettings
 from va_platform.nats import NatsBus
@@ -160,7 +160,11 @@ def test_a_sync_with_tan_through_nats(gateway, nats_url, bank_engine, caplog):
         _until(lambda: any(p.sync.state == "done" for p in heard))
         exported = gateway.call(BANK_CONNECTIONS_EXPORT, BankExportRequestV1(user_id=ANNA), key=key)
 
-    assert [a.masked for a in done.accounts] == ["…7890", "…3210"]
+    assert [(a.masked, a.kind) for a in done.accounts] == [
+        ("…7890", "depot"),
+        ("…3210", "depot"),
+        ("…6677", "cash"),  # D9.3c: das Girokonto, ohne Saldo
+    ]
     assert [p.sync.state for p in heard] == ["started", "challenge", "done"]
     assert all(p.user_id == ANNA for p in heard)
     [connection] = exported.connections
@@ -175,7 +179,8 @@ def test_a_sync_with_tan_through_nats(gateway, nats_url, bank_engine, caplog):
     event = Envelope[HoldingsFetchedV1].model_validate_json(fetched[0]).data
     assert event.sync_id == sync_id
     assert [a.statement.account_ref for a in event.accounts] == ["…7890", "…3210"]
-    assert [a.account_id for a in event.accounts] == [a.id for a in done.accounts]
+    assert [a.account_id for a in event.accounts] == [a.id for a in done.accounts[:2]]
+    assert event.balances == []  # kein Verrechnungskonto im Start
 
     with bank_engine.connect() as conn:
         tables = conn.execute(
@@ -197,4 +202,5 @@ def test_a_sync_with_tan_through_nats(gateway, nats_url, bank_engine, caplog):
         assert FAKE_PIN not in content, where
         assert FAKE_TAN not in content, where
         assert "1234567890" not in content, where  # die Depotnummer nur maskiert und als HMAC
+        assert GIRO not in content, where  # D9.3c: die Kontonummer ebenso
     assert LOGIN not in caplog.text  # der Anmeldename in keinem Log

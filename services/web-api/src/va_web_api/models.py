@@ -1155,8 +1155,8 @@ class BankChallenge(_Model):
 class BankSync(_Model):
     """D9.3a: Stand eines Abrufs (BANK-07): ``started`` (verbinden, abrufen), ``challenge``
     (Freigabe noetig), ``done``, ``failed`` (mit ``reason`` und ``text``) oder ``cancelled``.
-    ``accounts`` sind die Depotkonten des Abrufs, nur maskiert und nur bei ``done``. Ohne
-    Geheimnisse."""
+    ``accounts`` sind die Konten des Abrufs (Depots, seit D9.3c auch Verrechnungskonten der Art
+    ``cash``), nur maskiert und nur bei ``done``. Ohne Geheimnisse."""
 
     sync_id: str
     connection_id: int
@@ -1184,7 +1184,8 @@ class HistoryEntry(_Model):
 class SetBankLink(_Model):
     """D9.3b: ``connection_id`` und ``account_id`` (ein Depotkonto der Verbindung aus
     ``/bank/connections/{id}/accounts``) verknuepfen, beide leer loesen. ``cash_account_id``
-    (Verrechnungskonto als Kasse) kommt mit D9.3c, bis dahin nur leer."""
+    (D9.3c, nur mit Depotkonto): ein Verrechnungskonto derselben Verbindung, dessen Saldo bei
+    jedem Abruf die Kasse ersetzt; leer heisst aus."""
 
     connection_id: BankId | None = None
     account_id: BankId | None = None
@@ -1194,6 +1195,9 @@ class SetBankLink(_Model):
     def _both_or_none(self) -> SetBankLink:
         if (self.connection_id is None) != (self.account_id is None):
             msg = "Verbindung und Depotkonto: beide oder keins"
+            raise ValueError(msg)
+        if self.cash_account_id is not None and self.account_id is None:
+            msg = "Die Kasse vom Verrechnungskonto nur mit Depotkonto"
             raise ValueError(msg)
         return self
 

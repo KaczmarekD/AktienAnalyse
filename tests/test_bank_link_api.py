@@ -9,8 +9,11 @@ Die Kette ist echt bis auf Transport und Speicher: depot-gateway mit der Testban
   unbekannte Verbindung 404, beendete 409, ein Konto, das kein Depotkonto dieser Verbindung ist,
   422. Lösen braucht depot-gateway nicht.
 - portfolio: ein Depotkonto nur an einem Depot (409), Beobachtungsliste 422, archiviert 409,
-  fremdes Depot 404. Die Kasse vom Verrechnungskonto (``cash_account_id``) kommt mit D9.3c, bis
-  dahin 422.
+  fremdes Depot 404.
+- D9.3c: ``cash_account_id`` schaltet die Kasse vom Verrechnungskonto ein; es muss ein
+  Verrechnungskonto derselben Verbindung sein (sonst 422) und braucht ein Depotkonto. Vor dem
+  Start eines Abrufs fragt das web-api portfolio nach den eingeschalteten Verrechnungskonten; nur
+  für sie holt depot-gateway den Saldo. Ohne portfolio startet der Abruf ohne Kasse.
 - Nach dem Verknüpfen bringt jeder Abruf einen Depotstand mit Herkunft ``bank`` und dem
   Zeitpunkt des Abrufs (``as_of``).
 - ``/me/export`` enthält die Verknüpfungen mit allen Änderungen.
@@ -20,6 +23,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Iterator
 from datetime import date
+from decimal import Decimal
 from typing import Any
 
 import pytest
@@ -41,7 +45,7 @@ from va_contracts.rpc.v1 import (
     BANK_SYNC_START,
     BANK_SYNC_STATUS,
 )
-from va_depot_gateway.adapters.fake import FAKE_BANK, FAKE_PIN, FakeBankSource
+from va_depot_gateway.adapters.fake import BALANCE, FAKE_BANK, FAKE_PIN, FakeBankSource
 from va_depot_gateway.adapters.memory import MemoryConnectionStore
 from va_depot_gateway.adapters.state import StateCipher
 from va_depot_gateway.application.bank_syncs import BankSyncs
@@ -58,6 +62,7 @@ from va_web_api.identity.domain import PasswordHasher
 from va_web_api.identity.memory import MemoryIdentityStore
 from va_web_api.identity.service import IdentityService
 from va_web_api.main import create_app
+from va_web_api.ports import PortfolioUnavailable
 from va_web_api.rpc import RemoteBank, RemoteDepots
 from va_web_api.settings import WebApiSettings
 
@@ -79,6 +84,7 @@ class World:
 
     def __init__(self) -> None:
         self.tasks: list[Callable[[], None]] = []
+        self.sent: list[Any] = []
         self.bus = InProcessBus()
         self.depots = MemoryDepotStore()
         service = DepotService(self.depots)
@@ -114,6 +120,7 @@ class World:
         self.portfolio = RemoteDepots(lambda: portfolio)
 
     def _deliver(self, data: Any) -> None:
+        self.sent.append(data)
         self.bus.publish(new_envelope(HOLDINGS_FETCHED, data, source="va/depot-gateway"))
 
     def run(self) -> None:
@@ -172,7 +179,14 @@ class Client:
 
     def accounts(self, connection_id: int) -> list[int]:
         """Die Depotkonten der Verbindung nach einem ersten Abruf."""
-        return [a["id"] for a in self.sync(connection_id)["accounts"]]
+        return self.kinds(connection_id)["depot"]
+
+    def kinds(self, connection_id: int) -> dict[str, list[int]]:
+        """Die Konten der Verbindung nach einem Abruf, je Art (D9.3c: auch Verrechnungskonten)."""
+        kinds: dict[str, list[int]] = {"depot": [], "cash": []}
+        for account in self.sync(connection_id)["accounts"]:
+            kinds[account["kind"]].append(account["id"])
+        return kinds
 
     def link(self, depot_id: int, body: dict[str, Any]):
         return self.send("PUT", f"/api/v1/depots/{depot_id}/bank-link", body)
@@ -306,7 +320,8 @@ class TestLink:
         [
             ({"connection_id": 1}, 422),  # beide oder keins
             ({"account_id": 1}, 422),
-            ({"connection_id": 1, "account_id": 1, "cash_account_id": 2}, 422),  # erst D9.3c
+            ({"cash_account_id": 2}, 422),  # Kasse nur mit Depotkonto
+            ({"connection_id": 1, "account_id": 1, "cash_account_id": 0}, 422),
             ({"connection_id": 0, "account_id": 1}, 422),
             ({"connection_id": 1, "account_id": 2**63}, 422),
         ],
@@ -335,3 +350,90 @@ class TestLink:
         [depot] = export["depots"]
         links = [(e["connection_id"], e["account_id"]) for e in depot["bank_links"]]
         assert links == [(connection_id, account_id), (None, None)]
+
+
+class _NoPortfolio:
+    """portfolio antwortet nicht."""
+
+    def cash_accounts(self, user_id: int, connection_id: int) -> list[int]:
+        raise PortfolioUnavailable("portfolio.depots.cash_accounts")
+
+
+class TestCash:
+    """D9.3c: die Kasse vom Verrechnungskonto."""
+
+    def _linked(self, anna: Client) -> tuple[int, int, int]:
+        connection_id = anna.connection()
+        kinds = anna.kinds(connection_id)
+        [cash] = kinds["cash"]
+        depot_id = anna.depot()
+        body = {
+            "connection_id": connection_id,
+            "account_id": kinds["depot"][0],
+            "cash_account_id": cash,
+        }
+        linked = anna.link(depot_id, body)
+        assert linked.status_code == 200, linked.text
+        assert linked.json()["bank_link"]["cash_account_id"] == cash
+        return connection_id, depot_id, cash
+
+    def test_the_balance_becomes_the_cash(self, anna, world):
+        connection_id, depot_id, cash = self._linked(anna)
+        assert world.sent[-1].balances == []  # vor dem Verknüpfen kein Saldo
+        anna.sync(connection_id)
+        [balance] = world.sent[-1].balances
+        assert (balance.account_id, balance.amount) == (cash, BALANCE)
+        holdings = anna.get(f"/api/v1/depots/{depot_id}/holdings").json()
+        assert holdings["source"] == "bank"
+        [line] = holdings["cash"]
+        assert (line["currency"], Decimal(line["amount"])) == ("EUR", BALANCE)
+
+    def test_switched_off_no_balance(self, anna, world):
+        connection_id, depot_id, _ = self._linked(anna)
+        account_id = anna.get(f"/api/v1/depots/{depot_id}").json()["bank_link"]["account_id"]
+        body = {"connection_id": connection_id, "account_id": account_id}
+        assert anna.link(depot_id, body).json()["bank_link"]["cash_account_id"] is None
+        anna.sync(connection_id)
+        assert world.sent[-1].balances == []
+        assert anna.get(f"/api/v1/depots/{depot_id}/holdings").json()["cash"] == []
+
+    def test_without_portfolio_the_sync_starts_without_cash(self, anna, world):
+        connection_id, _, _ = self._linked(anna)
+        anna.http.app.state.depots = _NoPortfolio()  # type: ignore[attr-defined]
+        anna.sync(connection_id)
+        assert world.sent[-1].balances == []
+
+    def test_only_a_cash_account_of_this_connection(self, anna):
+        first = anna.connection()
+        kinds = anna.kinds(first)
+        second = anna.connection("anna2-manual")
+        other = anna.kinds(second)["cash"][0]
+        depot_id = anna.depot()
+        for cash in (kinds["depot"][1], other, 999):
+            body = {
+                "connection_id": first,
+                "account_id": kinds["depot"][0],
+                "cash_account_id": cash,
+            }
+            response = anna.link(depot_id, body)
+            assert response.status_code == 422, cash
+            assert response.json()["detail"] == "Kein Verrechnungskonto dieser Bankverbindung"
+        assert anna.get(f"/api/v1/depots/{depot_id}").json()["bank_link"] is None
+
+    def test_one_depot_per_cash_account(self, anna):
+        connection_id, _, cash = self._linked(anna)
+        path = f"/api/v1/bank/connections/{connection_id}/accounts"
+        second = [a["id"] for a in anna.get(path).json() if a["kind"] == "depot"][1]
+        body = {"connection_id": connection_id, "account_id": second, "cash_account_id": cash}
+        taken = anna.link(anna.depot("Zweites"), body)
+        assert taken.status_code == 409
+        assert (
+            taken.json()["detail"]
+            == "Das Verrechnungskonto ist schon die Kasse eines anderen Depots"
+        )
+
+    def test_the_export_names_the_switch(self, anna):
+        _, _, cash = self._linked(anna)
+        export = anna.get("/api/v1/me/export").json()
+        [depot] = export["depots"]
+        assert [e["cash_account_id"] for e in depot["bank_links"]] == [cash]

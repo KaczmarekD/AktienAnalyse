@@ -45,6 +45,7 @@ from va_contracts.events.v1 import (
     ANALYSIS_COMPLETED,
     COVERAGE_CHANGED,
     DEPOT_CHANGED,
+    MAX_FETCHED_ACCOUNTS,
     NEWS_MATCHED,
     AlertRaisedV1,
     AnalysisCompletedV1,
@@ -99,7 +100,8 @@ from ..domain.valuation import DepotValue, Score, value_depot
 from .analysis import analysis_input, fund_isins, fund_sizes, securities
 
 if TYPE_CHECKING:
-    from collections.abc import Collection
+    from collections.abc import Collection, Mapping
+    from decimal import Decimal
 
     from va_contracts import Envelope
     from va_contracts.portfolio import DepotKind, DepotState, HoldingUnit, SnapshotSource
@@ -286,8 +288,9 @@ class DepotStore(Protocol):
 
     def save_bank_link(self, link: BankLink, *, owner_user_id: int, event: Envelope[Any]) -> bool:
         """Zeile und Event in einer Transaktion; ``AccountLinked``, wenn ein anderes Depot des
-        Nutzers das Konto haelt. ``False`` ohne Zeile, wenn die juengste Zeile des Depots
-        schon dasselbe sagt (unter der Sperre geprueft, auch beim Loesen ohne Verknuepfung)."""
+        Nutzers das Konto haelt (seit D9.3c ebenso das Verrechnungskonto als Kasse). ``False``
+        ohne Zeile, wenn die juengste Zeile des Depots schon dasselbe sagt (unter der Sperre
+        geprueft, auch beim Loesen ohne Verknuepfung)."""
         ...
 
     def has_snapshot(self, depot_id: int, *, source: str, source_ref: str) -> bool:
@@ -404,6 +407,30 @@ def _utcnow() -> datetime:
 def _aware(moment: datetime) -> datetime:
     """Ein Zeitpunkt ohne Zone gilt als UTC (das web-api nimmt nur Zeitpunkte mit Zone an)."""
     return moment if moment.tzinfo is not None else moment.replace(tzinfo=UTC)
+
+
+def _bank_cash(
+    depot_id: int, cash_account_id: int | None, balances: Mapping[int, tuple[str, Decimal]]
+) -> tuple[CashLine, ...] | None:
+    """D9.3c: die Kasse aus dem Saldo des Verrechnungskontos; ``None``: Die Kasse bleibt. Ohne
+    Schalter still, sonst bei Minus, fremder Waehrung oder fehlendem Saldo eine Warnung (nur die
+    ID des Depots, nie der Betrag)."""
+    if cash_account_id is None:
+        return None
+    balance = balances.get(cash_account_id)
+    if balance is None:
+        log.warning("Depot %s: Saldo des Verrechnungskontos fehlt - Kasse bleibt", depot_id)
+        return None
+    currency, amount = balance
+    if currency != "EUR":
+        log.warning(
+            "Depot %s: Saldo des Verrechnungskontos in fremder Währung - Kasse bleibt", depot_id
+        )
+        return None
+    if amount < 0:
+        log.warning("Depot %s: Verrechnungskonto im Minus - Kasse bleibt", depot_id)
+        return None
+    return (CashLine(amount),)
 
 
 def _coverage(isins: list[str]) -> Envelope[Any]:
@@ -589,7 +616,8 @@ class DepotService:
         """Das Depot mit einem Depotkonto verknuepfen oder ohne IDs loesen (BANK-08). Den Besitz
         von Verbindung und Konto hat das web-api bei depot-gateway geprueft. Dieselbe Verknuepfung
         noch einmal aendert nichts; ``AccountLinked``, wenn ein anderes Depot des Nutzers das Konto
-        haelt (auch ein archiviertes)."""
+        haelt (auch ein archiviertes). ``cash_account_id`` (D9.3c): Der Saldo dieses
+        Verrechnungskontos ersetzt bei jedem Abruf die Kasse; leer heisst aus."""
         depot = self._writable(user_id, depot_id)
         check_bank_link(depot.kind, connection_id, account_id, cash_account_id)
         link = BankLink(
@@ -615,6 +643,21 @@ class DepotService:
             self._after_write()
         return self.get(user_id, depot_id)
 
+    def cash_accounts(self, user_id: int, connection_id: int) -> list[int]:
+        """D9.3c: die Verrechnungskonten der Verbindung, die ein aktives Depot des Nutzers als
+        Kasse eingeschaltet hat, je Konto einmal. Nur fuer diese fragt depot-gateway den Saldo,
+        hoechstens fuer ``MAX_FETCHED_ACCOUNTS`` (die kleinsten IDs); die uebrigen Depots
+        behalten ihre Kasse."""
+        active = [d.id for d in self._store.depots(user_id, include_archived=False)]
+        ids = sorted(
+            {
+                link.cash_account_id
+                for link in self._store.bank_links(active).values()
+                if link.connection_id == connection_id and link.cash_account_id is not None
+            }
+        )
+        return ids[:MAX_FETCHED_ACCOUNTS]
+
     def bank_fetched(
         self,
         user_id: int,
@@ -623,12 +666,14 @@ class DepotService:
         sync_id: str,
         fetched_at: datetime,
         accounts: Sequence[tuple[int, Statement]],
+        balances: Mapping[int, tuple[str, Decimal]] | None = None,
     ) -> list[int]:
         """Ein Abruf bei der Bank (``priv.va.bank.holdings.fetched``): je Depotkonto, das ein
         aktives Depot des Nutzers verknuepft, ein Depotstand mit Herkunft ``bank``. Gibt die
         Depots mit neuem Stand zurueck. Ein Abruf, der aelter ist als der juengste Stand von der
         Bank, aendert nichts (erneute Zustellung). Wirft nicht fuer ein einzelnes Depot; im Log
-        nur IDs und Zahlen (Gruende und Warnungen zitieren die Quelle)."""
+        nur IDs und Zahlen (Gruende und Warnungen zitieren die Quelle). ``balances`` (D9.3c):
+        Waehrung und Saldo je Verrechnungskonto; mit Schalter ersetzt er die Kasse."""
         saved: list[int] = []
         for account_id, statement in accounts:
             for depot_id in self._store.linked_depots(user_id, connection_id, account_id):
@@ -644,17 +689,29 @@ class DepotService:
                         "Depot %s: Abruf %s älter als der Stand von der Bank", depot.id, sync_id
                     )
                     continue
-                if self._save_bank_state(depot, statement, sync_id=sync_id, at=fetched_at):
+                link = self._store.bank_link(depot.id)
+                cash = _bank_cash(
+                    depot.id, None if link is None else link.cash_account_id, balances or {}
+                )
+                if self._save_bank_state(
+                    depot, statement, sync_id=sync_id, at=fetched_at, cash=cash
+                ):
                     saved.append(depot.id)
         return saved
 
     def _save_bank_state(
-        self, depot: Depot, statement: Statement, *, sync_id: str, at: datetime
+        self,
+        depot: Depot,
+        statement: Statement,
+        *,
+        sync_id: str,
+        at: datetime,
+        cash: tuple[CashLine, ...] | None = None,
     ) -> bool:
         """Der Bestand als neuer Depotstand auf den neuesten; speichert gleichzeitig jemand,
         noch einmal auf dessen Stand (hoechstens ``BANK_ATTEMPTS`` Mal). Notiz und Einstand
         kommen aus dem juengsten Stand mit Positionen: Ein leerer Abruf dazwischen loescht sie
-        nicht."""
+        nicht. Die Kasse bleibt, ausser ``cash`` ersetzt sie (D9.3c)."""
         for _ in range(BANK_ATTEMPTS):
             current = self._store.snapshot(depot.id) or Snapshot(depot.id, 0)
             known = current if current.lines else self._last_with_lines(depot.id, current)
@@ -667,7 +724,9 @@ class DepotService:
                         len(result.rejected),
                     )
                     return False
-                lines, cash = check_holdings(depot.kind, result.lines, current.cash)
+                lines, checked_cash = check_holdings(
+                    depot.kind, result.lines, current.cash if cash is None else cash
+                )
             except (DepotError, FileError) as error:
                 log.warning(
                     "Depot %s: Bestand vom Abruf nicht übernommen (%s)",
@@ -682,7 +741,7 @@ class DepotService:
                 source="bank",
                 created_at=self._clock(),
                 lines=lines,
-                cash=cash,
+                cash=checked_cash,
                 source_ref=sync_id,
                 as_of=at,
             )

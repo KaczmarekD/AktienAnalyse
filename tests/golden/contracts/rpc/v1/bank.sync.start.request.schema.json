@@ -1,6 +1,16 @@
 {
-  "description": "D9.3a: einen Abruf bei der Bank starten (BANK-06). Die PIN reist nur hier, ueber\nCore-NATS, und wird nie gespeichert (BANK-04). Eine fremde oder unbekannte Verbindung ist\n``not_found``, eine beendete ``archived``, ein laufender Abruf derselben Verbindung\n``conflict``, zu viele Abrufe in der letzten Stunde ``rate_limited``. Die Antwort kommt\nsofort, der Abruf laeuft im Hintergrund weiter.",
+  "description": "D9.3a: einen Abruf bei der Bank starten (BANK-06). Die PIN reist nur hier, ueber\nCore-NATS, und wird nie gespeichert (BANK-04). Eine fremde oder unbekannte Verbindung ist\n``not_found``, eine beendete ``archived``, ein laufender Abruf derselben Verbindung\n``conflict``, zu viele Abrufe in der letzten Stunde ``rate_limited``. Die Antwort kommt\nsofort, der Abruf laeuft im Hintergrund weiter. ``cash_account_ids`` (D9.3c): die\nVerrechnungskonten, deren Saldo der Abruf holt; eines, das kein Verrechnungskonto dieser\nVerbindung ist, ergibt ``invalid``.",
   "properties": {
+    "cash_account_ids": {
+      "items": {
+        "maximum": 9223372036854775807,
+        "minimum": 1,
+        "type": "integer"
+      },
+      "maxItems": 20,
+      "title": "Cash Account Ids",
+      "type": "array"
+    },
     "connection_id": {
       "minimum": 1,
       "title": "Connection Id",

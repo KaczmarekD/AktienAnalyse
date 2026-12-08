@@ -362,8 +362,8 @@ export type BankStatusV1 = {
  *
  * D9.3a: Stand eines Abrufs (BANK-07): ``started`` (verbinden, abrufen), ``challenge``
  * (Freigabe noetig), ``done``, ``failed`` (mit ``reason`` und ``text``) oder ``cancelled``.
- * ``accounts`` sind die Depotkonten des Abrufs, nur maskiert und nur bei ``done``. Ohne
- * Geheimnisse.
+ * ``accounts`` sind die Konten des Abrufs (Depots, seit D9.3c auch Verrechnungskonten der Art
+ * ``cash``), nur maskiert und nur bei ``done``. Ohne Geheimnisse.
  */
 export type BankSync = {
   /**
@@ -3742,7 +3742,8 @@ export type SessionState = {
  *
  * D9.3b: ``connection_id`` und ``account_id`` (ein Depotkonto der Verbindung aus
  * ``/bank/connections/{id}/accounts``) verknuepfen, beide leer loesen. ``cash_account_id``
- * (Verrechnungskonto als Kasse) kommt mit D9.3c, bis dahin nur leer.
+ * (D9.3c, nur mit Depotkonto): ein Verrechnungskonto derselben Verbindung, dessen Saldo bei
+ * jedem Abruf die Kasse ersetzt; leer heisst aus.
  */
 export type SetBankLink = {
   /**

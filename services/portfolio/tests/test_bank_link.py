@@ -2,7 +2,8 @@
 
 - Je Depot höchstens ein Depotkonto, je Depotkonto höchstens ein Depot des Nutzers (BANK-08).
   Eine Beobachtungsliste und ein archiviertes Depot lassen sich nicht verknüpfen; ohne Angaben
-  wird gelöst. Die Kasse vom Verrechnungskonto kommt mit D9.3c, bis dahin nur „aus“.
+  wird gelöst. Seit D9.3c schaltet ``cash_account_id`` (ein Verrechnungskonto, nur mit
+  Depotkonto) die Kasse vom Verrechnungskonto ein.
 - Jede Änderung ist eine neue Zeile (der Verlauf steht im Export), mit
   ``portfolio.depot.changed`` (``bank_link``). Dieselbe Verknüpfung noch einmal ändert nichts.
 - Aus ``priv.va.bank.holdings.fetched`` wird je verknüpftem aktivem Depot des Nutzers ein
@@ -12,6 +13,12 @@
   leerer Depotstand. Ein älterer Abruf nach einem neueren ändert nichts.
 - Nichts für unverknüpfte Konten, fremde Nutzer und archivierte Depots. Mit abgelehnten Zeilen
   kein Depotstand (die Positionen entfielen sonst still). Dasselbe Event zweimal: ein Depotstand.
+- D9.3c: Mit Schalter ersetzt der Saldo des Verrechnungskontos die Kasse. Ein Minus, eine fremde
+  Währung oder ein fehlender Saldo ergibt eine Warnung im Log (nur IDs), die Kasse bleibt dann.
+  Ein Verrechnungskonto ist die Kasse höchstens eines Depots des Nutzers (sonst zählte sein
+  Saldo doppelt).
+  ``portfolio.depots.cash_accounts`` nennt dem web-api die eingeschalteten Verrechnungskonten
+  einer Verbindung (nur aktive Depots des Nutzers).
 """
 
 from __future__ import annotations
@@ -27,17 +34,21 @@ from va_contracts.bank import HoldingsStatementV1, StatementHoldingV1, Statement
 from va_contracts.events.v1 import (
     DEPOT_CHANGED,
     HOLDINGS_FETCHED,
+    MAX_FETCHED_ACCOUNTS,
     FetchedAccountV1,
+    FetchedBalanceV1,
     HoldingsFetchedV1,
 )
 from va_contracts.portfolio import HintParamsV1
 from va_contracts.rpc.v1 import (
     DEPOTS_BANK_LINK,
+    DEPOTS_CASH_ACCOUNTS,
     DEPOTS_EXPORT,
     DEPOTS_GET,
     DEPOTS_LIST,
     HOLDINGS_GET,
     BankLinkRequestV1,
+    CashAccountsRequestV1,
     DepotExportRequestV1,
     DepotListRequestV1,
     DepotRefRequestV1,
@@ -106,6 +117,7 @@ class World:
             source="fake-bank",
             fetched_at=kw.get("at", self.now),
             accounts=list(accounts),
+            balances=kw.get("balances", []),
         )
         self.bus.publish(new_envelope(HOLDINGS_FETCHED, data, source="va/depot-gateway"))
 
@@ -204,13 +216,24 @@ class TestLink:
             ({"connection_id": None}, "beide"),
             ({"account": None, "connection_id": CONNECTION}, "beide"),
             ({"account": None, "cash_account_id": CASH}, "Kasse"),
-            ({"cash_account_id": CASH}, "Kasse"),
+            ({"cash_account_id": ACCOUNT}, "Kasse"),
         ],
     )
     def test_invalid(self, world, kwargs, message):
         depot = world.depot()
         with pytest.raises(DepotError, match=message):
             world.link(depot, **kwargs)
+
+    def test_cash_from_the_clearing_account(self, world):
+        """D9.3c: Der Schalter ist das Verrechnungskonto; ihn umzulegen ist eine Änderung."""
+        depot = world.depot()
+        link = world.link(depot, cash_account_id=CASH).bank_link
+        assert link is not None
+        assert (link.account_id, link.cash_account_id) == (ACCOUNT, CASH)
+        world.now += timedelta(minutes=1)
+        assert world.link(depot).bank_link.cash_account_id is None  # type: ignore[union-attr]
+        world.link(depot)  # dasselbe noch einmal: nichts
+        assert [row.cash_account_id for row in world.store.links] == [CASH, None]
 
     def test_a_watchlist_has_no_account(self, world):
         watchlist = world.depot(kind="watchlist")
@@ -476,7 +499,7 @@ class TestRpc:
         assert (taken.code, taken.newest) == ("conflict", None)
         assert "verknüpft" in taken.message
         assert link(second, BEN).code == "not_found"
-        assert link(second, cash_account_id=CASH).code == "invalid"
+        assert link(second, account_id=SECOND, cash_account_id=SECOND).code == "invalid"
         world.service.archive(ANNA, second)
         assert link(second, account_id=SECOND).code == "archived"
 
@@ -493,3 +516,116 @@ class TestRpc:
         holdings = _call(world, HOLDINGS_GET, request).holdings
         assert holdings is not None
         assert (holdings.source, holdings.as_of) == ("bank", T0)
+
+
+def _balance(account_id: int = CASH, amount: str = "1234.56", currency: str = "EUR"):
+    return FetchedBalanceV1(account_id=account_id, currency=currency, amount=Decimal(amount))
+
+
+class TestCash:
+    """D9.3c: die Kasse vom Verrechnungskonto, nur mit Schalter."""
+
+    def _linked(self, world: World, cash: int | None = CASH) -> int:
+        depot = world.depot()
+        world.service.save(
+            ANNA, depot, 0, [HoldingLine(SAP, Decimal(4))], [CashLine(Decimal("250.00"))]
+        )
+        world.link(depot, cash_account_id=cash)
+        return depot
+
+    def test_the_balance_replaces_the_cash(self, world):
+        depot = self._linked(world)
+        world.fetched(_account(ACCOUNT, _holding(SAP, "10")), balances=[_balance()])
+        snapshot = world.store.snapshot(depot)
+        assert snapshot is not None
+        assert (snapshot.version, snapshot.source) == (2, "bank")
+        assert snapshot.cash == (CashLine(Decimal("1234.56")),)
+
+    def test_an_empty_account_is_zero_cash(self, world):
+        depot = self._linked(world)
+        world.fetched(_account(ACCOUNT, _holding(SAP, "10")), balances=[_balance(amount="0")])
+        assert world.store.snapshot(depot).cash == (CashLine(Decimal(0)),)  # type: ignore[union-attr]
+
+    def test_without_the_switch_the_cash_stays(self, world):
+        depot = self._linked(world, cash=None)
+        world.fetched(_account(ACCOUNT, _holding(SAP, "10")), balances=[_balance()])
+        assert world.store.snapshot(depot).cash == (CashLine(Decimal("250.00")),)  # type: ignore[union-attr]
+
+    @pytest.mark.parametrize(
+        ("balances", "why"),
+        [
+            ([_balance(amount="-50.25")], "Minus"),
+            ([_balance(currency="USD")], "Währung"),
+            ([], "fehlt"),
+            ([_balance(account_id=99)], "fehlt"),
+        ],
+    )
+    def test_otherwise_a_warning_and_the_cash_stays(self, world, caplog, balances, why):
+        depot = self._linked(world)
+        world.fetched(_account(ACCOUNT, _holding(SAP, "10")), balances=balances)
+        snapshot = world.store.snapshot(depot)
+        assert snapshot is not None
+        assert (snapshot.version, snapshot.lines[0].quantity) == (2, Decimal(10))
+        assert snapshot.cash == (CashLine(Decimal("250.00")),)
+        [warning] = [r for r in caplog.records if "Kasse" in r.getMessage()]
+        assert f"Depot {depot}" in warning.getMessage()
+        assert why in warning.getMessage()
+        for amount in ("50.25", "1234.56", "250"):
+            assert amount not in caplog.text
+
+    def test_one_depot_per_cash_account(self, world):
+        first = self._linked(world)
+        second = world.depot(name="Zweites")
+        with pytest.raises(AccountLinked, match="Verrechnungskonto"):
+            world.link(second, SECOND, cash_account_id=CASH)
+        world.link(second, SECOND)  # ohne Kasse geht es
+        world.link(first, cash_account_id=None)
+        world.link(second, SECOND, cash_account_id=CASH)  # ausgeschaltet ist es frei
+        # auch ein archiviertes Depot haelt es
+        world.service.archive(ANNA, second)
+        with pytest.raises(AccountLinked, match="Verrechnungskonto"):
+            world.link(first, cash_account_id=CASH)
+        # ein anderer Nutzer: eigene Depots, den Besitz prueft das web-api
+        assert world.link(world.depot(user=BEN), user_id=BEN, cash_account_id=CASH).bank_link
+
+    def test_two_depots_their_own_switch(self, world):
+        first = self._linked(world)
+        second = world.depot(name="Zweites")
+        world.link(second, SECOND)
+        world.fetched(
+            _account(ACCOUNT, _holding(SAP, "10")),
+            _account(SECOND, _holding(SIE, "8")),
+            balances=[_balance()],
+        )
+        assert world.store.snapshot(first).cash == (CashLine(Decimal("1234.56")),)  # type: ignore[union-attr]
+        assert world.store.snapshot(second).cash == ()  # type: ignore[union-attr]
+
+    def test_the_cash_accounts_of_a_connection(self, world):
+        """Fuer den Start eines Abrufs: nur aktive Depots des Nutzers, nur diese Verbindung,
+        jedes Konto einmal."""
+        self._linked(world)
+        world.link(world.depot(name="ohne Kasse"), SECOND)
+        archived = world.depot(name="archiviert")
+        world.link(archived, 21, cash_account_id=22)
+        world.service.archive(ANNA, archived)
+        world.link(
+            world.depot(name="andere Verbindung"), 31, connection_id=OTHER, cash_account_id=32
+        )
+        world.link(world.depot(user=BEN), 41, user_id=BEN, cash_account_id=42)
+        assert world.service.cash_accounts(ANNA, CONNECTION) == [CASH]
+        assert world.service.cash_accounts(ANNA, OTHER) == [32]
+        assert world.service.cash_accounts(BEN, CONNECTION) == [42]
+        assert world.service.cash_accounts(BEN, OTHER) == []
+        request = CashAccountsRequestV1(user_id=ANNA, connection_id=CONNECTION)
+        reply = _call(world, DEPOTS_CASH_ACCOUNTS, request)
+        assert (reply.error, reply.account_ids) == (None, [CASH])
+
+    def test_at_most_as_many_cash_accounts_as_a_sync_takes(self, world):
+        """Mehr Verrechnungskonten als ein Abruf annimmt: die kleinsten IDs, die uebrigen Depots
+        behalten ihre Kasse (kein Fehler beim Start)."""
+        for n in range(MAX_FETCHED_ACCOUNTS + 1):
+            world.link(world.depot(name=f"Depot {n}"), 100 + n, cash_account_id=200 + n)
+        expected = [200 + n for n in range(MAX_FETCHED_ACCOUNTS)]
+        assert world.service.cash_accounts(ANNA, CONNECTION) == expected
+        request = CashAccountsRequestV1(user_id=ANNA, connection_id=CONNECTION)
+        assert _call(world, DEPOTS_CASH_ACCOUNTS, request).account_ids == expected

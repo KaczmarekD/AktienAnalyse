@@ -4,7 +4,8 @@
   hoechstens ``limit`` seit ``since`` (zwei gleichzeitige Starts zaehlen beide).
 - ``sync_event`` nur mit bekanntem Zustand, ``reason`` nur bei ``failed``; nie aendern.
 - Ergebnis: Zustand (nur mit seinem Schluessel) und Konten in einer Transaktion; ein bekanntes
-  Konto bleibt, wie es ist; nach dem Beenden nichts.
+  Konto bleibt, wie es ist (auch seine Art); nach dem Beenden nichts. Seit D9.3c auch
+  Verrechnungskonten (Art ``cash``); ``cash_keys`` nennt ihre Schluessel nur fuer diese Verbindung.
 - Der Export enthaelt die Abrufe mit ihren Zustaenden; ein Abruf mit der Testbank geht durch.
 """
 
@@ -19,7 +20,7 @@ from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 
 from va_contracts.bank import SourceInfoV1
-from va_depot_gateway.adapters.fake import FAKE_PIN, FakeBankSource
+from va_depot_gateway.adapters.fake import FAKE_PIN, GIRO, FakeBankSource
 from va_depot_gateway.adapters.postgres.store import PostgresConnectionStore
 from va_depot_gateway.adapters.state import StateCipher
 from va_depot_gateway.application.bank_syncs import BankSyncs
@@ -132,19 +133,45 @@ class TestResult:
         store, connection_id = PostgresConnectionStore(bank_engine), _connection(bank_engine)
         sealed = CIPHER.seal(b"zustand")
         first = store.save_result(
-            connection_id, state=sealed, accounts=[(KEY_A, "…7890"), (KEY_B, "…3210")], at=T0
+            connection_id,
+            state=sealed,
+            accounts=[(KEY_A, "…7890", "depot"), (KEY_B, "…3210", "cash")],
+            at=T0,
         )
         assert first is not None
-        assert [(a.masked, a.kind) for a in first] == [("…7890", "depot"), ("…3210", "depot")]
+        assert [(a.masked, a.kind) for a in first] == [("…7890", "depot"), ("…3210", "cash")]
         assert store.state(connection_id) == sealed
         # ein bekanntes Konto bleibt (auch mit seinem ersten Datum), die Reihenfolge folgt der Anfrage
         later = T0 + timedelta(days=1)
         second = store.save_result(
-            connection_id, state=None, accounts=[(KEY_B, "…3210"), (KEY_A, "…7890")], at=later
+            connection_id,
+            state=None,
+            accounts=[(KEY_B, "…3210", "depot"), (KEY_A, "…7890", "depot")],
+            at=later,
         )
-        assert second == [first[1], first[0]]
+        assert second == [first[1], first[0]]  # auch die Art bleibt
         assert store.state(connection_id) == sealed  # ohne neuen Zustand bleibt der alte
         assert store.accounts(connection_id) == first
+
+    def test_the_keys_of_cash_accounts(self, bank_engine):
+        store, connection_id = PostgresConnectionStore(bank_engine), _connection(bank_engine)
+        other = Connections(PostgresConnectionStore(bank_engine), [BANK], now=lambda: T0).create(
+            ANNA, source="fake-bank", login_name="anna2", label="Zweite"
+        )
+        depot, cash = store.save_result(
+            connection_id,
+            state=None,
+            accounts=[(KEY_A, "…7890", "depot"), (KEY_B, "…3210", "cash")],
+            at=T0,
+        ) or [None, None]
+        [foreign] = store.save_result(
+            other.id, state=None, accounts=[("c" * 64, "…1111", "cash")], at=T0
+        ) or [None]
+        assert depot is not None and cash is not None and foreign is not None
+        assert store.cash_keys(connection_id, [cash.id]) == {cash.id: KEY_B}
+        # ein Depotkonto, ein fremdes oder unbekanntes fehlt
+        assert store.cash_keys(connection_id, [depot.id, foreign.id, 999]) == {}
+        assert store.cash_keys(connection_id, []) == {}
 
     def test_a_state_without_key_is_not_stored(self, bank_engine):
         store, connection_id = PostgresConnectionStore(bank_engine), _connection(bank_engine)
@@ -156,7 +183,8 @@ class TestResult:
         store.end(connection_id, at=T0)
         sealed = CIPHER.seal(b"zustand")
         assert (
-            store.save_result(connection_id, state=sealed, accounts=[(KEY_A, "…1")], at=T0) is None
+            store.save_result(connection_id, state=sealed, accounts=[(KEY_A, "…1", "depot")], at=T0)
+            is None
         )
         assert store.accounts(connection_id) == []
         assert store.state(connection_id) is None
@@ -184,7 +212,8 @@ def test_a_sync_with_the_fake_bank_and_the_export(bank_engine):
         syncs.answer(ANNA, started.sync_id, tan=None)
     assert syncs.status(ANNA, started.sync_id).state == "done"
     [event] = sent
-    assert [a.account_id for a in event.accounts] == [a.id for a in store.accounts(connection_id)]
+    depots = [a.id for a in store.accounts(connection_id) if a.kind == "depot"]
+    assert [a.account_id for a in event.accounts] == depots
     [history] = store.histories(ANNA)
     [log] = history.syncs
     assert log.sync_id == started.sync_id
@@ -197,3 +226,4 @@ def test_a_sync_with_the_fake_bank_and_the_export(bank_engine):
         )
     assert FAKE_PIN not in dump
     assert "1234567890" not in dump  # die Depotnummer nur als HMAC und maskiert
+    assert GIRO not in dump  # D9.3c: die Kontonummer ebenso

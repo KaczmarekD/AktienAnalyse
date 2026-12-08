@@ -7,7 +7,8 @@ Verbindung (nichts nach dem Beenden). Die zweite von zwei gleichzeitigen Anfrage
 die erste geschrieben hat.
 
 Seit D9.3a die Abrufe (Port ``SyncStore``): Anlegen mit Rate-Limit und Speichern des Ergebnisses
-laufen unter der Sperre der Verbindung, nach dem Beenden geht beides nicht mehr.
+laufen unter der Sperre der Verbindung, nach dem Beenden geht beides nicht mehr. Seit D9.3c auch
+Verrechnungskonten (Art ``cash``); ein bekanntes Konto behaelt seine Art.
 """
 
 from __future__ import annotations
@@ -46,13 +47,13 @@ from .models import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Collection, Sequence
     from datetime import datetime
 
     from sqlalchemy import Engine
     from sqlalchemy.orm import Session
 
-    from va_contracts.bank import SyncState
+    from va_contracts.bank import AccountKind, SyncState
 
     from ...application.bank_syncs import SyncOpening
     from ...application.ports import FailReason
@@ -360,7 +361,7 @@ class PostgresConnectionStore:
         connection_id: int,
         *,
         state: bytes | None,
-        accounts: Sequence[tuple[str, str]],
+        accounts: Sequence[tuple[str, str, AccountKind]],
         at: datetime,
     ) -> list[Account] | None:
         key_id = None if state is None else StateCipher.key_id_of(state)
@@ -387,10 +388,10 @@ class PostgresConnectionStore:
                             "connection_id": connection_id,
                             "account_key": key,
                             "masked": masked,
-                            "kind": "depot",
+                            "kind": kind,
                             "first_seen_at": at,
                         }
-                        for key, masked in accounts
+                        for key, masked, kind in accounts
                     ]
                 )
                 .on_conflict_do_nothing(constraint="uq_account_connection_id_account_key")
@@ -400,7 +401,20 @@ class PostgresConnectionStore:
                     "SELECT id, connection_id, account_key, masked, kind, first_seen_at"
                     " FROM bank.account WHERE connection_id = :id AND account_key = ANY(:keys)"
                 ),
-                {"id": connection_id, "keys": [key for key, _ in accounts]},
+                {"id": connection_id, "keys": [key for key, _, _ in accounts]},
             )
             found = {row.account_key: _account(row) for row in rows}
-        return [found[key] for key, _ in accounts]
+        return [found[key] for key, _, _ in accounts]
+
+    def cash_keys(self, connection_id: int, account_ids: Collection[int]) -> dict[int, str]:
+        if not account_ids:
+            return {}
+        with session_scope(self._engine) as session:
+            rows = session.execute(
+                text(
+                    "SELECT id, account_key FROM bank.account"
+                    " WHERE connection_id = :id AND kind = 'cash' AND id = ANY(:ids)"
+                ),
+                {"id": connection_id, "ids": list(account_ids)},
+            )
+            return {row.id: row.account_key for row in rows}

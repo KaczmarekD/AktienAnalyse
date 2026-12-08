@@ -29,8 +29,8 @@ Container. Betrieb und Updates: [betrieb-synology.md](docs/architecture/betrieb-
 | `market-data` | Universum, yfinance, Kennzahlen | `va-market-data` |
 | `scoring` | Cross-sektionales Ranking, Scoring-Profile, Vorschau | `va-scoring` |
 | `notification` | HTML + CSV, SMTP, Healthcheck | `va-notification` |
-| `portfolio` | Depots und Depotstände (D3.1, ADR-0013), Request/Reply, eigene Events, seit D3.4 Bewertung aus Kopien der Marktdaten, seit D9.3b Depotstände aus den Abrufen bei der Bank | `va-portfolio` |
-| `depot-gateway` | Bestände aus fremden Dateien und Banken, nur lesend (D8, ADR-0014); seit D9.1 Bankverbindungen im Schema `bank`, seit D9.2 der FinTS-Adapter (DKB), seit D9.3a Abrufe; Request/Reply nur mit Signatur | `va-depot-gateway` |
+| `portfolio` | Depots und Depotstände (D3.1, ADR-0013), Request/Reply, eigene Events, seit D3.4 Bewertung aus Kopien der Marktdaten, seit D9.3b Depotstände aus den Abrufen bei der Bank, seit D9.3c mit Kasse vom Verrechnungskonto | `va-portfolio` |
+| `depot-gateway` | Bestände aus fremden Dateien und Banken, nur lesend (D8, ADR-0014); seit D9.1 Bankverbindungen im Schema `bank`, seit D9.2 der FinTS-Adapter (DKB), seit D9.3a Abrufe, seit D9.3c Salden der Verrechnungskonten; Request/Reply nur mit Signatur | `va-depot-gateway` |
 | `web-api` | REST, WebSocket, Projektionen, Runs mit Scheduler und Watchdog, Anmeldung (D1.1) | `va-web-api` |
 | `frontend` | Angular hinter nginx, einziger Port (8080 über `UI_LAN_BIND`) | `va-frontend` |
 | `value-analyzer` | Batch und Werkzeuge, nur auf Wunsch (Profil `run`) | App-Image |
@@ -205,13 +205,21 @@ Jeder Service hängt über einen `ReliableBus` am Bus. Er verarbeitet ein Event 
   keine; RPC `portfolio.depots.bank_link`, `portfolio.depot_link`, Migration 0043): das web-api
   prüft vorher bei depot-gateway Besitz, Status und Kontoart (`api.bank.check_depot_account`:
   404, beendet 409, kein Depotkonto 422, ohne ihn 503; Lösen braucht ihn nicht). Je Depotkonto
-  ein Depot des Nutzers (sonst 409), keine Beobachtungsliste, kein archiviertes Depot;
-  `cash_account_id` bis D9.3c 422. `DepotV1.bank_link`, `HoldingsV1.as_of`, im Export
+  ein Depot des Nutzers (sonst 409), keine Beobachtungsliste, kein archiviertes Depot.
+  `DepotV1.bank_link`, `HoldingsV1.as_of`, im Export
   `bank_links`. portfolio liest `priv.va.bank.holdings.fetched` (Consumer `portfolio-bank`,
   `va_portfolio.entrypoints.bank.HoldingsFetchedHandler`) und legt je verknüpftem aktivem Depot
   einen Depotstand mit Herkunft `bank` an (`DepotService.bank_fetched`: abgeglichen wie eine
   Datei, die Kasse bleibt, je Abruf einmal, im Log nur IDs und Zahlen). HIN-D02 meldet einen
   Bankstand älter als `d02_bank_days`.
+  Seit D9.3c die Kasse vom Verrechnungskonto, ein Schalter je Verknüpfung (`cash_account_id`,
+  standardmäßig aus, nur mit Depotkonto): `check_depot_account` prüft, dass es ein Konto der
+  Art `cash` derselben Verbindung ist (sonst 422), portfolio hält je Verrechnungskonto ein Depot
+  des Nutzers (sonst 409). Vor jedem Abruf fragt das web-api portfolio nach den eingeschalteten
+  Verrechnungskonten der Verbindung (RPC `portfolio.depots.cash_accounts`, nur aktive Depots)
+  und gibt sie mit `bank.sync.start` weiter (`cash_account_ids`); ohne portfolio startet der
+  Abruf ohne Kasse. Mit Schalter ersetzt der Saldo (`HoldingsFetchedV1.balances`) die Kasse; bei
+  Minus, fremder Währung oder ohne Saldo bleibt sie (Warnung nur mit der ID des Depots).
 - Rollen `va_read` (schreibgeschützte Verbindung), `va_web` und seit D1.1 `va_identity`. Die
   Zugangsdaten der Services bekommt es nie.
 - Anmeldung (D1.1, ADR-0012, `va_web_api.identity`): `POST /api/v1/auth/login` setzt ein
@@ -304,6 +312,10 @@ importiert python-fints (import-linter). Der Adapter funktioniert so:
   (nicht `get_holdings`, das den Einstand verliert), 3010 ohne Aufstellung ist ein leeres Depot. Daraus liest `domain.mt535.parse_mt535` den Bestand mit dem Einstand im
   DK-Format von `:70E:`.
 - Fehler werden zu `SyncFailed` ohne Wiederholung (BANK-14).
+- Seit D9.3c nennt er die Girokonten aus den Kontodaten (Kontoart 1 bis 9,
+  `HoldingsResult.cash_numbers`) und fragt danach im selben Dialog HKSAL (5 bis 7), nur für die
+  Konten, für die `SyncRequest.balance_for` ja sagt. Lehnt die Bank nur den Saldo ab, fehlt er;
+  lehnt sie Anmeldung oder Freigabe ab, endet der Abruf.
 - Der Zustand ist `deconstruct(including_private=False)`, verschlüsselt mit
   `adapters.state.StateCipher` (Fernet, `<key_id>.<Token>`); ist er unlesbar, beginnt der
   Abruf ohne ihn.
@@ -328,8 +340,11 @@ Seit D9.3a der Abruf (Migration 0042, `sync_run` und `sync_event` ohne Geheimnis
 - Testbank `adapters.fake.FakeBankSource` (`fake-bank`, nur mit `DEPOT_GATEWAY_FAKE_BANK=true`
   und Schlüssel, nie in einer Compose-Datei).
 
-Seit D9.3b macht portfolio aus dem Abruf Depotstände (siehe web-api); die Kasse vom
-Verrechnungskonto kommt mit D9.3c.
+Seit D9.3b macht portfolio aus dem Abruf Depotstände (siehe web-api). Seit D9.3c speichert
+`BankSyncs` die Girokonten als Konten der Art `cash` (ein bekanntes Konto behält seine Art) und
+lässt den Saldo nur für die Konten holen, die der Start nennt (`cash_account_ids`, nur
+Verrechnungskonten dieser Verbindung, sonst `invalid` vor dem Anlegen); der Adapter erfährt sie
+nur als Prüfung `balance_for` über den Schlüssel. `balances` im Event enthält nur diese.
 
 **Batch, nur auf Wunsch:** `src/main.py` (Profil `run`, `make docker-run`) startet dieselbe Kette
 im Prozess (`va_platform.bus.InProcessBus`). `src/composition.py` verdrahtet sie mit denselben

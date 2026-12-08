@@ -13,7 +13,8 @@ Seit D6.4 die News je Depot (``depots.news``) und die Marke "gelesen bis" (``dep
 
 Seit D9.3b die Verknuepfung mit einem Depotkonto der Bank (``depots.bank_link``); jedes Depot
 traegt sie (``bank_link``), der Export alle ihre Zeilen, ein Stand von der Bank seinen Zeitpunkt
-(``as_of``).
+(``as_of``). Seit D9.3c mit dem Verrechnungskonto als Kasse; ``depots.cash_accounts`` nennt dem
+web-api vor einem Abruf die eingeschalteten Verrechnungskonten einer Verbindung.
 
 Fehler gehen als Antwort zurueck: ``not_found`` (kein Depot dieses Nutzers), ``archived``,
 ``invalid`` (Eingabe), ``conflict`` mit der neuesten Version (beim Depotkonto ohne Version: es
@@ -64,6 +65,7 @@ from va_contracts.rpc.v1 import (
     DEPOTS_ANALYSIS,
     DEPOTS_ARCHIVE,
     DEPOTS_BANK_LINK,
+    DEPOTS_CASH_ACCOUNTS,
     DEPOTS_COMPARISON,
     DEPOTS_CREATE,
     DEPOTS_EXPORT,
@@ -89,6 +91,7 @@ from va_contracts.rpc.v1 import (
     NEWS_READ,
     SECURITY_NEWS,
     TARGET_SAVE,
+    CashAccountsReplyV1,
     DepotAnalysisReplyV1,
     DepotComparisonReplyV1,
     DepotExportReplyV1,
@@ -127,6 +130,7 @@ if TYPE_CHECKING:
     from va_contracts.bank import HoldingsStatementV1
     from va_contracts.rpc.v1 import (
         BankLinkRequestV1,
+        CashAccountsRequestV1,
         ComparisonRequestV1,
         DepotCreateRequestV1,
         DepotExportRequestV1,
@@ -686,6 +690,14 @@ def handlers(
             ),
         )
 
+    def cash_accounts(request: CashAccountsRequestV1) -> CashAccountsReplyV1:
+        return _guarded(
+            CashAccountsReplyV1,
+            lambda: CashAccountsReplyV1(
+                account_ids=service.cash_accounts(request.user_id, request.connection_id)
+            ),
+        )
+
     def archive(request: DepotRefRequestV1) -> DepotReplyV1:
         return _guarded(
             DepotReplyV1,
@@ -824,6 +836,7 @@ def handlers(
         DEPOTS_ARCHIVE: archive,
         DEPOTS_RESTORE: restore,
         DEPOTS_BANK_LINK: bank_link,
+        DEPOTS_CASH_ACCOUNTS: cash_accounts,
         HOLDINGS_GET: holdings,
         HOLDINGS_SAVE: save,
         HOLDINGS_HISTORY: history,

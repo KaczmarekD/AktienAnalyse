@@ -169,9 +169,10 @@ class DepotArchived(Exception):
 class DepotConflict(Exception):
     """Der Depotstand ist nicht mehr der aus ``If-Match`` (409); ``newest`` ist der neueste."""
 
-    def __init__(self, newest: int | None) -> None:
+    def __init__(self, newest: int | None, message: str = "") -> None:
         super().__init__(f"neuester Depotstand: {newest}")
         self.newest = newest
+        self.message = message  # D9.3c: der Grund laut portfolio
 
 
 class DepotInvalid(ValueError):
@@ -179,7 +180,8 @@ class DepotInvalid(ValueError):
 
 
 class DepotAccountLinked(Exception):
-    """D9.3b: Das Depotkonto haengt schon an einem anderen Depot des Nutzers (409)."""
+    """D9.3b: Das Depotkonto haengt schon an einem anderen Depot des Nutzers (409), seit D9.3c
+    ebenso das Verrechnungskonto als Kasse; der Text sagt, welches."""
 
 
 class DepotDirectory(Protocol):
@@ -239,6 +241,10 @@ class DepotDirectory(Protocol):
         account_id: int | None,
         cash_account_id: int | None,
     ) -> DepotV1: ...
+
+    # D9.3c: die Verrechnungskonten der Verbindung, die ein aktives Depot als Kasse eingeschaltet
+    # hat (vor dem Start eines Abrufs)
+    def cash_accounts(self, user_id: int, connection_id: int) -> list[int]: ...
 
     # D8.4: Bestand aus einer Datei in fremdem Format (gelesen von depot-gateway)
     def preview_statement(
@@ -367,7 +373,8 @@ class BankGateway(Protocol):
     Seit D9.3a die Abrufe: ``start_sync`` mit der PIN (nur als ``SecretStr``, nie gespeichert),
     ``sync`` (Stand mit Bild der Freigabe), ``answer_sync`` (TAN oder „freigegeben“) und
     ``cancel_sync``. Wirft dazu ``BankSyncNotFound``, ``BankSyncConflict`` und
-    ``BankSyncLimited``."""
+    ``BankSyncLimited``. Seit D9.3c nennt ``start_sync`` die Verrechnungskonten, deren Saldo der
+    Abruf holen soll."""
 
     def sources(self) -> list[SourceInfoV1]: ...
 
@@ -389,7 +396,14 @@ class BankGateway(Protocol):
 
     def export(self, user_id: int) -> list[BankConnectionExportV1]: ...
 
-    def start_sync(self, user_id: int, connection_id: int, *, pin: SecretStr) -> BankSyncV1: ...
+    def start_sync(
+        self,
+        user_id: int,
+        connection_id: int,
+        *,
+        pin: SecretStr,
+        cash_account_ids: Sequence[int] = (),
+    ) -> BankSyncV1: ...
 
     def sync(self, user_id: int, sync_id: str) -> BankSyncV1: ...
 

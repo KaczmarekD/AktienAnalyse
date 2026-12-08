@@ -1,0 +1,22 @@
+{
+  "description": "D9.3c: die eingeschalteten Verrechnungskonten einer Bankverbindung (``cash_account_id``\nder aktiven Depots des Nutzers, die mit ihr verknuepft sind). Das web-api fragt vor dem\nStart eines Abrufs; nur fuer sie holt depot-gateway den Saldo.",
+  "properties": {
+    "connection_id": {
+      "maximum": 9223372036854775807,
+      "minimum": 1,
+      "title": "Connection Id",
+      "type": "integer"
+    },
+    "user_id": {
+      "minimum": 1,
+      "title": "User Id",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "user_id",
+    "connection_id"
+  ],
+  "title": "CashAccountsRequestV1",
+  "type": "object"
+}

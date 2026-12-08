@@ -12,7 +12,9 @@ Das Verhalten hängt vom Anmeldenamen ab:
 - Sonst: Freigabe in der App mit Nachfragen im Abstand ``POLL``; die ersten ``PENDING_POLLS``
   Nachfragen sind „noch offen“, dann kommt der Bestand.
 
-Der Bestand: zwei Depots mit festen Nummern und DAX-Titeln mit Einstand, Stand heute.
+Der Bestand: zwei Depots mit festen Nummern und DAX-Titeln mit Einstand, Stand heute. Seit
+D9.3c dazu ein Girokonto (``GIRO``) als Verrechnungskonto; seinen Saldo ``BALANCE`` liefert er
+nur, wenn ``SyncRequest.balance_for`` ihn will.
 """
 
 from __future__ import annotations
@@ -26,6 +28,7 @@ from zoneinfo import ZoneInfo
 
 from va_contracts.bank import HoldingsStatementV1, SourceInfoV1, StatementHoldingV1
 from va_depot_gateway.application.ports import (
+    CashBalance,
     Challenge,
     ChallengeAnswer,
     HoldingsResult,
@@ -41,7 +44,7 @@ if TYPE_CHECKING:
 
     from va_depot_gateway.adapters.state import StateCipher
 
-__all__ = ["FAKE_BANK", "FAKE_PIN", "FAKE_TAN", "FakeBankSource"]
+__all__ = ["BALANCE", "FAKE_BANK", "FAKE_PIN", "FAKE_TAN", "GIRO", "FakeBankSource"]
 
 FAKE_BANK: Final = "fake-bank"
 FAKE_PIN: Final = "12345"
@@ -49,6 +52,8 @@ FAKE_TAN: Final = "654321"
 POLL: Final = timedelta(seconds=1)
 PENDING_POLLS: Final = 2
 DEPOTS: Final = ("1234567890", "9876543210")
+GIRO: Final = "5544336677"  # das Verrechnungskonto (D9.3c)
+BALANCE: Final = Decimal("2345.67")  # sein Saldo in EUR
 _HOLDINGS: Final = (
     (
         ("DE0007164600", "SAP SE", 10, "230.50", 1800),
@@ -76,6 +81,7 @@ def _today() -> date:
 class _Dialog:
     mode: Mode
     challenge: Challenge
+    balance_for: Callable[[str], bool] | None = None
     polls: int = 0
 
 
@@ -114,7 +120,7 @@ class FakeBankSource:
             poll = POLL if mode == "decoupled" else None
             challenge = Challenge(kind="decoupled", text=TEXTS["decoupled"], poll=poll)
         with self._lock:
-            self._dialogs[handle.sync_id] = _Dialog(mode, challenge)
+            self._dialogs[handle.sync_id] = _Dialog(mode, challenge, request.balance_for)
         return challenge
 
     def resume(self, handle: SyncHandle, answer: ChallengeAnswer | None) -> SyncStep:
@@ -129,18 +135,18 @@ class FakeBankSource:
                 del self._dialogs[handle.sync_id]
                 if tan.reveal() != FAKE_TAN:
                     return SyncFailed(reason="auth", text=TEXTS["tan"])
-                return self._result()
+                return self._result(dialog.balance_for)
             if dialog.mode == "decoupled" and dialog.polls < PENDING_POLLS:
                 dialog.polls += 1
                 return dialog.challenge
             del self._dialogs[handle.sync_id]
-        return self._result()
+        return self._result(dialog.balance_for)
 
     def cancel(self, handle: SyncHandle) -> None:
         with self._lock:
             self._dialogs.pop(handle.sync_id, None)
 
-    def _result(self) -> HoldingsResult:
+    def _result(self, balance_for: Callable[[str], bool] | None = None) -> HoldingsResult:
         today = self._today()
         statements = tuple(
             HoldingsStatementV1(
@@ -162,8 +168,11 @@ class FakeBankSource:
             )
             for number, holdings in zip(DEPOTS, _HOLDINGS, strict=True)
         )
+        wanted = balance_for is not None and balance_for(GIRO)
         return HoldingsResult(
             statements=statements,
             state=self._cipher.seal(b"fake-bank-state"),
             account_numbers=DEPOTS,
+            cash_numbers=(GIRO,),
+            balances=(CashBalance(GIRO, "EUR", BALANCE),) if wanted else (),
         )

@@ -19,6 +19,40 @@
       "title": "FetchedAccountV1",
       "type": "object"
     },
+    "FetchedBalanceV1": {
+      "description": "D9.3c: der gebuchte Saldo eines Verrechnungskontos (``bank.account`` der Art ``cash``),\nSoll negativ, in der Waehrung, die die Bank nennt.",
+      "properties": {
+        "account_id": {
+          "minimum": 1,
+          "title": "Account Id",
+          "type": "integer"
+        },
+        "amount": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "pattern": "^(?!^[-+.]*$)[+-]?0*(?:\\d{0,12}|(?=[\\d.]{1,21}0*$)\\d{0,12}\\.\\d{0,8}0*$)",
+              "type": "string"
+            }
+          ],
+          "title": "Amount"
+        },
+        "currency": {
+          "pattern": "^[A-Z]{3}$",
+          "title": "Currency",
+          "type": "string"
+        }
+      },
+      "required": [
+        "account_id",
+        "currency",
+        "amount"
+      ],
+      "title": "FetchedBalanceV1",
+      "type": "object"
+    },
     "HoldingsStatementV1": {
       "description": "Der Bestand eines Depots aus einer Quelle, normiert (BANK-02).\n\n``as_of``: Stand laut Quelle. ``warnings``: Hinweise wie „Einstand für 2 Posten nicht\nlesbar“. Hoechstens ``MAX_LINES`` Positionen und abgelehnte Zeilen wie beim eigenen Format.\n\n``bond_nominal_per_piece``: Fuehrt die Quelle Anleihen in Stueck statt im Nennwert, der\nNennwert je Stueck (Portfolio Performance: 100, Kurs in Prozent). Welche Position eine\nAnleihe ist, weiss die Quelle nicht immer; portfolio rechnet sie mit seinen Stammdaten um.",
       "properties": {
@@ -428,7 +462,7 @@
       "type": "object"
     }
   },
-  "description": "depot-gateway -> portfolio (D9.3a, privat): die Bestaende eines Abrufs bei der Bank.\n\nUeber ``priv.va.`` (Stream ``VA_PRIVATE``, nur im Speicher, 24 h): Mengen und Werte sind\npersoenlich. Ohne Outbox, sonst laegen sie dauerhaft im Schema ``bank``. Die Depotnummern\nnur maskiert, ``account_id`` verweist auf ``bank.account``. Je verknuepftem Depot macht\nportfolio daraus einen Depotstand mit Herkunft ``bank`` (D9.3b).",
+  "description": "depot-gateway -> portfolio (D9.3a, privat): die Bestaende eines Abrufs bei der Bank.\n\nUeber ``priv.va.`` (Stream ``VA_PRIVATE``, nur im Speicher, 24 h): Mengen und Werte sind\npersoenlich. Ohne Outbox, sonst laegen sie dauerhaft im Schema ``bank``. Die Depotnummern\nnur maskiert, ``account_id`` verweist auf ``bank.account``. Je verknuepftem Depot macht\nportfolio daraus einen Depotstand mit Herkunft ``bank`` (D9.3b). ``balances`` (D9.3c): die\nSalden der Verrechnungskonten, die der Start des Abrufs nannte; mit Schalter ersetzt einer\ndie Kasse des Depots.",
   "properties": {
     "accounts": {
       "items": {
@@ -437,6 +471,14 @@
       "maxItems": 20,
       "minItems": 1,
       "title": "Accounts",
+      "type": "array"
+    },
+    "balances": {
+      "items": {
+        "$ref": "#/$defs/FetchedBalanceV1"
+      },
+      "maxItems": 20,
+      "title": "Balances",
       "type": "array"
     },
     "connection_id": {

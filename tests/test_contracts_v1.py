@@ -429,7 +429,7 @@ def _bank_sync_progressed() -> Contract:
 def _holdings_fetched() -> Contract:
     """D9.3a: der Bestand eines Depotkontos aus dem Abruf, die Nummer nur maskiert."""
     from va_contracts.bank import HoldingsStatementV1, StatementHoldingV1
-    from va_contracts.events.v1 import FetchedAccountV1, HoldingsFetchedV1
+    from va_contracts.events.v1 import FetchedAccountV1, FetchedBalanceV1, HoldingsFetchedV1
 
     statement = HoldingsStatementV1(
         source="dkb-fints",
@@ -454,6 +454,7 @@ def _holdings_fetched() -> Contract:
         source="dkb-fints",
         fetched_at=datetime(2026, 12, 6, 18, 1, tzinfo=UTC),
         accounts=[FetchedAccountV1(account_id=5, statement=statement)],
+        balances=[FetchedBalanceV1(account_id=6, currency="EUR", amount=Decimal("1234.56"))],
     )
 
 
@@ -1303,3 +1304,39 @@ class TestAlertRaised:
         assert ALERT_RAISED.max_age == timedelta(hours=24)
         assert ALERT_RAISED.subject == "va.portfolio.alert.raised"
         assert not ALERT_RAISED.private
+
+
+class TestFetchedBalances:
+    """D9.3c: die Salden der Verrechnungskonten im Abruf, additiv."""
+
+    def test_an_event_without_balances_still_reads(self):
+        from va_contracts.events.v1 import HoldingsFetchedV1
+
+        event = _holdings_fetched()
+        assert isinstance(event, HoldingsFetchedV1)
+        raw = event.model_dump(mode="json")
+        del raw["balances"]
+        assert HoldingsFetchedV1.model_validate(raw).balances == []
+
+    @pytest.mark.parametrize(
+        "changes",
+        [
+            {"currency": "eur"},
+            {"currency": "EURO"},
+            {"amount": "NaN"},
+            {"amount": "1.123456789"},
+            {"account_id": 0},
+        ],
+    )
+    def test_invalid_balances(self, changes):
+        from va_contracts.events.v1 import FetchedBalanceV1
+
+        data = {"account_id": 6, "currency": "EUR", "amount": "10"} | changes
+        with pytest.raises(ValidationError):
+            FetchedBalanceV1.model_validate(data)
+
+    def test_a_debit_is_negative(self):
+        from va_contracts.events.v1 import FetchedBalanceV1
+
+        balance = FetchedBalanceV1(account_id=6, currency="EUR", amount=Decimal("-50.25"))
+        assert FetchedBalanceV1.model_validate_json(balance.model_dump_json()) == balance

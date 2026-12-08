@@ -5,6 +5,8 @@
   ``rate_limited`` (drei je Stunde), ``invalid`` (keine angebotene Bank), ``internal`` mit
   festem Text und im Log nur dem Typ der Ausnahme.
 - PIN und TAN kommen als ``SecretStr``, gehen als ``Secret`` weiter und stehen in keiner Antwort.
+- D9.3c: Der Start nennt die Verrechnungskonten, deren Saldo er holt; ein fremdes Konto oder eines
+  anderer Art ist ``invalid``.
 """
 
 from __future__ import annotations
@@ -58,8 +60,20 @@ class World:
         while self.tasks:
             self.tasks.pop(0)()
 
-    def start(self, connection_id: int, *, user: int = ANNA, pin: str = FAKE_PIN):
-        request = BankSyncStartRequestV1(user_id=user, connection_id=connection_id, pin=pin)  # pyright: ignore[reportArgumentType]
+    def start(
+        self,
+        connection_id: int,
+        *,
+        user: int = ANNA,
+        pin: str = FAKE_PIN,
+        cash: list[int] | None = None,
+    ):
+        request = BankSyncStartRequestV1(
+            user_id=user,
+            connection_id=connection_id,
+            pin=pin,  # pyright: ignore[reportArgumentType]
+            cash_account_ids=cash or [],
+        )
         return self.rpc.start(request)
 
 
@@ -84,7 +98,11 @@ def test_a_whole_sync_with_tan(world):
     done = world.rpc.status(BankSyncRefRequestV1(user_id=ANNA, sync_id=sync_id))
     assert done.sync is not None
     assert done.sync.state == "done"
-    assert [a.masked for a in done.sync.accounts] == ["…7890", "…3210"]
+    assert [(a.masked, a.kind) for a in done.sync.accounts] == [
+        ("…7890", "depot"),
+        ("…3210", "depot"),
+        ("…6677", "cash"),
+    ]
     for text in (reply.model_dump_json(), status.model_dump_json(), done.model_dump_json()):
         assert FAKE_PIN not in text
         assert FAKE_TAN not in text
@@ -160,3 +178,22 @@ def test_an_internal_error_names_only_its_type(world, caplog, monkeypatch):
     assert "RuntimeError" in caplog.text
     assert FAKE_PIN not in caplog.text
     assert "INSERT" not in caplog.text
+
+
+def test_only_cash_accounts_of_the_connection(world):
+    """D9.3c: Den Saldo nur fuer ein Verrechnungskonto dieser Verbindung."""
+    connection_id = world.connection(login="anna-manual")
+    first = world.start(connection_id)
+    assert first.sync is not None
+    world.run()
+    world.rpc.answer(BankSyncAnswerRequestV1(user_id=ANNA, sync_id=first.sync.sync_id))
+    world.run()
+    accounts = {a.kind: a.id for a in world.store.accounts(connection_id)}
+    error = world.start(connection_id, cash=[accounts["depot"]]).error
+    assert error is not None
+    assert (error.code, error.message) == (
+        "invalid",
+        "Kein Verrechnungskonto dieser Bankverbindung",
+    )
+    reply = world.start(connection_id, cash=[accounts["cash"]])
+    assert reply.error is None

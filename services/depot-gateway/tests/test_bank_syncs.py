@@ -11,6 +11,9 @@ Adapter laufen erst, wenn der Test sie ausfuehrt (``Tasks``), wie im Dienst im H
   ``HoldingsFetchedV1`` gesendet; scheitert das, ist der Abruf gescheitert.
 - Jeder Zustand als ``sync_event`` und als Fortschritt an den Besitzer, ohne Bild und ohne PIN.
 - PIN und TAN stehen nirgends: nicht im Log, nicht im Speicher, nicht in Events oder Texten.
+- D9.3c: Girokonten kommen als Konten der Art ``cash`` in den Speicher. Den Saldo fragt der
+  Adapter nur für die Verrechnungskonten, die der Start nennt; ein fremdes Konto oder eines
+  anderer Art lehnt der Start ab. Im Event nur Salden dieser Konten, lesbar und je Konto einmal.
 """
 
 from __future__ import annotations
@@ -19,17 +22,20 @@ import logging
 import threading
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 
 import pytest
 from cryptography.fernet import Fernet
 
 from va_contracts.bank import SourceInfoV1
-from va_contracts.events.v1 import BankSyncProgressedV1, HoldingsFetchedV1
+from va_contracts.events.v1 import BankSyncProgressedV1, FetchedBalanceV1, HoldingsFetchedV1
 from va_depot_gateway.adapters.fake import (
+    BALANCE,
     DEPOTS,
     FAKE_BANK,
     FAKE_PIN,
     FAKE_TAN,
+    GIRO,
     PENDING_POLLS,
     FakeBankSource,
 )
@@ -37,6 +43,7 @@ from va_depot_gateway.adapters.memory import MemoryConnectionStore
 from va_depot_gateway.adapters.state import StateCipher
 from va_depot_gateway.application.bank_syncs import RATE_LIMIT, RATE_WINDOW, BankSyncs
 from va_depot_gateway.application.ports import (
+    CashBalance,
     Challenge,
     ChallengeAnswer,
     HoldingsResult,
@@ -143,8 +150,8 @@ class World:
             check=lambda _: None,
         )
 
-    def start(self, connection_id: int, *, user: int = ANNA, pin: str = FAKE_PIN):
-        return self.syncs.start(user, connection_id, pin=Secret(pin))
+    def start(self, connection_id: int, *, user: int = ANNA, pin: str = FAKE_PIN, cash: tuple = ()):
+        return self.syncs.start(user, connection_id, pin=Secret(pin), cash_account_ids=cash)
 
     def poll_until_done(self, sync_id: str, *, user: int = ANNA):
         """Takt um Takt, bis der Abruf fertig ist."""
@@ -179,12 +186,18 @@ class TestStart:
         assert world.tasks.queue == []
         done = world.poll_until_done(started.sync_id)
         assert done.state == "done"
-        assert [a.masked for a in done.accounts] == ["…7890", "…3210"]
+        assert [a.masked for a in done.accounts] == ["…7890", "…3210", "…6677"]
         assert world.sent.states() == ["started", "challenge", "done"]
-        # gespeichert: Zustand (verschluesselt) und die Konten, beide nur einmal je Nummer
+        # gespeichert: Zustand (verschluesselt) und die Konten, beide nur einmal je Nummer;
+        # das Girokonto als Verrechnungskonto (D9.3c), ohne Saldo
         assert CIPHER.open(world.store.state(connection.id) or b"") == b"fake-bank-state"
-        accounts = world.store.accounts(connection.id)
-        assert [(a.masked, a.kind) for a in accounts] == [("…7890", "depot"), ("…3210", "depot")]
+        stored = world.store.accounts(connection.id)
+        assert [(a.masked, a.kind) for a in stored] == [
+            ("…7890", "depot"),
+            ("…3210", "depot"),
+            ("…6677", "cash"),
+        ]
+        accounts = [a for a in stored if a.kind == "depot"]
         [event] = world.sent.holdings
         assert (event.sync_id, event.user_id, event.connection_id, event.source) == (
             started.sync_id,
@@ -203,6 +216,7 @@ class TestStart:
             "challenge",
             "done",
         ]
+        assert event.balances == []  # ohne Verrechnungskonto im Start kein Saldo
 
     def test_the_next_sync_knows_its_accounts(self, world):
         connection = world.connection()
@@ -211,7 +225,7 @@ class TestStart:
         second = world.start(connection.id)
         done = world.poll_until_done(second.sync_id)
         assert [a.id for a in done.accounts] == [a.id for a in world.store.accounts(connection.id)]
-        assert len(world.store.accounts(connection.id)) == len(DEPOTS)
+        assert len(world.store.accounts(connection.id)) == len(DEPOTS) + 1
         ids = [[a.account_id for a in e.accounts] for e in world.sent.holdings]
         assert ids[0] == ids[1]
 
@@ -656,6 +670,134 @@ class TestSecrets:
             for secret in pins:
                 assert secret not in text
             assert DEPOTS[0] not in text  # nur maskiert
+            assert GIRO not in text
+
+
+class TestCash:
+    """D9.3c: Verrechnungskonten und ihr Saldo."""
+
+    @staticmethod
+    def _cash(world: World, connection_id: int) -> int:
+        """Das Verrechnungskonto nach einem ersten Abruf (der noch keine Konten kennt)."""
+        started = world.start(connection_id)
+        assert world.poll_until_done(started.sync_id).state == "done"
+        [cash] = [a for a in world.store.accounts(connection_id) if a.kind == "cash"]
+        return cash.id
+
+    def test_the_balance_only_for_the_named_account(self, world):
+        connection = world.connection()
+        cash = self._cash(world, connection.id)
+        started = world.start(connection.id, cash=(cash,))
+        assert world.poll_until_done(started.sync_id).state == "done"
+        first, second = world.sent.holdings
+        assert first.balances == []
+        assert second.balances == [
+            FetchedBalanceV1(account_id=cash, currency="EUR", amount=BALANCE)
+        ]
+        # die Depots wie immer, das Verrechnungskonto ist kein Bestand
+        assert [a.statement.account_ref for a in second.accounts] == ["…7890", "…3210"]
+        assert len(world.store.accounts(connection.id)) == len(DEPOTS) + 1
+
+    @pytest.mark.parametrize("which", ["depot", "unknown", "other_connection"])
+    def test_only_a_cash_account_of_this_connection(self, world, which):
+        connection = world.connection()
+        cash = self._cash(world, connection.id)
+        other = world.connection(login="anna2")
+        other_cash = self._cash(world, other.id)
+        account_id = {
+            "depot": world.store.accounts(connection.id)[0].id,
+            "unknown": 999,
+            "other_connection": other_cash,
+        }[which]
+        with pytest.raises(ConnectionRejected, match="Verrechnungskonto"):
+            world.start(connection.id, cash=(cash, account_id))
+        # abgelehnt, bevor der Abruf angelegt ist: zaehlt nicht gegen RATE_LIMIT
+        for _ in range(RATE_LIMIT - 1):
+            started = world.start(connection.id, cash=(cash,))
+            assert world.poll_until_done(started.sync_id).state == "done"
+
+    def test_twice_the_same_account_asks_once(self, world):
+        connection = world.connection()
+        cash = self._cash(world, connection.id)
+        started = world.start(connection.id, cash=(cash, cash))
+        world.poll_until_done(started.sync_id)
+        assert len(world.sent.holdings[-1].balances) == 1
+
+    def test_the_adapter_learns_only_the_wanted_numbers(self):
+        wanted: list[bool] = []
+
+        def asked(request: SyncRequest) -> None:
+            wants = request.balance_for
+            numbers = ("111", "222", DEPOTS[0])
+            wanted.extend([False] if wants is None else [wants(n) for n in numbers])
+
+        source = _Fixed(
+            HoldingsResult(
+                statements=FakeBankSource(CIPHER)._result().statements[:1],
+                account_numbers=DEPOTS[:1],
+                cash_numbers=("111", "222"),
+            ),
+            asked=asked,
+        )
+        world = World(sources=[source])
+        connection = world.connection(source="fixed-bank")
+        started = world.start(connection.id)
+        world.tasks.run()
+        assert world.syncs.status(ANNA, started.sync_id).state == "done"
+        assert wanted == [False]  # ohne Verrechnungskonto keine Frage
+        ids = {a.masked: a.id for a in world.store.accounts(connection.id) if a.kind == "cash"}
+        assert set(ids) == {"…111", "…222"}
+        world.start(connection.id, cash=(ids["…222"],))
+        world.tasks.run()
+        assert wanted == [False, False, True, False]
+        assert "111" not in repr(source)
+
+    def test_balances_only_for_what_was_asked(self):
+        """Liefert ein Adapter mehr Salden, als der Start wollte, gehen nur diese hinaus;
+        unlesbare (Waehrung, Betrag) fehlen, der Abruf nicht."""
+        balances = (
+            CashBalance("111", "EUR", Decimal("10.5")),
+            CashBalance("222", "EUR", Decimal(7)),
+            CashBalance("333", "eur", Decimal(1)),
+            CashBalance("444", "EUR", Decimal("NaN")),
+        )
+        source = _Fixed(
+            HoldingsResult(
+                statements=FakeBankSource(CIPHER)._result().statements[:1],
+                account_numbers=DEPOTS[:1],
+                cash_numbers=("111", "222", "333", "444"),
+                balances=balances,
+            )
+        )
+        world = World(sources=[source])
+        connection = world.connection(source="fixed-bank")
+        started = world.start(connection.id)
+        world.tasks.run()
+        assert world.syncs.status(ANNA, started.sync_id).state == "done"
+        assert world.sent.holdings[0].balances == []
+        ids = {a.masked: a.id for a in world.store.accounts(connection.id) if a.kind == "cash"}
+        world.start(connection.id, cash=(ids["…111"], ids["…333"], ids["…444"]))
+        world.tasks.run()
+        assert world.sent.holdings[1].balances == [
+            FetchedBalanceV1(account_id=ids["…111"], currency="EUR", amount=Decimal("10.5"))
+        ]
+
+    def test_a_cash_number_that_is_also_a_depot(self):
+        """Nennt die Bank dieselbe Nummer als Depot und Girokonto, bleibt es das Depot."""
+        source = _Fixed(
+            HoldingsResult(
+                statements=FakeBankSource(CIPHER)._result().statements[:1],
+                account_numbers=DEPOTS[:1],
+                cash_numbers=(DEPOTS[0], "222", "222"),
+            )
+        )
+        world = World(sources=[source])
+        connection = world.connection(source="fixed-bank")
+        started = world.start(connection.id)
+        world.tasks.run()
+        assert world.syncs.status(ANNA, started.sync_id).state == "done"
+        accounts = world.store.accounts(connection.id)
+        assert [(a.masked, a.kind) for a in accounts] == [("…7890", "depot"), ("…222", "cash")]
 
 
 class _Paced:
@@ -685,15 +827,20 @@ class _Paced:
 
 
 class _Fixed:
-    """Eine Bank, die ohne Freigabe sofort ``result`` liefert."""
+    """Eine Bank, die ohne Freigabe sofort ``result`` liefert; ``asked`` sieht die Anfrage."""
 
-    def __init__(self, result: HoldingsResult) -> None:
+    def __init__(
+        self, result: HoldingsResult, *, asked: Callable[[SyncRequest], object] | None = None
+    ) -> None:
         self.info = SourceInfoV1(
             id="fixed-bank", name="Fix", kind="bank", auth="pin_tan", capabilities=["holdings"]
         )
         self._result = result
+        self._asked = asked
 
     def start(self, handle: SyncHandle, request: SyncRequest) -> SyncStep:
+        if self._asked is not None:
+            self._asked(request)
         return self._result
 
     def resume(self, handle: SyncHandle, answer: ChallengeAnswer | None) -> SyncStep:

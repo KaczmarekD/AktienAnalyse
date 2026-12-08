@@ -1,7 +1,7 @@
 """Bankverbindungen im Speicher (D9.1): fuer Tests, Verhalten wie ``PostgresConnectionStore``.
 
 Nur anfuegen wie im Schema ``bank``: Name, Status und Zustand sind je die juengste Zeile. Seit
-D9.3a mit den Abrufen (Port ``SyncStore``).
+D9.3a mit den Abrufen (Port ``SyncStore``), seit D9.3c mit Verrechnungskonten.
 """
 
 from __future__ import annotations
@@ -21,7 +21,7 @@ from ..domain.connections import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Collection, Sequence
     from datetime import datetime
 
     from va_contracts.bank import AccountKind, SyncState
@@ -182,7 +182,7 @@ class MemoryConnectionStore:
         connection_id: int,
         *,
         state: bytes | None,
-        accounts: Sequence[tuple[str, str]],
+        accounts: Sequence[tuple[str, str, AccountKind]],
         at: datetime,
     ) -> list[Account] | None:
         with self._lock:
@@ -192,14 +192,22 @@ class MemoryConnectionStore:
             if state is not None:
                 row.states.append(state)
             found = []
-            for key, masked in accounts:
+            for key, masked, kind in accounts:
                 account = self._keys.get((connection_id, key))
                 if account is None:
-                    account = Account(len(self._accounts) + 1, connection_id, masked, "depot", at)
+                    account = Account(len(self._accounts) + 1, connection_id, masked, kind, at)
                     self._accounts.append(account)
                     self._keys[connection_id, key] = account
                 found.append(account)
             return found
+
+    def cash_keys(self, connection_id: int, account_ids: Collection[int]) -> dict[int, str]:
+        with self._lock:
+            return {
+                account.id: key
+                for (owner, key), account in self._keys.items()
+                if owner == connection_id and account.kind == "cash" and account.id in account_ids
+            }
 
     def events(self, sync_id: str) -> list[SyncEvent]:
         """Fuer Tests: die gespeicherten Zustaende eines Abrufs."""

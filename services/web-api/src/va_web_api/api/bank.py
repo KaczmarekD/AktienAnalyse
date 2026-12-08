@@ -23,11 +23,15 @@ depot-gateway liest Bestaende aus Dateien in fremdem Format, ab D9 auch von Bank
   Eine echte Bank nur ueber HTTPS (NUT-07): Ohne ``WEB_API_COOKIE_SECURE`` (das Cookie nur ueber
   HTTPS) startet ein Abruf nur bei der Testbank, sonst 403. Das Schema der Anfrage sieht das
   web-api nicht, nginx hinter dem Reverse-Proxy von DSM meldet ``http``.
+- Seit D9.3c fragt der Start portfolio nach den Verrechnungskonten der Verbindung, die ein Depot
+  als Kasse eingeschaltet hat, und gibt sie depot-gateway mit: Nur fuer sie holt er den Saldo.
+  Ohne portfolio startet der Abruf ohne Kasse.
 """
 
 from __future__ import annotations
 
 import base64
+import logging
 from collections.abc import Callable
 from typing import Annotated, Any
 
@@ -68,6 +72,8 @@ from ..ports import (
 )
 from .auth import DepotOwner, Settings
 from .deps import NOT_FOUND, not_found
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(tags=["bank"])
 
@@ -175,10 +181,15 @@ def _guarded[T](work: Callable[[], T]) -> T:
 
 
 def check_depot_account(
-    request: Request, user_id: int, connection_id: int, account_id: int
+    request: Request,
+    user_id: int,
+    connection_id: int,
+    account_id: int,
+    cash_account_id: int | None = None,
 ) -> None:
     """D9.3b: Verbindung und Depotkonto gehoeren dem Nutzer (depot-gateway prueft den Besitz).
-    Fremd oder unbekannt 404, beendet 409, kein Depotkonto dieser Verbindung 422."""
+    Fremd oder unbekannt 404, beendet 409, kein Depotkonto dieser Verbindung 422. D9.3c: ebenso
+    das Verrechnungskonto, ein Konto der Art ``cash`` derselben Verbindung (sonst 422)."""
     gateway = _gateway(request)
     connections = _guarded(lambda: gateway.connections(user_id))
     connection = next((c for c in connections if c.id == connection_id), None)
@@ -189,6 +200,23 @@ def check_depot_account(
     accounts = _guarded(lambda: gateway.accounts(user_id, connection_id))
     if not any(a.id == account_id and a.kind == "depot" for a in accounts):
         raise HTTPException(status_code=422, detail="Kein Depotkonto dieser Bankverbindung")
+    if cash_account_id is not None and not any(
+        a.id == cash_account_id and a.kind == "cash" for a in accounts
+    ):
+        raise HTTPException(status_code=422, detail="Kein Verrechnungskonto dieser Bankverbindung")
+
+
+def _cash_accounts(request: Request, user_id: int, connection_id: int) -> list[int]:
+    """D9.3c: die Verrechnungskonten, die ein Depot des Nutzers als Kasse eingeschaltet hat.
+    Ohne portfolio keine: Der Abruf holt dann keinen Saldo, der Bestand kommt trotzdem."""
+    directory = getattr(request.app.state, "depots", None)
+    if directory is None:
+        return []
+    try:
+        return directory.cash_accounts(user_id, connection_id)
+    except Exception as error:  # Kasse ist Zugabe: ohne sie startet der Abruf
+        log.warning("Verrechnungskonten nicht gelesen (%s), Abruf ohne Kasse", type(error).__name__)
+        return []
 
 
 def _connection(connection: BankConnectionV1) -> BankConnection:
@@ -288,6 +316,7 @@ def _test_bank_only(gateway: BankGateway, user_id: int, connection_id: int) -> N
 
 @router.post("/bank/connections/{connection_id}/syncs", status_code=202, responses=START)
 def start_sync(
+    request: Request,
     user: DepotOwner,
     gateway: Gateway,
     settings: Settings,
@@ -297,10 +326,16 @@ def start_sync(
     """Startet einen Abruf mit der PIN (BANK-06). Die Antwort kommt sofort, der Abruf laeuft in
     depot-gateway weiter; seinen Stand meldet der WebSocket an ``user:<id>``, sonst
     ``GET /bank/syncs/{id}``. Die PIN wird nie gespeichert. Ein zweiter Abruf derselben
-    Verbindung ist 409, mehr als drei je Stunde 429 (BANK-14)."""
+    Verbindung ist 409, mehr als drei je Stunde 429 (BANK-14). Den Saldo eines
+    Verrechnungskontos holt er nur, wenn ein Depot ihn als Kasse eingeschaltet hat (D9.3c)."""
     if not settings.cookie_secure:
         _test_bank_only(gateway, user.id, connection_id)
-    return _sync(_guarded(lambda: gateway.start_sync(user.id, connection_id, pin=body.pin)))
+    cash = _cash_accounts(request, user.id, connection_id)
+    return _sync(
+        _guarded(
+            lambda: gateway.start_sync(user.id, connection_id, pin=body.pin, cash_account_ids=cash)
+        )
+    )
 
 
 @router.get("/bank/syncs/{sync_id}", responses=SYNC)

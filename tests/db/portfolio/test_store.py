@@ -196,17 +196,26 @@ class TestSnapshots:
         assert (newest.version, newest.diff.changed, first.diff.added) == (2, 1, 1)
 
 
-CONNECTION, ACCOUNT, SECOND = 7, 11, 12
+CONNECTION, ACCOUNT, SECOND, CASH = 7, 11, 12, 13
 SYNC = "a1" * 16
 
 
 class TestBankLinks:
-    def _link(self, store, depot_id: int, account: int | None, *, at=T0, owner: int = ANNA):
+    def _link(
+        self,
+        store,
+        depot_id: int,
+        account: int | None,
+        *,
+        at=T0,
+        owner: int = ANNA,
+        cash: int | None = None,
+    ):
         link = BankLink(
             depot_id=depot_id,
             connection_id=None if account is None else CONNECTION,
             account_id=account,
-            cash_account_id=None,
+            cash_account_id=cash,
             at=at,
             created_by=owner,
         )
@@ -253,6 +262,21 @@ class TestBankLinks:
         self._link(store, ben.id, ACCOUNT, owner=BEN)
         assert store.linked_depots(ANNA, CONNECTION, ACCOUNT) == [first.id]
         assert store.linked_depots(BEN, CONNECTION, ACCOUNT) == [ben.id]
+
+    def test_one_depot_per_cash_account_of_a_user(self, store, engine):
+        """D9.3c: Das Verrechnungskonto ist die Kasse hoechstens eines Depots des Nutzers."""
+        first, second = _depot(store), _depot(store, name="Zweites")
+        linked = self._link(store, first.id, ACCOUNT, cash=CASH)
+        assert store.bank_link(first.id) == linked
+        with pytest.raises(AccountLinked, match="Verrechnungskonto"):
+            self._link(store, second.id, SECOND, cash=CASH)
+        assert _count(engine, "depot_link") == 1
+        self._link(store, second.id, SECOND)
+        self._link(store, first.id, ACCOUNT, at=T0 + timedelta(minutes=1))  # ausgeschaltet
+        self._link(store, second.id, SECOND, cash=CASH, at=T0 + timedelta(minutes=2))
+        ben = _depot(store, owner=BEN)
+        self._link(store, ben.id, ACCOUNT, owner=BEN, cash=CASH)
+        assert _count(engine, "depot_link") == 5
 
     def test_the_database_checks_the_columns(self, store, portfolio_engine):
         depot = _depot(store)

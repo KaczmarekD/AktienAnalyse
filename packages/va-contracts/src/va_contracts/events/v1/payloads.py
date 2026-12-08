@@ -7,10 +7,11 @@ from typing import Literal, Self
 
 from pydantic import Field, model_validator
 
-from ...bank import BankSyncV1, HoldingsStatementV1, SourceId, SyncId
+from ...bank import BankSyncV1, CurrencyCode, HoldingsStatementV1, SourceId, SyncId
 from ...base import Contract, PositiveId
 from ...digest import DigestDepotV1, DigestMarketV1
 from ...news import NewsKind, NewsMatchedBy, NewsRelevance
+from ...portfolio import Amount
 from ...profile import ProfileParamsV1
 from ...reports import (
     MAX_DIGEST_ATTEMPTS,
@@ -515,13 +516,24 @@ class FetchedAccountV1(Contract):
     statement: HoldingsStatementV1
 
 
+class FetchedBalanceV1(Contract):
+    """D9.3c: der gebuchte Saldo eines Verrechnungskontos (``bank.account`` der Art ``cash``),
+    Soll negativ, in der Waehrung, die die Bank nennt."""
+
+    account_id: PositiveId
+    currency: CurrencyCode
+    amount: Amount
+
+
 class HoldingsFetchedV1(Contract):
     """depot-gateway -> portfolio (D9.3a, privat): die Bestaende eines Abrufs bei der Bank.
 
     Ueber ``priv.va.`` (Stream ``VA_PRIVATE``, nur im Speicher, 24 h): Mengen und Werte sind
     persoenlich. Ohne Outbox, sonst laegen sie dauerhaft im Schema ``bank``. Die Depotnummern
     nur maskiert, ``account_id`` verweist auf ``bank.account``. Je verknuepftem Depot macht
-    portfolio daraus einen Depotstand mit Herkunft ``bank`` (D9.3b).
+    portfolio daraus einen Depotstand mit Herkunft ``bank`` (D9.3b). ``balances`` (D9.3c): die
+    Salden der Verrechnungskonten, die der Start des Abrufs nannte; mit Schalter ersetzt einer
+    die Kasse des Depots.
     """
 
     sync_id: SyncId
@@ -530,3 +542,4 @@ class HoldingsFetchedV1(Contract):
     source: SourceId
     fetched_at: datetime
     accounts: list[FetchedAccountV1] = Field(min_length=1, max_length=MAX_FETCHED_ACCOUNTS)
+    balances: list[FetchedBalanceV1] = Field(default_factory=list, max_length=MAX_FETCHED_ACCOUNTS)

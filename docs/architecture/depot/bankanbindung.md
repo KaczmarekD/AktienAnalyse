@@ -19,7 +19,9 @@
 > Von D9: das Schema `bank` mit den Bankverbindungen (D9.1, Migration 0041,
 > [unten](#stand-d91-bankverbindungen)), der FinTS-Adapter ohne Bank (D9.2, keine Migration,
 > [unten](#stand-d92-fints-adapter-ohne-bank)), der Abruf in depot-gateway und web-api mit der
-> Testbank (D9.3a, Migration 0042, [unten](#stand-d93a-abruf-in-depot-gateway-und-web-api)).
+> Testbank (D9.3a, Migration 0042, [unten](#stand-d93a-abruf-in-depot-gateway-und-web-api)), das
+> Verknüpfen mit Depotständen aus dem Abruf (D9.3b, Migration 0043) und die Kasse vom
+> Verrechnungskonto (D9.3c, ohne Migration; beide [unten](#datenmodell-schema-bank)).
 >
 > **Schnitt vom 06.12.2026 (D9):** fünf Pakete
 > ([Implementierungsplan](../implementierungsplan.md#stufe-d9--dkb-über-fints-)). Verbindungen,
@@ -442,9 +444,9 @@ UI ─ POST /depots/{id}/import (If-Match, dieselbe Datei) ─► … ─ …sta
     der Lieferung wartet sie ab und kommt zu spät, der Abruf endet mit `done` (so antwortet
     auch der Abbruch). Die Frist für einen hängenden Adapter (`CALL_TIMEOUT`) beendet ihn
     während der Lieferung nicht. Nach dem Beenden der Verbindung speichert er nichts mehr.
-  - Eine Kasse liefert der Abruf noch nicht. Entschieden am 07.12.2026: Das Guthaben des
-    Verrechnungskontos zählt nur mit einem Schalter je Verknüpfung (standardmäßig aus) als
-    Kasse, den Saldo holt depot-gateway nur dafür (D9.3c).
+  - Entschieden am 07.12.2026: Das Guthaben des Verrechnungskontos zählt nur mit einem
+    Schalter je Verknüpfung (standardmäßig aus) als Kasse, den Saldo holt depot-gateway nur
+    dafür. Umgesetzt mit D9.3c ([unten](#datenmodell-schema-bank)).
 - **RPCs:** `bank.sync.start` (mit PIN), `.answer` (TAN oder keine), `.cancel` und `.status`
   (`SyncRpc`, signiert, je Nutzer). Die Fehlercodes:
   - `not_found`: fremd oder unbekannt
@@ -512,6 +514,38 @@ bleibt, wie sie ist; sonst ersetzt das Guthaben dieses Verrechnungskontos sie be
   Depot bei der Bank ergibt einen leeren Stand; mit abgelehnten Zeilen gibt es keinen.
 - **HIN-D02:** Ist der jüngste Stand von der Bank älter als `d02_bank_days` (30 Tage), meldet
   das Depot „Bankstand alt“; ohne Abruf seit dem Verknüpfen zählt der Tag der Verknüpfung.
+
+**Umgesetzt mit D9.3c (ohne Migration):**
+- **Verrechnungskonten:** Der FinTS-Adapter nennt die Konten der Kontoart 1 bis 9 aus den
+  Kontodaten der Bank (UPD). depot-gateway speichert sie als Konten der Art `cash` (Schlüssel
+  wie bei den Depots, ein bekanntes Konto behält seine Art), ohne Saldo. Die Testbank hat ein
+  Girokonto (`…6677`).
+- **Schalter:** `cash_account_id` beim Verknüpfen, nur mit Depotkonto. Das web-api prüft bei
+  depot-gateway, dass es ein Verrechnungskonto derselben Verbindung ist (sonst 422). portfolio
+  hält je Verrechnungskonto höchstens ein Depot des Nutzers als Kasse (409, auch ein
+  archiviertes), sonst zählte sein Saldo doppelt. Den Schalter im UI zeigt D9.4.
+- **Saldo nur für eingeschaltete Konten:** Vor dem Start eines Abrufs fragt das web-api portfolio
+  (`portfolio.depots.cash_accounts`: die Verrechnungskonten der Verbindung, die ein aktives Depot
+  des Nutzers eingeschaltet hat, höchstens 20, die kleinsten IDs) und gibt sie mit
+  `bank.sync.start` weiter (`cash_account_ids`). Ohne portfolio startet der Abruf ohne Kasse. depot-gateway
+  prüft, dass jedes ein Verrechnungskonto dieser Verbindung ist (`invalid`, vor dem Anlegen,
+  zählt also nicht gegen das Rate-Limit). Der Adapter bekommt nur eine Prüfung
+  (`SyncRequest.balance_for`), keine Liste von Nummern. Beim ersten Abruf kennt die Verbindung
+  noch keine Konten; der Saldo kommt dann mit dem nächsten.
+- **HKSAL:** Nach den Depotaufstellungen im selben Dialog, höchste Version der Bank (5 bis 7),
+  nur für Konten, die HKSAL erlauben. Gebuchter Saldo, im Soll negativ, Währung laut Bank. Lehnt
+  die Bank nur den Saldo ab, fehlt er (im Log nur der Code oder der Typ der Ausnahme von
+  python-fints), der Bestand kommt trotzdem; lehnt sie dabei Anmeldung oder Freigabe ab, sperrt
+  sie den Zugang oder bricht die Verbindung ab, endet der Abruf. Verlangt die Bank für den Saldo
+  eine eigene Freigabe, setzt python-fints nach ihr über eine Methode des Clients fort
+  (`_Client._hisal_segments`). HKSAL 7 nennt das Konto mit IBAN und
+  Kontonummer ohne BIC. Ob die DKB das annimmt, zeigt die Abnahme an der Bank (D9.5).
+- **Event:** `HoldingsFetchedV1.balances` (additiv): je Verrechnungskonto `account_id`, Währung
+  und Betrag, nur für die beim Start genannten Konten. Ein Saldo, den der Vertrag nicht annimmt,
+  fehlt (im Log nur die Anzahl).
+- **portfolio:** Mit Schalter ersetzt der Saldo die Kasse des neuen Depotstands (eine Zeile in
+  EUR, 0 bei leerem Konto). Ein Minus, eine fremde Währung oder ein fehlender Saldo ergibt eine
+  Warnung im Log (nur die ID des Depots), die Kasse bleibt dann. Ohne Schalter bleibt sie immer.
 
 ## API
 

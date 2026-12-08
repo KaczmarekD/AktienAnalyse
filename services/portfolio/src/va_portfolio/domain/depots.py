@@ -63,10 +63,15 @@ class VersionConflict(Exception):
 
 class AccountLinked(Exception):
     """D9.3b: Das Depotkonto ist schon mit einem anderen Depot des Nutzers verknuepft (BANK-08),
-    auch einem archivierten (Fehler ``conflict``)."""
+    auch einem archivierten (Fehler ``conflict``). Seit D9.3c ebenso das Verrechnungskonto
+    (``cash``): Sein Saldo zaehlte sonst in zwei Depots als Kasse."""
 
-    def __init__(self) -> None:
-        super().__init__("Das Depotkonto ist schon mit einem anderen Depot verknüpft")
+    def __init__(self, *, cash: bool = False) -> None:
+        super().__init__(
+            "Das Verrechnungskonto ist schon die Kasse eines anderen Depots"
+            if cash
+            else "Das Depotkonto ist schon mit einem anderen Depot verknüpft"
+        )
 
 
 @dataclass(frozen=True)
@@ -226,13 +231,16 @@ def check_bank_link(
     account_id: int | None,
     cash_account_id: int | None,
 ) -> None:
-    """D9.3b: beide IDs oder keine; eine Beobachtungsliste hat kein Depotkonto. Die Kasse vom
-    Verrechnungskonto kommt mit D9.3c, bis dahin nur aus."""
+    """D9.3b: beide IDs oder keine; eine Beobachtungsliste hat kein Depotkonto. D9.3c: die
+    Kasse vom Verrechnungskonto nur mit Depotkonto, und es ist ein anderes Konto."""
     if (connection_id is None) != (account_id is None):
         msg = "Verbindung und Depotkonto: beide oder keins"
         raise DepotError(msg)
-    if cash_account_id is not None:
-        msg = "Die Kasse vom Verrechnungskonto gibt es noch nicht"
+    if cash_account_id is not None and account_id is None:
+        msg = "Die Kasse vom Verrechnungskonto nur mit Depotkonto"
+        raise DepotError(msg)
+    if cash_account_id is not None and cash_account_id == account_id:
+        msg = "Kasse: Das Verrechnungskonto ist nicht das Depotkonto"
         raise DepotError(msg)
     if account_id is not None and kind == "watchlist":
         msg = "Eine Beobachtungsliste hat kein Depotkonto"

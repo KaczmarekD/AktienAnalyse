@@ -176,6 +176,15 @@ class MemoryDepotStore:
                 taken = self.linked_depots(owner_user_id, link.connection_id, link.account_id)
                 if any(depot_id != link.depot_id for depot_id in taken):
                     raise AccountLinked
+            if link.cash_account_id is not None:  # D9.3c
+                own = [d.id for d in self.depots_by_id.values() if d.owner_user_id == owner_user_id]
+                if any(
+                    depot_id != link.depot_id
+                    and (other.connection_id, other.cash_account_id)
+                    == (link.connection_id, link.cash_account_id)
+                    for depot_id, other in self.bank_links(own).items()
+                ):
+                    raise AccountLinked(cash=True)
             self.links.append(link)
             self.events.append(event)
             return True

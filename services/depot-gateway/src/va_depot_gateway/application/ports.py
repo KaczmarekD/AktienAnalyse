@@ -14,8 +14,10 @@ Verbindung: Sie landen sonst ueber eine Ausnahme oder ein Debug-Log im Protokoll
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
+from decimal import Decimal
 from typing import Literal, Protocol
 
 from va_contracts.bank import HoldingsStatementV1, SourceInfoV1
@@ -36,13 +38,15 @@ class SyncHandle:
 @dataclass(frozen=True, slots=True)
 class SyncRequest:
     """Was ein Abruf braucht: bei einer Bank Anmeldename, gespeicherter Zustand der Verbindung
-    und PIN (nur bei Bedarf), bei einer Datei der Inhalt."""
+    und PIN (nur bei Bedarf), bei einer Datei der Inhalt. ``balance_for`` (D9.3c): fuer welche
+    Kontonummer eines Verrechnungskontos der Adapter den Saldo fragt; ohne fragt er keinen."""
 
     login_name: str | None = field(default=None, repr=False)
     pin: Secret | None = field(default=None, repr=False)
     state: bytes | None = field(default=None, repr=False)
     content: bytes | None = field(default=None, repr=False)
     filename: str | None = field(default=None, repr=False)
+    balance_for: Callable[[str], bool] | None = field(default=None, repr=False)
 
 
 @dataclass(frozen=True, slots=True)
@@ -71,15 +75,29 @@ class ChallengeAnswer:
 
 
 @dataclass(frozen=True, slots=True)
+class CashBalance:
+    """Gebuchter Saldo eines Verrechnungskontos (D9.3c), im Soll negativ, in der Waehrung, die
+    die Bank nennt. Die Kontonummer verlaesst depot-gateway nie."""
+
+    account_number: str = field(repr=False)
+    currency: str = field(repr=False)
+    amount: Decimal = field(repr=False)
+
+
+@dataclass(frozen=True, slots=True)
 class HoldingsResult:
     """Fertig: die Bestaende je Depot und der neue Zustand der Verbindung (bei FinTS System-ID,
     Bankparameter, TAN-Verfahren). ``account_numbers`` (D9.3a, nur Banken): je Bestand die
     Depotnummer, aus der depot-gateway den Schluessel des Kontos bildet; sie verlaesst den
-    Dienst nie, gespeichert wird nur ihr HMAC."""
+    Dienst nie, gespeichert wird nur ihr HMAC. ``cash_numbers`` (D9.3c): die Verrechnungskonten
+    der Verbindung (Girokonten), ``balances`` ihre Salden, nur fuer die, die
+    ``SyncRequest.balance_for`` wollte."""
 
     statements: tuple[HoldingsStatementV1, ...] = field(default=(), repr=False)
     state: bytes | None = field(default=None, repr=False)
     account_numbers: tuple[str, ...] = field(default=(), repr=False)
+    cash_numbers: tuple[str, ...] = field(default=(), repr=False)
+    balances: tuple[CashBalance, ...] = field(default=(), repr=False)
 
 
 @dataclass(frozen=True, slots=True)
