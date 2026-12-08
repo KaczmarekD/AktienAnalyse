@@ -18,7 +18,9 @@ Kein Text sagt "kaufen", "verkaufen" oder nennt ein Kursziel (ein Test prueft de
   letzten ``n01_days`` bzw. je Meldung von Eigengeschaeften der letzten ``n02_days`` Tage ein
   Hinweis, Gegenstand ``<ISIN>@<news_id>``. So ist eine neue Meldung ein neuer Hinweis, auch wenn
   zugleich eine alte aus dem Zeitraum faellt; zur Kenntnis genommen wird jede einzeln.
-- Noch nicht gerechnet: HIN-D02 (Bank, D8). Sie steht schon im Katalog.
+- HIN-D02 (seit D9.3b) nur mit einem verknuepften Depotkonto: Tage seit dem letzten Stand von
+  der Bank (ohne Abruf seit dem Verknuepfen seit dem Tag der Verknuepfung), Datenstand dieser
+  Tag.
 - Kenntnisnahme (D5.3, HIN-05, ``still_acknowledged``): Ein Hinweis bleibt zur Kenntnis genommen,
   bis er schwerer wird oder sich sein Messwert um die Spanne der Regel (``ACK_SPANS``)
   verschlechtert; ohne Messwert, solange er besteht.
@@ -43,6 +45,7 @@ if TYPE_CHECKING:
     from va_contracts.portfolio import HintParamsV1
 
     from .analysis import AnalysisInput, DepotAnalysis, Slice
+    from .depots import BankLink
     from .news import NewsMention
     from .valuation import PositionValue, Score
 
@@ -68,8 +71,8 @@ class HintRule:
     approach: str
 
 
-# Im Katalog, aber noch nicht gerechnet: Bank (D8); die News seit D6.4
-NOT_EVALUATED = frozenset({"HIN-D02"})
+# Im Katalog, aber noch nicht gerechnet; die News seit D6.4, der Bankstand seit D9.3b
+NOT_EVALUATED: frozenset[str] = frozenset()
 
 
 def _rule(rule_id: str, group: str, title: str, reason: str, approach: str) -> HintRule:
@@ -288,6 +291,9 @@ class HintInput:
     fund_sizes: Mapping[str, float] = field(default_factory=dict)
     # D6.4: die News der Positionen (Ad-hoc und Eigengeschaefte) fuer HIN-N01/N02
     news: Sequence[NewsMention] = ()
+    # D9.3b: mit Depotkonto der Tag des letzten Stands von der Bank, ohne Abruf seit dem
+    # Verknuepfen der Tag der Verknuepfung; ohne Depotkonto leer (HIN-D02)
+    bank_since: date | None = None
 
 
 def _kind(position: PositionValue) -> str:
@@ -473,6 +479,17 @@ def _data(source: HintInput, params: HintParamsV1) -> Iterable[Hint]:
                     float(params.d01_trading_days),
                     quote.trade_date,
                 )
+    if source.bank_since is not None:
+        age = (source.today - source.bank_since).days
+        if age > params.d02_bank_days:
+            yield Hint(
+                "HIN-D02",
+                DEPOT,
+                "info",
+                float(age),
+                float(params.d02_bank_days),
+                source.bank_since,
+            )
 
 
 # D6.4: Regel, Art der Meldung, Schwere und Feld der Schwellen mit dem Zeitraum in Tagen
@@ -621,6 +638,7 @@ ACK_SPANS: dict[str, tuple[Literal["up", "down"], float]] = {
     "HIN-B02": ("down", 5.0),
     "HIN-B03": ("up", 0.10),
     "HIN-D01": ("up", 5.0),
+    "HIN-D02": ("up", 7.0),  # D9.3b: eine Woche aelter
 }
 
 
@@ -655,6 +673,7 @@ class SettingsHistory:
     targets: list[SettingsVersion] = field(default_factory=list)
     acks: list[Ack] = field(default_factory=list)
     news_read: list[ReadMarker] = field(default_factory=list)  # D6.4
+    bank_links: list[BankLink] = field(default_factory=list)  # D9.3b
 
 
 def still_acknowledged(hint: Hint, ack: Ack) -> bool:

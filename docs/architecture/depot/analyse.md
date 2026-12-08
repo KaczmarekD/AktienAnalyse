@@ -314,7 +314,7 @@ Der Katalog wächst mit der Spezifikation. Eine neue Regel braucht ID, Standards
 `HintParamsV1` (`va_contracts.portfolio`, Standardwerte wie oben, Grenzen, `disabled`,
 `candidates`). Gerechnet werden K01 bis K06, A02, Q01, Q02, Q04 bis Q06, E01 bis E03, B01 bis B03,
 D01 und D03; A01 kommt mit der Zielallokation (D5.3), Q03 mit dem vorherigen Lauf (D5.2), N01/N02
-mit D6.4 ([news.md](news.md#datenmodell)), D02 mit D8. Festlegungen:
+mit D6.4 ([news.md](news.md#datenmodell)), D02 seit D9.3b. Festlegungen:
 - K01 und K02 zählen Aktien, direkt und in den ETFs; Anleihen decken B03 und K06 ab.
 - K06 nur für Emittenten mit mindestens zwei Wertpapieren (eines deckt K01 ab), über die LEI.
 - B03 nur mit mindestens zwei Anleihen; eine einzelne stünde immer zu 100 % in einem Jahr.
@@ -324,6 +324,9 @@ mit D6.4 ([news.md](news.md#datenmodell)), D02 mit D8. Festlegungen:
 - N01 und N02 (seit D6.4) nur aus Hauptthemen, je Meldung ein Hinweis (Gegenstand
   `<ISIN>@<news_id>`, ohne Messwert, Schwelle der Zeitraum in Tagen, Datenstand der Tag der
   Meldung). Eine neue Meldung ist ein neuer Hinweis.
+- D02 (seit D9.3b) nur für ein Depot mit Depotkonto der Bank: Tage seit dem jüngsten Stand von
+  der Bank, ohne einen seit dem Verknüpfen seit dem Tag der Verknüpfung; Gegenstand `depot`,
+  Datenstand dieser Tag, Spanne der Kenntnisnahme 7 Tage.
 
 ### Prüfkandidaten
 
@@ -372,7 +375,7 @@ nicht erledigt ist; gespeichert werden Messwert, Schwere und Lauf in diesem Mome
 zur Kenntnis genommen, bis er schwerer wird, nach dem Erledigen neu erscheint oder sich der
 Messwert in Richtung der Regel um ihre Spanne verschlechtert (`ACK_SPANS` in `va_portfolio.domain.hints`: Anteile 5 Prozentpunkte,
 Überschneidung und Fälligkeitsjahr 10, Perzentile 10, Quality 0,05, TER 0,1 Prozentpunkte,
-Fondsvolumen 20 Mio. EUR, Anleihekurs 5, Kursalter 5 Handelstage). Regeln ohne Messwert bleiben zur Kenntnis genommen, bis sie schwerer
+Fondsvolumen 20 Mio. EUR, Anleihekurs 5, Kursalter 5 Handelstage, Bankstand 7 Tage). Regeln ohne Messwert bleiben zur Kenntnis genommen, bis sie schwerer
 werden. Der Hinweis verschwindet nicht aus der Antwort, er trägt `acknowledged`; das UI blendet
 ihn aus (D5.4). `/me/export` enthält alle Versionen der Schwellen und Ziele und alle
 Kenntnisnahmen (`DepotExportV1.hint_params`, `targets`, `acks`).

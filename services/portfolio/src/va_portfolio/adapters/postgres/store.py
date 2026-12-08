@@ -8,6 +8,10 @@ FOR UPDATE`` geht nicht, ``va_portfolio`` hat kein UPDATE-Recht.
 D3.3: Die Abdeckung liest und meldet ``add_coverage`` unter einer Transaktionssperre
 (``pg_advisory_xact_lock``): Zwei Meldungen laufen nacheinander, die spaetere sieht alle
 Aenderungen der frueheren.
+
+D9.3b: Die Verknuepfung mit einem Depotkonto schreibt ``save_bank_link`` unter einer Sperre je
+Nutzer: So sieht die zweite von zwei gleichzeitigen Verknuepfungen desselben Kontos die erste
+(BANK-08, ein Depotkonto nur an einem Depot des Nutzers).
 """
 
 from __future__ import annotations
@@ -21,7 +25,15 @@ from sqlalchemy.exc import IntegrityError
 from va_platform.db import session_scope
 from va_platform.messaging import Outbox
 
-from ...domain.depots import CashLine, Depot, HoldingLine, Snapshot, VersionConflict
+from ...domain.depots import (
+    AccountLinked,
+    BankLink,
+    CashLine,
+    Depot,
+    HoldingLine,
+    Snapshot,
+    VersionConflict,
+)
 from ...domain.hints import (
     Ack,
     Hint,
@@ -34,6 +46,7 @@ from ...domain.hints import (
 from ...domain.news import ReadMarker
 from .models import (
     AnalysisRun,
+    DepotLink,
     DepotStatus,
     DepotVersion,
     HintAck,
@@ -55,10 +68,11 @@ from .models import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Collection, Sequence
     from datetime import datetime
 
     from sqlalchemy import Connection, Engine
+    from sqlalchemy.orm import Session
 
     from va_contracts import Envelope
     from va_contracts.portfolio import DepotKind, DepotState
@@ -93,6 +107,38 @@ ORDER BY l.isin
 """
 # Schluessel der Sperre fuer die Abdeckung (beliebig, nur in diesem Schema genutzt)
 _COVERAGE_LOCK = 0x5641_0D33
+# D9.3b: Raum der Sperren je Nutzer fuer die Verknuepfung (zwei Schluessel zu je 32 Bit)
+_LINK_LOCK = 0x5641_0D3B
+
+# D9.3b: die Depots eines Nutzers, deren juengste Verknuepfung dieses Depotkonto nennt
+_LINKED = """
+SELECT d.id
+FROM portfolio.depot d
+CROSS JOIN LATERAL (
+    SELECT connection_id, account_id FROM portfolio.depot_link
+    WHERE depot_id = d.id ORDER BY id DESC LIMIT 1) l
+WHERE d.owner_user_id = :owner AND l.connection_id = :connection AND l.account_id = :account
+ORDER BY d.id
+"""
+
+
+def _bank_link(row: Any) -> BankLink:
+    return BankLink(
+        depot_id=row.depot_id,
+        connection_id=row.connection_id,
+        account_id=row.account_id,
+        cash_account_id=row.cash_account_id,
+        at=row.at,
+        created_by=row.created_by,
+    )
+
+
+def _lock_user(session: Session, owner_user_id: int) -> None:
+    """Sperre je Nutzer; IDs ab 2**31 teilen sich Sperren (langsamer, nie falsch)."""
+    session.execute(
+        text("SELECT pg_advisory_xact_lock(CAST(:space AS integer), CAST(:key AS integer))"),
+        {"space": _LINK_LOCK, "key": owner_user_id % 2**31},
+    )
 
 
 def _depot(row: Any) -> Depot:
@@ -408,7 +454,98 @@ class PostgresDepotStore:
             targets=[SettingsVersion(r.version, r.shares, r.created_at) for r in targets],
             acks=self._acks(depot_id),
             news_read=self._read_markers(depot_id),
+            bank_links=self._links(depot_id),
         )
+
+    # --- D9.3b: Verknuepfung mit einem Depotkonto ---
+
+    def _links(self, depot_id: int) -> list[BankLink]:
+        with self._engine.connect() as conn:
+            rows = conn.execute(
+                select(DepotLink).where(DepotLink.depot_id == depot_id).order_by(DepotLink.id)
+            ).all()
+        return [_bank_link(row) for row in rows]
+
+    def bank_link(self, depot_id: int) -> BankLink | None:
+        return self.bank_links([depot_id]).get(depot_id)
+
+    def bank_links(self, depot_ids: Collection[int]) -> dict[int, BankLink]:
+        if not depot_ids:
+            return {}
+        with self._engine.connect() as conn:
+            rows = conn.execute(
+                select(DepotLink)
+                .where(DepotLink.depot_id.in_(list(depot_ids)))
+                .order_by(DepotLink.depot_id, DepotLink.id.desc())
+                .distinct(DepotLink.depot_id)
+            ).all()
+        return {row.depot_id: _bank_link(row) for row in rows}
+
+    def linked_depots(self, owner_user_id: int, connection_id: int, account_id: int) -> list[int]:
+        with self._engine.connect() as conn:
+            return [
+                int(depot_id)
+                for depot_id in conn.execute(
+                    text(_LINKED),
+                    {"owner": owner_user_id, "connection": connection_id, "account": account_id},
+                ).scalars()
+            ]
+
+    def save_bank_link(self, link: BankLink, *, owner_user_id: int, event: Envelope[Any]) -> bool:
+        with session_scope(self._engine) as session:
+            _lock_user(session, owner_user_id)
+            latest = session.scalars(
+                select(DepotLink)
+                .where(DepotLink.depot_id == link.depot_id)
+                .order_by(DepotLink.id.desc())
+                .limit(1)
+            ).first()
+            if link.same_target(None if latest is None else _bank_link(latest)):
+                return False
+            if link.linked:
+                taken = session.execute(
+                    text(_LINKED),
+                    {
+                        "owner": owner_user_id,
+                        "connection": link.connection_id,
+                        "account": link.account_id,
+                    },
+                ).scalars()
+                if any(int(depot_id) != link.depot_id for depot_id in taken):
+                    raise AccountLinked
+            session.execute(
+                insert(DepotLink).values(
+                    depot_id=link.depot_id,
+                    connection_id=link.connection_id,
+                    account_id=link.account_id,
+                    cash_account_id=link.cash_account_id,
+                    created_by=link.created_by,
+                    at=link.at,
+                )
+            )
+            self._outbox.add(session, event)
+            return True
+
+    def has_snapshot(self, depot_id: int, *, source: str, source_ref: str) -> bool:
+        with self._engine.connect() as conn:
+            found = conn.execute(
+                select(HoldingSnapshot.id)
+                .where(
+                    HoldingSnapshot.depot_id == depot_id,
+                    HoldingSnapshot.source == source,
+                    HoldingSnapshot.source_ref == source_ref,
+                )
+                .limit(1)
+            ).first()
+        return found is not None
+
+    def last_bank_state(self, depot_id: int) -> datetime | None:
+        with self._engine.connect() as conn:
+            return conn.execute(
+                select(
+                    func.max(func.coalesce(HoldingSnapshot.as_of, HoldingSnapshot.created_at))
+                ).where(HoldingSnapshot.depot_id == depot_id, HoldingSnapshot.source == "bank")
+            ).scalar()
 
     # --- D6.4: Marke "gelesen bis" ---
 
@@ -532,6 +669,7 @@ class PostgresDepotStore:
                 lines=tuple(lines[row.id]),
                 cash=tuple(cash[row.id]),
                 source_ref=row.source_ref,
+                as_of=row.as_of,
             )
             for row in rows
         ]
@@ -546,6 +684,7 @@ class PostgresDepotStore:
                         version=snapshot.version,
                         source=snapshot.source,
                         source_ref=snapshot.source_ref,
+                        as_of=snapshot.as_of,
                         created_by=snapshot.created_by,
                         created_at=snapshot.created_at,
                     )

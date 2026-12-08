@@ -29,7 +29,7 @@ Container. Betrieb und Updates: [betrieb-synology.md](docs/architecture/betrieb-
 | `market-data` | Universum, yfinance, Kennzahlen | `va-market-data` |
 | `scoring` | Cross-sektionales Ranking, Scoring-Profile, Vorschau | `va-scoring` |
 | `notification` | HTML + CSV, SMTP, Healthcheck | `va-notification` |
-| `portfolio` | Depots und Depotstände (D3.1, ADR-0013), Request/Reply, eigene Events, seit D3.4 Bewertung aus Kopien der Marktdaten | `va-portfolio` |
+| `portfolio` | Depots und Depotstände (D3.1, ADR-0013), Request/Reply, eigene Events, seit D3.4 Bewertung aus Kopien der Marktdaten, seit D9.3b Depotstände aus den Abrufen bei der Bank | `va-portfolio` |
 | `depot-gateway` | Bestände aus fremden Dateien und Banken, nur lesend (D8, ADR-0014); seit D9.1 Bankverbindungen im Schema `bank`, seit D9.2 der FinTS-Adapter (DKB), seit D9.3a Abrufe; Request/Reply nur mit Signatur | `va-depot-gateway` |
 | `web-api` | REST, WebSocket, Projektionen, Runs mit Scheduler und Watchdog, Anmeldung (D1.1) | `va-web-api` |
 | `frontend` | Angular hinter nginx, einziger Port (8080 über `UI_LAN_BIND`) | `va-frontend` |
@@ -60,8 +60,9 @@ Container. Betrieb und Updates: [betrieb-synology.md](docs/architecture/betrieb-
   `VA_PRIVATE` (nur im Speicher, 24 h, nicht im Backup). Ihn sehen nur Sender und Empfänger, heute
   web-api (sendet die Bestätigungsmail und seit D7.3 die Anfragen der Depotberichte), notification
   (Consumer `notification-private`) und portfolio (Consumer `portfolio-private`, angelegt nur mit
-  genau seinem Filter, `ConsumerSpec.exact_filter`; sendet seit D7.4 die Bausteine), seit D9.3a
-  depot-gateway (sendet den abgerufenen Bestand, liest nichts). Einen
+  genau seinem Filter, `ConsumerSpec.exact_filter`; sendet seit D7.4 die Bausteine; seit D9.3b
+  ebenso `portfolio-bank` für den abgerufenen Bestand), seit D9.3a depot-gateway (sendet den
+  abgerufenen Bestand, liest nichts). Einen
   Stream, der weiterleitet, umschreibt oder anders speichert, nutzt kein Dienst
   (`StreamTampered`). Das web-api abonniert keine privaten Events. `EventSpec.max_age` gibt einem Event ein eigenes
   Höchstalter im `ReliableBus` (Bestätigung 24 h statt `RUN_TIMEOUT_MINUTES`).
@@ -200,6 +201,17 @@ Jeder Service hängt über einen `ReliableBus` am Bus. Er verarbeitet ein Event 
   nur mit `WEB_API_COOKIE_SECURE` (Cookie nur über HTTPS; das Schema sieht das web-api hinter DSM
   nicht), sonst nur `fake-bank` (403). Der Fortschritt (`live.va.bank.sync.progressed`) geht über
   `events.sync_progress` an `user:<id>`, `/me/export` enthält die Abrufe (`syncs`).
+  Seit D9.3b die Verknüpfung mit einem Depotkonto (`PUT /depots/{id}/bank-link`, beide IDs oder
+  keine; RPC `portfolio.depots.bank_link`, `portfolio.depot_link`, Migration 0043): das web-api
+  prüft vorher bei depot-gateway Besitz, Status und Kontoart (`api.bank.check_depot_account`:
+  404, beendet 409, kein Depotkonto 422, ohne ihn 503; Lösen braucht ihn nicht). Je Depotkonto
+  ein Depot des Nutzers (sonst 409), keine Beobachtungsliste, kein archiviertes Depot;
+  `cash_account_id` bis D9.3c 422. `DepotV1.bank_link`, `HoldingsV1.as_of`, im Export
+  `bank_links`. portfolio liest `priv.va.bank.holdings.fetched` (Consumer `portfolio-bank`,
+  `va_portfolio.entrypoints.bank.HoldingsFetchedHandler`) und legt je verknüpftem aktivem Depot
+  einen Depotstand mit Herkunft `bank` an (`DepotService.bank_fetched`: abgeglichen wie eine
+  Datei, die Kasse bleibt, je Abruf einmal, im Log nur IDs und Zahlen). HIN-D02 meldet einen
+  Bankstand älter als `d02_bank_days`.
 - Rollen `va_read` (schreibgeschützte Verbindung), `va_web` und seit D1.1 `va_identity`. Die
   Zugangsdaten der Services bekommt es nie.
 - Anmeldung (D1.1, ADR-0012, `va_web_api.identity`): `POST /api/v1/auth/login` setzt ein
@@ -309,13 +321,15 @@ Seit D9.3a der Abruf (Migration 0042, `sync_run` und `sync_event` ohne Geheimnis
   Abbruch, nie beides.
 - Im letzten Schritt Zustand und Konten in einer Transaktion (`save_result`, Schlüssel der Konten
   ein HMAC der Depotnummer, `StateCipher.account_keys`), dann `priv.va.bank.holdings.fetched`
-  (VA_PRIVATE, ohne Outbox, noch ohne Empfänger). Scheitert das, ist der Abruf `failed`.
+  (VA_PRIVATE, ohne Outbox, seit D9.3b liest ihn portfolio). Scheitert das, ist der Abruf
+  `failed`.
 - RPCs `bank.sync.start`, `.answer`, `.cancel`, `.status` (`SyncRpc`); jeder Zustand als
   `live.va.bank.sync.progressed`. NATS-Nutzer `depot-gateway` sendet nur diese beiden.
 - Testbank `adapters.fake.FakeBankSource` (`fake-bank`, nur mit `DEPOT_GATEWAY_FAKE_BANK=true`
   und Schlüssel, nie in einer Compose-Datei).
 
-Depotstände aus dem Abruf kommen mit D9.3b.
+Seit D9.3b macht portfolio aus dem Abruf Depotstände (siehe web-api); die Kasse vom
+Verrechnungskonto kommt mit D9.3c.
 
 **Batch, nur auf Wunsch:** `src/main.py` (Profil `run`, `make docker-run`) startet dieselbe Kette
 im Prozess (`va_platform.bus.InProcessBus`). `src/composition.py` verdrahtet sie mit denselben

@@ -160,6 +160,8 @@ CONSUMERS = (
     # D7.3: Anfragen der Depotberichte (VA_PRIVATE). Nur mit genau diesem Filter anlegbar: portfolio
     # liest so nie die Bestaetigungsmails mit
     ConsumerSpec("portfolio-private", ("priv.va.digest.run.requested",), exact_filter=True),
+    # D9.3b: die Bestaende aus Abrufen bei der Bank, eigener Consumer mit genau diesem Filter
+    ConsumerSpec("portfolio-bank", ("priv.va.bank.holdings.fetched",), exact_filter=True),
 )
 CONSUMERS_BY_NAME = {spec.durable: spec for spec in CONSUMERS}
 

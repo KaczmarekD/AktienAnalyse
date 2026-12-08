@@ -1,0 +1,63 @@
+{
+  "description": "D9.3b: das Depot mit einem Depotkonto verknuepfen (``connection_id`` und ``account_id``)\noder loesen (beide leer). Den Besitz von Verbindung und Konto prueft das web-api vorher bei\ndepot-gateway. ``cash_account_id`` kommt mit D9.3c, bis dahin nur leer.",
+  "properties": {
+    "account_id": {
+      "anyOf": [
+        {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Account Id"
+    },
+    "cash_account_id": {
+      "anyOf": [
+        {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Cash Account Id"
+    },
+    "connection_id": {
+      "anyOf": [
+        {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Connection Id"
+    },
+    "depot_id": {
+      "minimum": 1,
+      "title": "Depot Id",
+      "type": "integer"
+    },
+    "user_id": {
+      "minimum": 1,
+      "title": "User Id",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "user_id",
+    "depot_id"
+  ],
+  "title": "BankLinkRequestV1",
+  "type": "object"
+}

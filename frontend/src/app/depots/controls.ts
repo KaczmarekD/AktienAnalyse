@@ -262,6 +262,7 @@ export type ThresholdField =
   | 'b02_price'
   | 'b03_maturity_year'
   | 'd01_trading_days'
+  | 'd02_bank_days'
   | 'n01_days'
   | 'n02_days';
 
@@ -295,6 +296,8 @@ export const THRESHOLDS: readonly Threshold[] = [
     min: 1,
     max: 60,
   },
+  // D9.3b: Alter des Stands von der Bank
+  { rule: 'HIN-D02', field: 'd02_bank_days', label: 'älter als', unit: 'days', min: 1, max: 365 },
   // D6.4: Zeitraum der News in Tagen
   { rule: 'HIN-N01', field: 'n01_days', label: 'in den letzten', unit: 'days', min: 1, max: 90 },
   { rule: 'HIN-N02', field: 'n02_days', label: 'in den letzten', unit: 'days', min: 1, max: 365 },

@@ -124,8 +124,9 @@ OWN = {
     "market-data": {"consumers": ("market-data",)},
     "scoring": {"consumers": ("scoring",)},
     "notification": {"consumers": ("notification", "notification-private")},
-    # D3.4: Stammdaten und Kurse; D7.3: Anfragen der Depotberichte aus VA_PRIVATE
-    "portfolio": {"consumers": ("portfolio", "portfolio-private")},
+    # D3.4: Stammdaten und Kurse; D7.3: Anfragen der Depotberichte aus VA_PRIVATE; D9.3b: die
+    # Bestaende der Bank
+    "portfolio": {"consumers": ("portfolio", "portfolio-private", "portfolio-bank")},
     "web-api": {"consumers": ("web-api",), "streams": ("VA_EVENTS", "VA_PRIVATE")},
 }
 
@@ -676,6 +677,63 @@ class TestBank:
                     assert message.data == b"{}"
                     assert not await gateway.violations()
                 assert not await web.violations()
+
+        _run(scenario)
+
+    def test_portfolio_reads_the_holdings(self):
+        """D9.3b: portfolio liest den abgerufenen Bestand ueber portfolio-bank."""
+
+        async def scenario() -> None:
+            async with Connection("depot-gateway") as gateway:
+                await gateway.nc.jetstream().publish(self.HOLDINGS, b"{}", timeout=TIMEOUT * 3)
+            async with Connection("portfolio") as portfolio:
+                sub = await portfolio.nc.jetstream().pull_subscribe_bind(
+                    durable="portfolio-bank", stream="VA_PRIVATE"
+                )
+                [message] = await sub.fetch(5, timeout=TIMEOUT * 3)
+                assert message.subject == self.HOLDINGS
+                await message.ack()
+                assert not await portfolio.violations()
+
+        _run(scenario)
+
+    def test_portfolio_cannot_widen_the_bank_filter(self):
+        from nats.js.api import AckPolicy, ConsumerConfig
+
+        async def scenario() -> None:
+            async with Connection("portfolio") as portfolio:
+                jsm = portfolio.nc.jsm()
+                for config in (
+                    ConsumerConfig(
+                        durable_name="portfolio-bank",
+                        filter_subject="priv.va.>",
+                        ack_policy=AckPolicy.EXPLICIT,
+                    ),
+                    ConsumerConfig(
+                        name="portfolio-bank",
+                        durable_name="portfolio-bank",
+                        filter_subject="priv.va.identity.email_confirmation.requested",
+                        ack_policy=AckPolicy.EXPLICIT,
+                    ),
+                ):
+                    with pytest.raises(Exception):  # noqa: B017, PT011 - keine Antwort der API
+                        await asyncio.wait_for(jsm.add_consumer("VA_PRIVATE", config), TIMEOUT)
+                assert await portfolio.violations()
+            async with Connection("batch") as admin:
+                info = await admin.nc.jsm().consumer_info("VA_PRIVATE", "portfolio-bank")
+                assert info.config.filter_subject == self.HOLDINGS
+
+        _run(scenario)
+
+    @pytest.mark.parametrize("service", ["market-data", "scoring", "notification", "web-api"])
+    def test_nobody_else_reads_the_holdings(self, service):
+        async def scenario() -> None:
+            async with Connection("depot-gateway") as gateway:
+                await gateway.nc.jetstream().publish(self.HOLDINGS, b"{}", timeout=TIMEOUT * 3)
+            async with Connection(service) as c:
+                with pytest.raises(Exception):  # noqa: B017, PT011
+                    await _fetch_private(c.nc.jetstream(), "portfolio-bank")
+                assert await c.violations()
 
         _run(scenario)
 

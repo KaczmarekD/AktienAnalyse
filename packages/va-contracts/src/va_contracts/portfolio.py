@@ -125,10 +125,35 @@ class DepotValuationV1(Contract):
     positions: list[PositionValueV1] = Field(default_factory=list)
 
 
+# D9.3b: IDs aus depot-gateway (bigint in Postgres)
+BankId = Annotated[int, Field(ge=1, le=2**63 - 1)]
+
+
+class DepotBankLinkV1(Contract):
+    """D9.3b: das Depotkonto einer Bankverbindung, mit dem das Depot verknuepft ist (BANK-08).
+    ``cash_account_id``: das Verrechnungskonto, dessen Guthaben die Kasse ersetzt (D9.3c); leer
+    heisst aus."""
+
+    connection_id: BankId
+    account_id: BankId
+    cash_account_id: BankId | None = None
+    linked_at: datetime
+
+
+class BankLinkEntryV1(Contract):
+    """D9.3b: eine Aenderung der Verknuepfung ab ``at`` (Datenexport); ohne Konto: geloest."""
+
+    connection_id: BankId | None = None
+    account_id: BankId | None = None
+    cash_account_id: BankId | None = None
+    at: datetime
+
+
 class DepotV1(Contract):
     """Ein Depot mit dem Stand seines Bestands; ``version`` 0 heisst: noch nichts erfasst.
 
     ``valuation`` (D3.4): fehlt, wenn portfolio keine Marktdaten hat oder sie nicht lesbar sind.
+    ``bank_link`` (D9.3b): das verknuepfte Depotkonto, sonst leer.
     """
 
     id: PositiveId
@@ -140,6 +165,7 @@ class DepotV1(Contract):
     version: int = Field(ge=0)
     positions: int = Field(ge=0)
     valuation: DepotValuationV1 | None = None
+    bank_link: DepotBankLinkV1 | None = None
 
 
 class HoldingLineV1(Contract):
@@ -160,7 +186,10 @@ class CashLineV1(Contract):
 
 
 class HoldingsV1(Contract):
-    """Ein Depotstand. ``version`` 0 ist der leere Stand vor der ersten Speicherung."""
+    """Ein Depotstand. ``version`` 0 ist der leere Stand vor der ersten Speicherung.
+
+    ``as_of`` (D9.3b): bei einem Stand von der Bank der Zeitpunkt des Abrufs, sonst leer.
+    """
 
     depot_id: PositiveId
     version: int = Field(ge=0)
@@ -169,6 +198,7 @@ class HoldingsV1(Contract):
     created_by: PositiveId | None = None
     lines: list[HoldingLineV1] = Field(default_factory=list)
     cash: list[CashLineV1] = Field(default_factory=list)
+    as_of: datetime | None = None
 
 
 class HistoryEntryV1(Contract):
@@ -229,6 +259,8 @@ class DepotExportV1(Contract):
     acks: list[HintAckV1] = Field(default_factory=list)
     # D6.4 (additiv): alle Marken "gelesen bis" der News
     news_read: list[NewsReadMarkerV1] = Field(default_factory=list)
+    # D9.3b (additiv): alle Aenderungen der Verknuepfung mit einem Depotkonto
+    bank_links: list[BankLinkEntryV1] = Field(default_factory=list)
 
 
 # --- D4.4: Analyse eines Depots (docs/architecture/depot/analyse.md, Abschnitt Depot) ---------

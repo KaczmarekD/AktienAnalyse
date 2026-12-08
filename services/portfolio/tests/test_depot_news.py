@@ -296,7 +296,7 @@ class TestHints:
 
     def test_the_catalog_now_evaluates_the_news(self, world):
         rules = world.rpc[HINTS_CATALOG](HintCatalogRequestV1()).rules
-        assert {r.rule for r in rules if not r.available} == {"HIN-D02"}
+        assert {r.rule for r in rules if not r.available} == set()  # D9.3b: auch HIN-D02
 
 
 class TestNewsOfADepot:

@@ -111,7 +111,7 @@ wird nur angefügt.
 | `price_view` | isin, trade_date, close, currency, percent_of_par, source, symbol, received_at | lokale Kopie der Kurse, anfügen |
 | `fx_view` | currency, trade_date, rate_to_eur, received_at | lokale Kopie der Währungskurse (1 Einheit in EUR), anfügen (D3.4) |
 | `score_view` | scoring_run_id, isin, as_of, payload (JSONB) | lokale Kopie der Scores aus scoring: Ranking-Zeilen mit Rang und Einordnungen (`PlacementV1`), je ISIN gilt der jüngste Bewertungslauf; anfügen (seit D4.2, Migration 0028) |
-| `depot_link` | depot_id, connection_id, account_id (aus `bank.account`), cash_account_id (Verrechnungskonto, leer heißt Kasse aus), at, active | anfügen, gültig ist die jüngste Zeile je Depot (ab D9.3b) |
+| `depot_link` | depot_id, connection_id, account_id (aus `bank.account`, beide leer: gelöst), cash_account_id (Verrechnungskonto, leer heißt Kasse aus), created_by, at | anfügen, gültig ist die jüngste Zeile je Depot (seit D9.3b, Migration 0043) |
 | `outbox`, `inbox` | wie in den anderen Schemas | wie dort |
 
 Der aktuelle Bestand ist der Depotstand mit der höchsten Version. Ein Depotstand kopiert alle

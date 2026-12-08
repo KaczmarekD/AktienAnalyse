@@ -76,6 +76,7 @@ class TestCatalog:
             "portfolio.depots.update",
             "portfolio.depots.archive",
             "portfolio.depots.restore",
+            "portfolio.depots.bank_link",  # D9.3b: Depotkonto der Bank
             "portfolio.holdings.get",
             "portfolio.holdings.save",
             "portfolio.holdings.history",

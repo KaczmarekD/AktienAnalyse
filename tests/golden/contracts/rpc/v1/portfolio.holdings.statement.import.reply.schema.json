@@ -100,8 +100,21 @@
       "type": "object"
     },
     "HoldingsV1": {
-      "description": "Ein Depotstand. ``version`` 0 ist der leere Stand vor der ersten Speicherung.",
+      "description": "Ein Depotstand. ``version`` 0 ist der leere Stand vor der ersten Speicherung.\n\n``as_of`` (D9.3b): bei einem Stand von der Bank der Zeitpunkt des Abrufs, sonst leer.",
       "properties": {
+        "as_of": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "As Of"
+        },
         "cash": {
           "items": {
             "$ref": "#/$defs/CashLineV1"

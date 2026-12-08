@@ -57,6 +57,7 @@ PRIVATE_CONSUMERS = {
         "priv.va.portfolio.digest.prepared",  # D7.5: Depotberichte
     ],
     "portfolio-private": ["priv.va.digest.run.requested"],  # D7.3: Depotberichte
+    "portfolio-bank": ["priv.va.bank.holdings.fetched"],  # D9.3b: Bestaende der Bank
 }
 
 

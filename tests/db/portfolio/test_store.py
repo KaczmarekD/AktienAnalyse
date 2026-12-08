@@ -7,6 +7,9 @@ Mit der Rolle des Dienstes (``va_portfolio``): lesen und anfuegen, nie aendern o
 - Jede Aenderung legt ``portfolio.depot.changed`` in dieselbe Transaktion (Outbox).
 - D3.3: Die Abdeckung sind die ISINs der neuesten Staende aktiver Depots, aller Nutzer.
 - Persoenliche Daten: ``va_read``, ``va_app`` und die anderen Rollen sehen nichts.
+- D9.3b: Depot und Depotkonto (``depot_link``), gueltig die juengste Zeile je Depot; je
+  Depotkonto hoechstens ein Depot des Nutzers, unter einer Sperre je Nutzer geprueft. Ein
+  Depotstand von der Bank traegt den Zeitpunkt des Abrufs (``as_of``).
 """
 
 from __future__ import annotations
@@ -28,7 +31,14 @@ from va_contracts.events.v1 import (
 from va_platform.db.ddl import SERVICE_ROLES
 from va_portfolio.adapters.postgres.store import PostgresDepotStore
 from va_portfolio.application.depots import DepotService
-from va_portfolio.domain.depots import CashLine, HoldingLine, Snapshot, VersionConflict
+from va_portfolio.domain.depots import (
+    AccountLinked,
+    BankLink,
+    CashLine,
+    HoldingLine,
+    Snapshot,
+    VersionConflict,
+)
 
 T0 = datetime(2026, 11, 22, 10, 0, tzinfo=UTC)
 ANNA, BEN = 1, 2
@@ -53,6 +63,7 @@ TABLES = (
     "hint_params",  # D5.3
     "target_allocation",
     "hint_ack",
+    "depot_link",  # D9.3b
 )
 
 
@@ -183,6 +194,106 @@ class TestSnapshots:
         service.save(ANNA, depot.id, 1, [HoldingLine(SAP, Decimal("4"))], [])
         [newest, first] = service.history(ANNA, depot.id)
         assert (newest.version, newest.diff.changed, first.diff.added) == (2, 1, 1)
+
+
+CONNECTION, ACCOUNT, SECOND = 7, 11, 12
+SYNC = "a1" * 16
+
+
+class TestBankLinks:
+    def _link(self, store, depot_id: int, account: int | None, *, at=T0, owner: int = ANNA):
+        link = BankLink(
+            depot_id=depot_id,
+            connection_id=None if account is None else CONNECTION,
+            account_id=account,
+            cash_account_id=None,
+            at=at,
+            created_by=owner,
+        )
+        assert store.save_bank_link(
+            link, owner_user_id=owner, event=_event(depot_id, "bank_link", 0)
+        )
+        return link
+
+    def test_the_same_target_writes_nothing(self, store, engine):
+        # Unter der Sperre gegen die juengste Zeile geprueft: Loesen ohne Verknuepfung und
+        # dieselbe Verknuepfung noch einmal schreiben nichts
+        depot = _depot(store)
+        unlink = BankLink(depot.id, None, None, None, T0, ANNA)
+        event = _event(depot.id, "bank_link", 0)
+        assert store.save_bank_link(unlink, owner_user_id=ANNA, event=event) is False
+        linked = self._link(store, depot.id, ACCOUNT)
+        assert store.save_bank_link(linked, owner_user_id=ANNA, event=event) is False
+        assert store.save_bank_link(unlink, owner_user_id=ANNA, event=event) is True
+        assert _count(engine, "depot_link") == 2
+
+    def test_round_trip_latest_row_and_history(self, store, engine):
+        depot = _depot(store)
+        assert (store.bank_link(depot.id), store.bank_links([depot.id])) == (None, {})
+        linked = self._link(store, depot.id, ACCOUNT)
+        assert store.bank_link(depot.id) == linked
+        assert store.bank_links([depot.id]) == {depot.id: linked}
+        assert store.linked_depots(ANNA, CONNECTION, ACCOUNT) == [depot.id]
+        unlinked = self._link(store, depot.id, None, at=T0 + timedelta(minutes=1))
+        assert store.bank_link(depot.id) == unlinked
+        assert store.linked_depots(ANNA, CONNECTION, ACCOUNT) == []
+        assert store.settings_history(depot.id).bank_links == [linked, unlinked]
+        assert _count(engine, "depot_link") == 2
+        assert len(_outbox(engine, "va.portfolio.depot.changed")) == 3  # created, 2x bank_link
+
+    def test_one_depot_per_account_of_a_user(self, store, engine):
+        first, second = _depot(store), _depot(store, name="Zweites")
+        self._link(store, first.id, ACCOUNT)
+        with pytest.raises(AccountLinked):
+            self._link(store, second.id, ACCOUNT)
+        assert _count(engine, "depot_link") == 1
+        self._link(store, second.id, SECOND)
+        # Ein anderer Nutzer: eigene Depots, die IDs prueft das web-api bei depot-gateway
+        ben = _depot(store, owner=BEN)
+        self._link(store, ben.id, ACCOUNT, owner=BEN)
+        assert store.linked_depots(ANNA, CONNECTION, ACCOUNT) == [first.id]
+        assert store.linked_depots(BEN, CONNECTION, ACCOUNT) == [ben.id]
+
+    def test_the_database_checks_the_columns(self, store, portfolio_engine):
+        depot = _depot(store)
+        with pytest.raises(DBAPIError), portfolio_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO portfolio.depot_link (depot_id, connection_id, account_id,"
+                    " created_by, at) VALUES (:d, 7, NULL, 1, now())"
+                ),
+                {"d": depot.id},
+            )
+        with pytest.raises(DBAPIError), portfolio_engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO portfolio.depot_link (depot_id, cash_account_id, created_by, at)"
+                    " VALUES (:d, 13, 1, now())"
+                ),
+                {"d": depot.id},
+            )
+
+    def test_a_bank_state(self, store):
+        depot = _depot(store)
+        assert store.last_bank_state(depot.id) is None
+        fetched = T0 + timedelta(hours=1)
+        bank = Snapshot(
+            depot_id=depot.id,
+            version=1,
+            source="bank",
+            created_at=fetched,
+            lines=(HoldingLine(SAP, Decimal(10)),),
+            source_ref=SYNC,
+            as_of=fetched,
+        )
+        store.save_snapshot(bank, event=_event(depot.id))
+        manual = Snapshot(depot_id=depot.id, version=2, source="manual", created_at=fetched)
+        store.save_snapshot(manual, event=_event(depot.id, version=2))
+        assert store.snapshot(depot.id, 1) == bank
+        assert store.last_bank_state(depot.id) == fetched
+        assert store.has_snapshot(depot.id, source="bank", source_ref=SYNC)
+        assert not store.has_snapshot(depot.id, source="bank", source_ref="b2" * 16)
+        assert not store.has_snapshot(depot.id, source="import", source_ref=SYNC)
 
 
 def _coverage_event(isins: list[str]):

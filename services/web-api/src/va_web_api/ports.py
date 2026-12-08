@@ -178,6 +178,10 @@ class DepotInvalid(ValueError):
     """Eine Eingabe passt nicht (422), etwa eine ISIN doppelt oder ohne Menge."""
 
 
+class DepotAccountLinked(Exception):
+    """D9.3b: Das Depotkonto haengt schon an einem anderen Depot des Nutzers (409)."""
+
+
 class DepotDirectory(Protocol):
     """Depots bei portfolio (D3.2), immer fuer einen Nutzer. Wirft ``PortfolioUnavailable``,
     ``DepotNotFound``, ``DepotArchived``, ``DepotConflict``, ``DepotInvalid``."""
@@ -224,6 +228,17 @@ class DepotDirectory(Protocol):
     def holdings_file(
         self, user_id: int, depot_id: int, version: int | None
     ) -> tuple[str, bytes]: ...
+
+    # D9.3b: mit einem Depotkonto verknuepfen oder (ohne IDs) loesen; ``DepotAccountLinked``
+    def link_bank(
+        self,
+        user_id: int,
+        depot_id: int,
+        *,
+        connection_id: int | None,
+        account_id: int | None,
+        cash_account_id: int | None,
+    ) -> DepotV1: ...
 
     # D8.4: Bestand aus einer Datei in fremdem Format (gelesen von depot-gateway)
     def preview_statement(

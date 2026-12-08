@@ -35,6 +35,10 @@ def test_an_exact_filter_is_created_with_its_name():
     assert (config.name, config.durable_name) == ("portfolio-private", "portfolio-private")
     assert config.filter_subject == "priv.va.digest.run.requested"
     assert CONSUMERS_BY_NAME["portfolio"].config().name is None
+    # D9.3b: die Bestaende der Bank ueber einen eigenen Consumer, ebenfalls mit genau einem Filter
+    bank = CONSUMERS_BY_NAME["portfolio-bank"]
+    assert bank.exact_filter
+    assert bank.config().filter_subject == "priv.va.bank.holdings.fetched"
     for subjects in (("priv.va.>",), ("priv.va.a.b", "priv.va.c.d"), ("priv.va.*.requested",)):
         with pytest.raises(ValueError, match="exact_filter"):
             ConsumerSpec("x", subjects, exact_filter=True)

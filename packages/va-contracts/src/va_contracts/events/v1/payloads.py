@@ -252,7 +252,8 @@ class PricesCompletedV1(Contract):
     price_run_ids: list[PositiveId] = Field(default_factory=list)
 
 
-DepotChange = Literal["created", "renamed", "archived", "restored", "holdings"]
+# D9.3b (additiv): ``bank_link``, das Depot wurde mit einem Depotkonto verknuepft oder geloest
+DepotChange = Literal["created", "renamed", "archived", "restored", "holdings", "bank_link"]
 
 
 class DepotChangedV1(Contract):

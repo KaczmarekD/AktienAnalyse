@@ -1,8 +1,62 @@
 {
   "$defs": {
-    "DepotV1": {
-      "description": "Ein Depot mit dem Stand seines Bestands; ``version`` 0 heisst: noch nichts erfasst.\n\n``valuation`` (D3.4): fehlt, wenn portfolio keine Marktdaten hat oder sie nicht lesbar sind.",
+    "DepotBankLinkV1": {
+      "description": "D9.3b: das Depotkonto einer Bankverbindung, mit dem das Depot verknuepft ist (BANK-08).\n``cash_account_id``: das Verrechnungskonto, dessen Guthaben die Kasse ersetzt (D9.3c); leer\nheisst aus.",
       "properties": {
+        "account_id": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Account Id",
+          "type": "integer"
+        },
+        "cash_account_id": {
+          "anyOf": [
+            {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cash Account Id"
+        },
+        "connection_id": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Connection Id",
+          "type": "integer"
+        },
+        "linked_at": {
+          "format": "date-time",
+          "title": "Linked At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "connection_id",
+        "account_id",
+        "linked_at"
+      ],
+      "title": "DepotBankLinkV1",
+      "type": "object"
+    },
+    "DepotV1": {
+      "description": "Ein Depot mit dem Stand seines Bestands; ``version`` 0 heisst: noch nichts erfasst.\n\n``valuation`` (D3.4): fehlt, wenn portfolio keine Marktdaten hat oder sie nicht lesbar sind.\n``bank_link`` (D9.3b): das verknuepfte Depotkonto, sonst leer.",
+      "properties": {
+        "bank_link": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DepotBankLinkV1"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "created_at": {
           "format": "date-time",
           "title": "Created At",

@@ -5412,6 +5412,39 @@ Geschnitten am 06.12.2026 in fünf Pakete. Jedes Paket bekommt `/code-review hig
     zweiten Filter, Depotstand mit Herkunft `bank`, HIN-D02. Die Kasse bleibt wie im
     Depotstand. `depot_link` bekommt schon die Spalte `cash_account_id` (leer heißt aus), damit
     D9.3c keine Migration braucht; bis dahin nimmt die API dort nur „aus“ an.
+    **Umgesetzt (07.12.2026):**
+    - Abweichung: ein eigener Consumer `portfolio-bank` statt eines zweiten Filters an
+      `portfolio-private`. `portfolio-private` darf portfolio nur mit genau einem Filter anlegen
+      (D7.3, `ConsumerSpec.exact_filter`); ein zweiter Filter hätte das aufgeweicht.
+    - `portfolio.depot_link` (Migration 0043): je Änderung eine Zeile, gültig die jüngste je
+      Depot, ohne Konto gelöst; CHECK auf beide IDs oder keine und Kasse nur mit Konto. Je
+      Depotkonto ein Depot des Nutzers, auch ein archiviertes (`save_bank_link` unter einer
+      Transaktionssperre je Nutzer, sonst `AccountLinked`). Eine Beobachtungsliste und ein
+      archiviertes Depot lassen sich nicht verknüpfen; dieselbe Verknüpfung noch einmal ändert
+      nichts. Jede Änderung mit `portfolio.depot.changed` (`bank_link`).
+    - RPC `portfolio.depots.bank_link` (`BankLinkRequestV1`); `DepotV1.bank_link`,
+      `DepotExportV1.bank_links` (alle Zeilen) und `HoldingsV1.as_of`, alles additiv.
+    - web-api: `PUT /depots/{id}/bank-link` prüft vor dem Verknüpfen bei depot-gateway, dass
+      Verbindung und Konto dem Nutzer gehören: fremd oder unbekannt 404, beendet 409, kein
+      Depotkonto dieser Verbindung 422, ohne depot-gateway 503. Lösen braucht ihn nicht. Das
+      Konto an einem anderen Depot 409, `cash_account_id` bis D9.3c 422.
+    - Consumer `portfolio-bank` (`HoldingsFetchedHandler`, `ReliableBus` mit Inbox): je
+      Depotkonto, das ein aktives Depot desselben Nutzers verknüpft, ein Depotstand mit Herkunft
+      `bank` (`source_ref` der Abruf, `as_of` sein Zeitpunkt, `created_by` leer), abgeglichen wie
+      eine Datei (D8.4). Die Kasse bleibt. Ein leeres Depot bei der Bank ist ein leerer
+      Depotstand (`statement_lines(allow_empty=True)`). Mit abgelehnten Zeilen kein Depotstand;
+      im Log nur IDs und Zahlen. Je Abruf einmal (`has_snapshot`), bei einer gleichzeitigen
+      Speicherung noch einmal auf deren Stand (höchstens dreimal). Ein Abruf, der älter ist als
+      der jüngste Stand von der Bank, ändert nichts (erneute Zustellung). Notiz und Einstand
+      kommen aus dem jüngsten Stand mit Positionen, ein leerer Abruf dazwischen löscht sie nicht.
+      Offen für D9.4: Ergibt ein Abruf wegen abgelehnter Zeilen keinen Depotstand, steht das
+      heute nur im Log; der Nutzer sieht es erst an HIN-D02.
+    - HIN-D02: Tage seit dem jüngsten Stand von der Bank, ohne einen seit dem Verknüpfen seit
+      dem Verknüpfen; über `d02_bank_days` ein Hinweis (Info, Gegenstand `depot`), Spanne der
+      Kenntnisnahme 7 Tage, Tage in UTC. Damit rechnet der Katalog alle Regeln; die Schwelle
+      steht im Dialog „Schwellen“ (`THRESHOLDS`).
+    - Löschkommando und Export mit `depot_link`. Auf der NAS: Migration 0043 und
+      `docker compose restart nats` (neue Rechte für `portfolio-bank`).
   - **D9.3c Kasse vom Verrechnungskonto** (ohne Migration, nach D9.3b): Der Schalter je
     Verknüpfung ist das Verrechnungskonto (`cash_account_id`, ein Konto der Art `cash`
     derselben Verbindung), standardmäßig aus.

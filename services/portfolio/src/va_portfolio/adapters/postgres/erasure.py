@@ -33,6 +33,7 @@ PER_USER: tuple[tuple[str, str], ...] = (
     ("hint_params", f"depot_id IN ({_DEPOTS})"),
     ("target_allocation", f"depot_id IN ({_DEPOTS})"),
     ("news_read_marker", f"user_id = :id OR depot_id IN ({_DEPOTS})"),  # D6.4
+    ("depot_link", f"depot_id IN ({_DEPOTS})"),  # D9.3b
     ("analysis_run", f"depot_id IN ({_DEPOTS})"),
     ("holding_line", f"snapshot_id IN ({_SNAPSHOTS})"),
     ("cash_line", f"snapshot_id IN ({_SNAPSHOTS})"),

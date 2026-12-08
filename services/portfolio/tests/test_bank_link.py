@@ -1,0 +1,495 @@
+"""Depot und Depotkonto der Bank, Depotstände aus dem Abruf (D9.3b, BANK-08, DEP-02, HIN-D02).
+
+- Je Depot höchstens ein Depotkonto, je Depotkonto höchstens ein Depot des Nutzers (BANK-08).
+  Eine Beobachtungsliste und ein archiviertes Depot lassen sich nicht verknüpfen; ohne Angaben
+  wird gelöst. Die Kasse vom Verrechnungskonto kommt mit D9.3c, bis dahin nur „aus“.
+- Jede Änderung ist eine neue Zeile (der Verlauf steht im Export), mit
+  ``portfolio.depot.changed`` (``bank_link``). Dieselbe Verknüpfung noch einmal ändert nichts.
+- Aus ``priv.va.bank.holdings.fetched`` wird je verknüpftem aktivem Depot des Nutzers ein
+  Depotstand mit Herkunft ``bank``: der Abruf als ``source_ref``, sein Zeitpunkt als ``as_of``,
+  abgeglichen wie eine Datei (Notiz und bisheriger Einstand bleiben, wenn die Bank keinen nennt,
+  auch über einen leeren Stand hinweg), die Kasse bleibt. Ein leeres Depot bei der Bank ist ein
+  leerer Depotstand. Ein älterer Abruf nach einem neueren ändert nichts.
+- Nichts für unverknüpfte Konten, fremde Nutzer und archivierte Depots. Mit abgelehnten Zeilen
+  kein Depotstand (die Positionen entfielen sonst still). Dasselbe Event zweimal: ein Depotstand.
+"""
+
+from __future__ import annotations
+
+from datetime import UTC, date, datetime, timedelta, timezone
+from decimal import Decimal
+from typing import Any
+
+import pytest
+
+from va_contracts import Contract, new_envelope
+from va_contracts.bank import HoldingsStatementV1, StatementHoldingV1, StatementRejectV1
+from va_contracts.events.v1 import (
+    DEPOT_CHANGED,
+    HOLDINGS_FETCHED,
+    FetchedAccountV1,
+    HoldingsFetchedV1,
+)
+from va_contracts.portfolio import HintParamsV1
+from va_contracts.rpc.v1 import (
+    DEPOTS_BANK_LINK,
+    DEPOTS_EXPORT,
+    DEPOTS_GET,
+    DEPOTS_LIST,
+    HOLDINGS_GET,
+    BankLinkRequestV1,
+    DepotExportRequestV1,
+    DepotListRequestV1,
+    DepotRefRequestV1,
+    HoldingsGetRequestV1,
+    RpcReplyV1,
+    RpcSpec,
+)
+from va_platform.bus import InProcessBus
+from va_portfolio.adapters.memory import MemoryDepotStore, MemoryMarketStore
+from va_portfolio.application.depots import ArchivedDepot, DepotNotFound, DepotService
+from va_portfolio.application.market import SecurityCopy
+from va_portfolio.domain.depots import (
+    AccountLinked,
+    BankLink,
+    CashLine,
+    DepotError,
+    HoldingLine,
+)
+from va_portfolio.domain.valuation import Quote, SecurityInfo
+from va_portfolio.entrypoints.bank import CONSUMER, HoldingsFetchedHandler
+from va_portfolio.entrypoints.rpc import handlers
+
+ANNA, BEN = 1, 2
+CONNECTION, OTHER = 7, 8
+ACCOUNT, SECOND, CASH = 11, 12, 13
+SAP = "DE0007164600"
+ALV = "DE0008404005"
+SIE = "DE0007236101"
+T0 = datetime(2026, 12, 7, 9, 0, tzinfo=UTC)
+SYNC = "a1" * 16
+SYNC_2 = "b2" * 16
+
+
+class World:
+    def __init__(self, *, market: bool = False) -> None:
+        self.now = T0
+        self.store = MemoryDepotStore()
+        self.market = MemoryMarketStore() if market else None
+        if self.market is not None:
+            self.market.record_securities(
+                [SecurityCopy(SecurityInfo(i, i, "equity", "EUR"), {}) for i in (SAP, ALV, SIE)],
+                as_of=T0.date(),
+                at=T0,
+            )
+            self.market.record_prices(
+                [Quote(i, T0.date(), Decimal(100), "EUR") for i in (SAP, ALV, SIE)], [], at=T0
+            )
+        self.service = DepotService(self.store, clock=lambda: self.now, market=self.market)
+        self.bus = InProcessBus()
+        HoldingsFetchedHandler(self.bus, self.service).subscribe()
+
+    def depot(self, user: int = ANNA, kind: Any = "depot", name: str = "Depot") -> int:
+        return self.service.create(user, kind, name, None).depot.id
+
+    def link(self, depot_id: int, account: int | None = ACCOUNT, **kwargs: Any):
+        kwargs.setdefault("connection_id", None if account is None else CONNECTION)
+        kwargs.setdefault("user_id", ANNA)
+        user = kwargs.pop("user_id")
+        return self.service.link_bank(user, depot_id, account_id=account, **kwargs)
+
+    def fetched(self, *accounts: FetchedAccountV1, user: int = ANNA, sync: str = SYNC, **kw: Any):
+        data = HoldingsFetchedV1(
+            sync_id=sync,
+            user_id=user,
+            connection_id=kw.get("connection", CONNECTION),
+            source="fake-bank",
+            fetched_at=kw.get("at", self.now),
+            accounts=list(accounts),
+        )
+        self.bus.publish(new_envelope(HOLDINGS_FETCHED, data, source="va/depot-gateway"))
+
+
+def _account(
+    account_id: int = ACCOUNT, *holdings: StatementHoldingV1, **kwargs: Any
+) -> FetchedAccountV1:
+    statement = HoldingsStatementV1(
+        source="fake-bank", account_ref="…7890", as_of=date(2026, 12, 7), holdings=list(holdings)
+    )
+    if kwargs:
+        statement = statement.model_copy(update=kwargs)
+    return FetchedAccountV1(account_id=account_id, statement=statement)
+
+
+def _holding(isin: str, quantity: str, cost: str | None = None) -> StatementHoldingV1:
+    return StatementHoldingV1(
+        isin=isin,
+        quantity=Decimal(quantity),
+        cost_basis=None if cost is None else Decimal(cost),
+        cost_basis_currency=None if cost is None else "EUR",
+    )
+
+
+@pytest.fixture
+def world() -> World:
+    return World()
+
+
+class TestLink:
+    def test_link_and_read(self, world):
+        depot = world.depot()
+        summary = world.link(depot)
+        link = summary.bank_link
+        assert link is not None
+        assert (link.connection_id, link.account_id, link.cash_account_id) == (
+            CONNECTION,
+            ACCOUNT,
+            None,
+        )
+        assert link.at == T0
+        assert world.service.get(ANNA, depot).bank_link == link
+        assert [s.bank_link for s in world.service.list(ANNA)] == [link]
+        changed = [e for e in world.store.events if e.type == DEPOT_CHANGED.type]
+        assert changed[-1].data.change == "bank_link"
+
+    def test_unlink(self, world):
+        depot = world.depot()
+        world.link(depot)
+        world.now += timedelta(minutes=1)
+        assert world.link(depot, None).bank_link is None
+        assert world.service.get(ANNA, depot).bank_link is None
+
+    def test_the_same_link_again_changes_nothing(self, world):
+        depot = world.depot()
+        world.link(depot)
+        events = len(world.store.events)
+        world.now += timedelta(hours=1)
+        assert world.link(depot).bank_link.at == T0  # type: ignore[union-attr]
+        assert len(world.store.events) == events
+        # Loesen, was nicht verknuepft ist, ebenso
+        other = world.depot(name="Zweites")
+        events = len(world.store.events)
+        assert world.link(other, None).bank_link is None
+        assert len(world.store.events) == events
+
+    def test_one_depot_per_account(self, world):
+        first, second = world.depot(), world.depot(name="Zweites")
+        world.link(first)
+        with pytest.raises(AccountLinked):
+            world.link(second)
+        world.link(second, SECOND)  # ein anderes Konto derselben Verbindung geht
+        world.link(first, None)
+        world.link(second)  # nach dem Loesen ist das Konto frei
+        assert world.service.get(ANNA, second).bank_link.account_id == ACCOUNT  # type: ignore[union-attr]
+
+    def test_an_archived_depot_keeps_its_account(self, world):
+        first, second = world.depot(), world.depot(name="Zweites")
+        world.link(first)
+        world.service.archive(ANNA, first)
+        with pytest.raises(AccountLinked):
+            world.link(second)
+        with pytest.raises(ArchivedDepot):
+            world.link(first, None)
+
+    def test_another_user_may_use_the_same_ids(self, world):
+        # Die IDs kommen aus depot-gateway; das web-api prueft dort den Besitz. In portfolio
+        # zaehlt nur das eigene Depot.
+        world.link(world.depot())
+        ben = world.depot(user=BEN)
+        assert world.link(ben, user_id=BEN).bank_link is not None
+
+    @pytest.mark.parametrize(
+        ("kwargs", "message"),
+        [
+            ({"connection_id": None}, "beide"),
+            ({"account": None, "connection_id": CONNECTION}, "beide"),
+            ({"account": None, "cash_account_id": CASH}, "Kasse"),
+            ({"cash_account_id": CASH}, "Kasse"),
+        ],
+    )
+    def test_invalid(self, world, kwargs, message):
+        depot = world.depot()
+        with pytest.raises(DepotError, match=message):
+            world.link(depot, **kwargs)
+
+    def test_a_watchlist_has_no_account(self, world):
+        watchlist = world.depot(kind="watchlist")
+        with pytest.raises(DepotError, match="Beobachtungsliste"):
+            world.link(watchlist)
+
+    def test_the_store_compares_under_its_lock(self, world):
+        # Zwei Anfragen lesen denselben Stand; der Store entscheidet mit der jüngsten Zeile
+        depot = world.depot()
+        event = world.store.events[-1]
+        unlink = BankLink(depot, None, None, None, T0, ANNA)
+        assert world.store.save_bank_link(unlink, owner_user_id=ANNA, event=event) is False
+        world.link(depot)
+        assert world.store.save_bank_link(unlink, owner_user_id=ANNA, event=event) is True
+        assert world.store.save_bank_link(unlink, owner_user_id=ANNA, event=event) is False
+        assert len(world.store.links) == 2
+
+    def test_a_foreign_depot_is_not_found(self, world):
+        depot = world.depot()
+        with pytest.raises(DepotNotFound):
+            world.link(depot, user_id=BEN)
+
+    def test_the_history_is_in_the_export(self, world):
+        depot = world.depot()
+        world.link(depot)
+        world.now += timedelta(minutes=1)
+        world.link(depot, None)
+        [(_, _, history)] = world.service.export(ANNA)
+        links = [(link.account_id, link.at) for link in history.bank_links]
+        assert links == [(ACCOUNT, T0), (None, T0 + timedelta(minutes=1))]
+
+
+class TestFetched:
+    def _linked(self, world: World, **kwargs: Any) -> int:
+        depot = world.depot()
+        world.service.save(
+            ANNA,
+            depot,
+            0,
+            [HoldingLine(SAP, Decimal(4), note="seit 2019", cost_basis_eur=Decimal(800))],
+            [CashLine(Decimal("250.00"))],
+        )
+        world.link(depot, **kwargs)
+        return depot
+
+    def test_a_linked_depot_gets_a_bank_state(self, world):
+        depot = self._linked(world)
+        world.now += timedelta(minutes=5)
+        world.fetched(_account(ACCOUNT, _holding(SAP, "10"), _holding(ALV, "5", "1100")))
+        snapshot = world.store.snapshot(depot)
+        assert snapshot is not None
+        assert (snapshot.version, snapshot.source, snapshot.source_ref) == (2, "bank", SYNC)
+        # created_by leer: Der Stand kommt von der Bank, nicht vom Nutzer (Spalte seit D3.1)
+        assert (snapshot.as_of, snapshot.created_by) == (world.now, None)
+        assert snapshot.lines == (
+            # ohne Einstand von der Bank bleibt der bisherige, die Notiz auch
+            HoldingLine(SAP, Decimal(10), "pieces", Decimal(800), "seit 2019"),
+            HoldingLine(ALV, Decimal(5), "pieces", Decimal(1100), None),
+        )
+        assert snapshot.cash == (CashLine(Decimal("250.00")),)  # die Kasse bleibt (D9.3c)
+        changed = [e for e in world.store.events if e.type == DEPOT_CHANGED.type]
+        assert (changed[-1].data.change, changed[-1].data.version) == ("holdings", 2)
+
+    def test_an_empty_depot_at_the_bank(self, world):
+        depot = self._linked(world)
+        world.fetched(_account(ACCOUNT))
+        snapshot = world.store.snapshot(depot)
+        assert snapshot is not None
+        assert (snapshot.version, snapshot.source, snapshot.lines) == (2, "bank", ())
+
+    def test_only_the_linked_account(self, world):
+        depot = self._linked(world)
+        second = world.depot(name="Zweites")
+        world.fetched(_account(SECOND, _holding(SIE, "8")))
+        assert world.store.newest_version(depot) == 1
+        assert world.store.newest_version(second) == 0
+        world.fetched(_account(ACCOUNT, _holding(SIE, "8")), connection=OTHER)
+        assert world.store.newest_version(depot) == 1  # anderes Konto, andere Verbindung
+
+    def test_two_accounts_two_depots(self, world):
+        first = self._linked(world)
+        second = world.depot(name="Zweites")
+        world.link(second, SECOND)
+        world.fetched(_account(ACCOUNT, _holding(SAP, "10")), _account(SECOND, _holding(SIE, "8")))
+        assert world.store.snapshot(first).lines[0].isin == SAP  # type: ignore[union-attr]
+        assert world.store.snapshot(second).lines[0].isin == SIE  # type: ignore[union-attr]
+
+    def test_not_for_another_user(self, world):
+        depot = self._linked(world)
+        world.fetched(_account(ACCOUNT, _holding(SIE, "8")), user=BEN)
+        assert world.store.newest_version(depot) == 1
+
+    def test_not_for_an_archived_or_unlinked_depot(self, world):
+        depot = self._linked(world)
+        world.service.archive(ANNA, depot)
+        world.fetched(_account(ACCOUNT, _holding(SIE, "8")))
+        assert world.store.newest_version(depot) == 1
+        world.service.restore(ANNA, depot)
+        world.link(depot, None)
+        world.fetched(_account(ACCOUNT, _holding(SIE, "8")), sync=SYNC_2)
+        assert world.store.newest_version(depot) == 1
+
+    def test_rejected_rows_keep_the_depot(self, world, caplog):
+        depot = self._linked(world)
+        reject = StatementRejectV1(line=3, reason="Zeile 3 enthält DE0007164600")
+        world.fetched(_account(ACCOUNT, _holding(SIE, "8"), rejected=[reject]))
+        assert world.store.newest_version(depot) == 1
+        # Im Log nur IDs und Zahlen, nie der Grund (er zitiert die Quelle)
+        assert "DE0007164600" not in caplog.text
+
+    def test_the_same_fetch_twice(self, world):
+        depot = self._linked(world)
+        world.fetched(_account(ACCOUNT, _holding(SAP, "10")))
+        world.fetched(_account(ACCOUNT, _holding(SAP, "10")))
+        assert world.store.newest_version(depot) == 2
+        world.fetched(_account(ACCOUNT, _holding(SAP, "10")), sync=SYNC_2)
+        assert world.store.newest_version(depot) == 3
+
+    def test_an_older_fetch_after_a_newer_one(self, world):
+        depot = self._linked(world)
+        later = T0 + timedelta(minutes=20)
+        world.fetched(_account(ACCOUNT, _holding(SAP, "10")), sync=SYNC_2, at=later)
+        # Der frühere Abruf kommt danach (erneut zugestellt): Er überschreibt nichts
+        world.fetched(_account(ACCOUNT, _holding(SAP, "4")), at=T0 + timedelta(minutes=10))
+        snapshot = world.store.snapshot(depot)
+        assert snapshot is not None
+        assert (snapshot.version, snapshot.source_ref, snapshot.as_of) == (2, SYNC_2, later)
+        assert snapshot.lines[0].quantity == Decimal(10)
+
+    def test_note_and_cost_survive_an_empty_state(self, world):
+        depot = self._linked(world)
+        world.fetched(_account(ACCOUNT))  # leer, etwa eine Antwort 3010 der Bank
+        world.now += timedelta(minutes=5)
+        world.fetched(_account(ACCOUNT, _holding(SAP, "10")), sync=SYNC_2)
+        snapshot = world.store.snapshot(depot)
+        assert snapshot is not None
+        assert snapshot.version == 3
+        assert snapshot.lines == (
+            HoldingLine(SAP, Decimal(10), "pieces", Decimal(800), "seit 2019"),
+        )
+
+    def test_after_a_concurrent_save(self, world, monkeypatch):
+        depot = self._linked(world)
+        save = world.store.save_snapshot
+
+        def once(snapshot: Any, *, event: Any) -> None:
+            try:
+                save(snapshot, event=event)
+            finally:
+                world.store.race = False
+
+        monkeypatch.setattr(world.store, "save_snapshot", once)
+        world.store.race = True  # jemand speichert gleichzeitig: Version vergeben
+        world.fetched(_account(ACCOUNT, _holding(SAP, "10")))
+        snapshot = world.store.snapshot(depot)
+        assert snapshot is not None
+        assert (snapshot.version, snapshot.source, snapshot.source_ref) == (3, "bank", SYNC)
+
+    def test_the_consumer(self):
+        assert CONSUMER == "portfolio-bank"
+
+
+class TestBankStateHint:
+    """HIN-D02: Depot mit Verknüpfung, letzter Stand von der Bank älter als ``d02_bank_days``;
+    ohne Abruf seit dem Verknüpfen zählt der Tag der Verknüpfung."""
+
+    def _hints(self, world: World, depot: int) -> dict[str, Any]:
+        run = world.service.hints(ANNA, depot)
+        assert run is not None
+        return {t.hint.key: t.hint for t in run.hints if t.status != "resolved"}
+
+    def test_without_link_no_hint(self):
+        world = World(market=True)
+        depot = world.depot()
+        world.service.save(ANNA, depot, 0, [HoldingLine(SAP, Decimal(1))], [])
+        assert "HIN-D02:depot" not in self._hints(world, depot)
+
+    def test_old_bank_state(self):
+        world = World(market=True)
+        depot = world.depot()
+        world.link(depot)
+        world.fetched(_account(ACCOUNT, _holding(SAP, "10")))
+        assert "HIN-D02:depot" not in self._hints(world, depot)
+        world.now += timedelta(days=31)
+        world.service.refresh_all("prices")
+        hint = self._hints(world, depot)["HIN-D02:depot"]
+        assert (hint.severity, hint.measured, hint.threshold) == ("info", 31.0, 30.0)
+        assert hint.as_of == T0.date()
+        world.fetched(_account(ACCOUNT, _holding(SAP, "10")), sync=SYNC_2)
+        assert "HIN-D02:depot" not in self._hints(world, depot)
+
+    def test_linked_but_never_fetched(self):
+        world = World(market=True)
+        depot = world.depot()
+        world.service.save(ANNA, depot, 0, [HoldingLine(SAP, Decimal(1))], [])
+        world.link(depot)
+        world.now += timedelta(days=30)
+        world.service.refresh_all("prices")
+        assert "HIN-D02:depot" not in self._hints(world, depot)
+        world.now += timedelta(days=1)
+        world.service.refresh_all("prices")
+        assert self._hints(world, depot)["HIN-D02:depot"].measured == 31.0
+
+    def test_days_in_utc(self):
+        # Postgres liefert den Zeitpunkt in seiner Zone (auf der NAS +01:00), ``today`` ist UTC
+        world = World(market=True)
+        depot = world.depot()
+        world.service.save(ANNA, depot, 0, [HoldingLine(SAP, Decimal(1))], [])
+        world.now = datetime(2026, 12, 8, 0, 30, tzinfo=timezone(timedelta(hours=1)))
+        world.link(depot)  # 23:30 UTC am 07.12.
+        world.now = datetime(2027, 1, 7, 1, 0, tzinfo=UTC)
+        world.service.refresh_all("prices")
+        hint = self._hints(world, depot)["HIN-D02:depot"]
+        assert (hint.measured, hint.as_of) == (31.0, date(2026, 12, 7))
+
+    def test_own_threshold(self):
+        world = World(market=True)
+        depot = world.depot()
+        world.link(depot)
+        world.now += timedelta(days=40)
+        world.service.save_hint_params(ANNA, depot, 0, HintParamsV1(d02_bank_days=60))
+        assert "HIN-D02:depot" not in self._hints(world, depot)
+
+
+def _call[Q: Contract, R: RpcReplyV1](world: World, spec: RpcSpec[Q, R], request: Q) -> R:
+    reply = handlers(world.service)[spec](request)
+    assert isinstance(reply, spec.reply)
+    return reply
+
+
+class TestRpc:
+    def test_link_over_rpc(self, world):
+        depot = world.depot()
+        request = BankLinkRequestV1(
+            user_id=ANNA, depot_id=depot, connection_id=CONNECTION, account_id=ACCOUNT
+        )
+        reply = _call(world, DEPOTS_BANK_LINK, request)
+        assert reply.error is None
+        assert reply.depot is not None
+        link = reply.depot.bank_link
+        assert link is not None
+        assert (link.connection_id, link.account_id, link.linked_at) == (CONNECTION, ACCOUNT, T0)
+        got = _call(world, DEPOTS_GET, DepotRefRequestV1(user_id=ANNA, depot_id=depot))
+        assert got.depot is not None
+        assert got.depot.bank_link == link
+        listed = _call(world, DEPOTS_LIST, DepotListRequestV1(user_id=ANNA))
+        assert listed.depots[0].bank_link == link
+        exported = _call(world, DEPOTS_EXPORT, DepotExportRequestV1(user_id=ANNA))
+        [entry] = exported.depots[0].bank_links
+        assert (entry.connection_id, entry.account_id, entry.at) == (CONNECTION, ACCOUNT, T0)
+
+    def test_errors(self, world):
+        first, second = world.depot(), world.depot(name="Zweites")
+        world.link(first)
+
+        def link(depot: int, user: int = ANNA, **kwargs: Any) -> Any:
+            kwargs.setdefault("connection_id", CONNECTION)
+            kwargs.setdefault("account_id", ACCOUNT)
+            request = BankLinkRequestV1(user_id=user, depot_id=depot, **kwargs)
+            return _call(world, DEPOTS_BANK_LINK, request).error
+
+        taken = link(second)
+        assert (taken.code, taken.newest) == ("conflict", None)
+        assert "verknüpft" in taken.message
+        assert link(second, BEN).code == "not_found"
+        assert link(second, cash_account_id=CASH).code == "invalid"
+        world.service.archive(ANNA, second)
+        assert link(second, account_id=SECOND).code == "archived"
+
+    def test_the_request_needs_both_or_none(self):
+        with pytest.raises(ValueError, match="beide"):
+            BankLinkRequestV1(user_id=ANNA, depot_id=1, connection_id=CONNECTION)
+        assert BankLinkRequestV1(user_id=ANNA, depot_id=1).account_id is None
+
+    def test_a_bank_state_carries_its_time(self, world):
+        depot = world.depot()
+        world.link(depot)
+        world.fetched(_account(ACCOUNT, _holding(SAP, "10")))
+        request = HoldingsGetRequestV1(user_id=ANNA, depot_id=depot)
+        holdings = _call(world, HOLDINGS_GET, request).holdings
+        assert holdings is not None
+        assert (holdings.source, holdings.as_of) == ("bank", T0)

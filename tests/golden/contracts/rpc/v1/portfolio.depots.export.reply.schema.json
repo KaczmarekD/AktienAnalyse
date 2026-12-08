@@ -1,5 +1,62 @@
 {
   "$defs": {
+    "BankLinkEntryV1": {
+      "description": "D9.3b: eine Aenderung der Verknuepfung ab ``at`` (Datenexport); ohne Konto: geloest.",
+      "properties": {
+        "account_id": {
+          "anyOf": [
+            {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Account Id"
+        },
+        "at": {
+          "format": "date-time",
+          "title": "At",
+          "type": "string"
+        },
+        "cash_account_id": {
+          "anyOf": [
+            {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cash Account Id"
+        },
+        "connection_id": {
+          "anyOf": [
+            {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Connection Id"
+        }
+      },
+      "required": [
+        "at"
+      ],
+      "title": "BankLinkEntryV1",
+      "type": "object"
+    },
     "CashLineV1": {
       "description": "Guthaben auf dem Verrechnungskonto; vorerst nur EUR (DEP-04).",
       "properties": {
@@ -28,6 +85,49 @@
       "title": "CashLineV1",
       "type": "object"
     },
+    "DepotBankLinkV1": {
+      "description": "D9.3b: das Depotkonto einer Bankverbindung, mit dem das Depot verknuepft ist (BANK-08).\n``cash_account_id``: das Verrechnungskonto, dessen Guthaben die Kasse ersetzt (D9.3c); leer\nheisst aus.",
+      "properties": {
+        "account_id": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Account Id",
+          "type": "integer"
+        },
+        "cash_account_id": {
+          "anyOf": [
+            {
+              "maximum": 9223372036854775807,
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Cash Account Id"
+        },
+        "connection_id": {
+          "maximum": 9223372036854775807,
+          "minimum": 1,
+          "title": "Connection Id",
+          "type": "integer"
+        },
+        "linked_at": {
+          "format": "date-time",
+          "title": "Linked At",
+          "type": "string"
+        }
+      },
+      "required": [
+        "connection_id",
+        "account_id",
+        "linked_at"
+      ],
+      "title": "DepotBankLinkV1",
+      "type": "object"
+    },
     "DepotExportV1": {
       "description": "Ein Depot mit allen seinen Depotstaenden, aelteste zuerst (Datenexport, NUT-12, D3.2).",
       "properties": {
@@ -36,6 +136,13 @@
             "$ref": "#/$defs/HintAckV1"
           },
           "title": "Acks",
+          "type": "array"
+        },
+        "bank_links": {
+          "items": {
+            "$ref": "#/$defs/BankLinkEntryV1"
+          },
+          "title": "Bank Links",
           "type": "array"
         },
         "depot": {
@@ -77,8 +184,19 @@
       "type": "object"
     },
     "DepotV1": {
-      "description": "Ein Depot mit dem Stand seines Bestands; ``version`` 0 heisst: noch nichts erfasst.\n\n``valuation`` (D3.4): fehlt, wenn portfolio keine Marktdaten hat oder sie nicht lesbar sind.",
+      "description": "Ein Depot mit dem Stand seines Bestands; ``version`` 0 heisst: noch nichts erfasst.\n\n``valuation`` (D3.4): fehlt, wenn portfolio keine Marktdaten hat oder sie nicht lesbar sind.\n``bank_link`` (D9.3b): das verknuepfte Depotkonto, sonst leer.",
       "properties": {
+        "bank_link": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DepotBankLinkV1"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "created_at": {
           "format": "date-time",
           "title": "Created At",
@@ -616,8 +734,21 @@
       "type": "object"
     },
     "HoldingsV1": {
-      "description": "Ein Depotstand. ``version`` 0 ist der leere Stand vor der ersten Speicherung.",
+      "description": "Ein Depotstand. ``version`` 0 ist der leere Stand vor der ersten Speicherung.\n\n``as_of`` (D9.3b): bei einem Stand von der Bank der Zeitpunkt des Abrufs, sonst leer.",
       "properties": {
+        "as_of": {
+          "anyOf": [
+            {
+              "format": "date-time",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "As Of"
+        },
         "cash": {
           "items": {
             "$ref": "#/$defs/CashLineV1"

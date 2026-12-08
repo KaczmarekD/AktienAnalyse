@@ -46,6 +46,7 @@ from va_contracts.rpc.v1 import (
     BANK_SYNC_STATUS,
     DEPOTS_ANALYSIS,
     DEPOTS_ARCHIVE,
+    DEPOTS_BANK_LINK,
     DEPOTS_COMPARISON,
     DEPOTS_CREATE,
     DEPOTS_EXPORT,
@@ -94,6 +95,7 @@ from va_contracts.rpc.v1 import (
     BankConnectionsRequestV1,
     BankExportRequestV1,
     BankFileParseRequestV1,
+    BankLinkRequestV1,
     BankSourcesRequestV1,
     BankSyncAnswerRequestV1,
     BankSyncRefRequestV1,
@@ -156,6 +158,7 @@ from .ports import (
     BankSyncLimited,
     BankSyncNotFound,
     BankUnavailable,
+    DepotAccountLinked,
     DepotArchived,
     DepotConflict,
     DepotInvalid,
@@ -419,6 +422,28 @@ class RemoteDepots:
 
     def restore(self, user_id: int, depot_id: int) -> DepotV1:
         return self._depot(DEPOTS_RESTORE, DepotRefRequestV1(user_id=user_id, depot_id=depot_id))
+
+    def link_bank(
+        self,
+        user_id: int,
+        depot_id: int,
+        *,
+        connection_id: int | None,
+        account_id: int | None,
+        cash_account_id: int | None,
+    ) -> DepotV1:
+        """D9.3b: ``conflict`` heisst hier: Das Konto haengt an einem anderen Depot."""
+        request = BankLinkRequestV1(
+            user_id=user_id,
+            depot_id=depot_id,
+            connection_id=connection_id,
+            account_id=account_id,
+            cash_account_id=cash_account_id,
+        )
+        try:
+            return self._depot(DEPOTS_BANK_LINK, request)
+        except DepotConflict as e:
+            raise DepotAccountLinked from e
 
     def holdings(self, user_id: int, depot_id: int, version: int | None) -> HoldingsV1:
         request = HoldingsGetRequestV1(user_id=user_id, depot_id=depot_id, version=version)

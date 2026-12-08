@@ -4,6 +4,8 @@
   naechste Version, aber nur auf die neueste als Basis (DEP-03, sonst ``VersionConflict``).
 - Mengen und Betraege sind ``Decimal``, nie ``float``.
 - Beobachtungsliste (DEP-09): Wertpapiere ohne Menge, ohne Einstand, ohne Kasse.
+- Verknuepfung mit einem Depotkonto der Bank (D9.3b, BANK-08): je Depot hoechstens eines, je
+  Depotkonto hoechstens ein Depot des Nutzers; gueltig ist die juengste Zeile.
 """
 
 from __future__ import annotations
@@ -29,6 +31,8 @@ UNITS: tuple[str, ...] = get_args(HoldingUnit)
 CASH_CURRENCIES = ("EUR",)
 
 __all__ = [
+    "AccountLinked",
+    "BankLink",
     "CashLine",
     "Depot",
     "DepotError",
@@ -36,6 +40,7 @@ __all__ = [
     "HoldingLine",
     "Snapshot",
     "VersionConflict",
+    "check_bank_link",
     "check_holdings",
     "check_name",
     "diff",
@@ -54,6 +59,14 @@ class VersionConflict(Exception):
     def __init__(self, newest: int) -> None:
         super().__init__(f"Der Depotstand ist inzwischen bei Version {newest}")
         self.newest = newest
+
+
+class AccountLinked(Exception):
+    """D9.3b: Das Depotkonto ist schon mit einem anderen Depot des Nutzers verknuepft (BANK-08),
+    auch einem archivierten (Fehler ``conflict``)."""
+
+    def __init__(self) -> None:
+        super().__init__("Das Depotkonto ist schon mit einem anderen Depot verknüpft")
 
 
 @dataclass(frozen=True)
@@ -93,7 +106,36 @@ class Snapshot:
     created_by: int | None = None
     lines: tuple[HoldingLine, ...] = ()
     cash: tuple[CashLine, ...] = ()
-    source_ref: str | None = None  # D3.5: SHA-256 der Datei bei Herkunft ``import``
+    source_ref: str | None = None  # D3.5: SHA-256 der Datei, D9.3b: der Abruf bei ``bank``
+    as_of: datetime | None = None  # D9.3b: Zeitpunkt des Abrufs bei Herkunft ``bank``
+
+
+@dataclass(frozen=True)
+class BankLink:
+    """D9.3b: eine Zeile der Verknuepfung ab ``at``; ohne ``account_id`` geloest. Die IDs kommen
+    aus depot-gateway (``bank.connection``, ``bank.account``), den Besitz prueft das web-api.
+    ``cash_account_id``: Verrechnungskonto als Kasse (D9.3c), leer heisst aus."""
+
+    depot_id: int
+    connection_id: int | None
+    account_id: int | None
+    cash_account_id: int | None
+    at: datetime
+    created_by: int
+
+    @property
+    def linked(self) -> bool:
+        return self.account_id is not None
+
+    def same_target(self, other: BankLink | None) -> bool:
+        """Dieselbe Verknuepfung (Verbindung, Konto, Kasse), gleich wann und von wem."""
+        if other is None:
+            return not self.linked
+        return (self.connection_id, self.account_id, self.cash_account_id) == (
+            other.connection_id,
+            other.account_id,
+            other.cash_account_id,
+        )
 
 
 @dataclass(frozen=True)
@@ -176,6 +218,25 @@ def check_holdings(
         msg = "Kasse: der Betrag muss eine Zahl sein"
         raise DepotError(msg)
     return checked, cash_lines
+
+
+def check_bank_link(
+    kind: DepotKind,
+    connection_id: int | None,
+    account_id: int | None,
+    cash_account_id: int | None,
+) -> None:
+    """D9.3b: beide IDs oder keine; eine Beobachtungsliste hat kein Depotkonto. Die Kasse vom
+    Verrechnungskonto kommt mit D9.3c, bis dahin nur aus."""
+    if (connection_id is None) != (account_id is None):
+        msg = "Verbindung und Depotkonto: beide oder keins"
+        raise DepotError(msg)
+    if cash_account_id is not None:
+        msg = "Die Kasse vom Verrechnungskonto gibt es noch nicht"
+        raise DepotError(msg)
+    if account_id is not None and kind == "watchlist":
+        msg = "Eine Beobachtungsliste hat kein Depotkonto"
+        raise DepotError(msg)
 
 
 def next_version(*, newest: int, base: int) -> int:

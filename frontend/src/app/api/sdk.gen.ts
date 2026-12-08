@@ -222,6 +222,9 @@ import type {
   SendReportNowData,
   SendReportNowErrors,
   SendReportNowResponses,
+  SetBankLinkData,
+  SetBankLinkErrors,
+  SetBankLinkResponses,
   StartRunData,
   StartRunErrors,
   StartRunResponses,
@@ -390,6 +393,9 @@ import {
   zSecurityNewsResponse,
   zSendReportNowPath,
   zSendReportNowResponse,
+  zSetBankLinkBody,
+  zSetBankLinkPath,
+  zSetBankLinkResponse,
   zStartRunBody,
   zStartRunResponse,
   zStartSyncBody,
@@ -1024,6 +1030,35 @@ export const archiveDepot = <ThrowOnError extends boolean = false>(
     responseValidator: async (data) => await zArchiveDepotResponse.parseAsync(data),
     url: '/api/v1/depots/{depot_id}/archive',
     ...options,
+  });
+
+/**
+ * Set Bank Link
+ *
+ * D9.3b (BANK-08): das Depot mit einem Depotkonto der Bank verknuepfen (``connection_id``
+ * und ``account_id``) oder loesen (beide leer). Danach bringt jeder Abruf dieser Verbindung
+ * einen Depotstand mit Herkunft ``bank``; die Kasse bleibt. Dieselbe Verknuepfung noch einmal
+ * aendert nichts.
+ */
+export const setBankLink = <ThrowOnError extends boolean = false>(
+  options: Options<SetBankLinkData, ThrowOnError>,
+): RequestResult<SetBankLinkResponses, SetBankLinkErrors, ThrowOnError> =>
+  (options.client ?? client).put<SetBankLinkResponses, SetBankLinkErrors, ThrowOnError>({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zSetBankLinkBody,
+          path: zSetBankLinkPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zSetBankLinkResponse.parseAsync(data),
+    url: '/api/v1/depots/{depot_id}/bank-link',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
   });
 
 /**

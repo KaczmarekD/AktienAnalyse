@@ -288,6 +288,30 @@ export type BankLabelV1 = {
 };
 
 /**
+ * BankLinkEntryV1
+ *
+ * D9.3b: eine Aenderung der Verknuepfung ab ``at`` (Datenexport); ohne Konto: geloest.
+ */
+export type BankLinkEntryV1 = {
+  /**
+   * Account Id
+   */
+  account_id?: number | null;
+  /**
+   * At
+   */
+  at: string;
+  /**
+   * Cash Account Id
+   */
+  cash_account_id?: number | null;
+  /**
+   * Connection Id
+   */
+  connection_id?: number | null;
+};
+
+/**
  * BankSource
  *
  * Eine Depotquelle von depot-gateway (D8.4, BANK-02): ``kind`` ``file`` ist eine Datei in
@@ -746,8 +770,10 @@ export type DataQuality = {
  * Ein eigenes Depot; ``version`` 0 heisst: noch kein Depotstand gespeichert.
  *
  * ``valuation`` (D3.4): fehlt, solange portfolio keine Marktdaten hat oder sie nicht lesbar sind.
+ * ``bank_link`` (D9.3b): das verknuepfte Depotkonto der Bank, sonst leer.
  */
 export type Depot = {
+  bank_link?: DepotBankLink | null;
   /**
    * Created At
    */
@@ -800,6 +826,32 @@ export type DepotAnalysis = {
    * Value Eur
    */
   value_eur: string | null;
+};
+
+/**
+ * DepotBankLink
+ *
+ * D9.3b: das Depotkonto einer Bankverbindung, mit dem das Depot verknuepft ist. Neue
+ * Depotstaende kommen dann mit jedem Abruf (Herkunft ``bank``). ``cash_account_id``: das
+ * Verrechnungskonto als Kasse (D9.3c), leer heisst aus.
+ */
+export type DepotBankLink = {
+  /**
+   * Account Id
+   */
+  account_id: number;
+  /**
+   * Cash Account Id
+   */
+  cash_account_id: number | null;
+  /**
+   * Connection Id
+   */
+  connection_id: number;
+  /**
+   * Linked At
+   */
+  linked_at: string;
 };
 
 /**
@@ -896,6 +948,10 @@ export type DepotExport = {
    * Acks
    */
   acks: Array<HintAckV1>;
+  /**
+   * Bank Links
+   */
+  bank_links?: Array<BankLinkEntryV1>;
   depot: Depot;
   /**
    * Hint Params
@@ -1768,8 +1824,13 @@ export type HoldingLineOutput = {
  * Holdings
  *
  * Ein Depotstand; ``version`` 0 ist der leere Stand vor der ersten Speicherung.
+ * ``as_of`` (D9.3b): bei Herkunft ``bank`` der Zeitpunkt des Abrufs, sonst leer.
  */
 export type Holdings = {
+  /**
+   * As Of
+   */
+  as_of?: string | null;
   /**
    * Cash
    */
@@ -3677,6 +3738,28 @@ export type SessionState = {
 };
 
 /**
+ * SetBankLink
+ *
+ * D9.3b: ``connection_id`` und ``account_id`` (ein Depotkonto der Verbindung aus
+ * ``/bank/connections/{id}/accounts``) verknuepfen, beide leer loesen. ``cash_account_id``
+ * (Verrechnungskonto als Kasse) kommt mit D9.3c, bis dahin nur leer.
+ */
+export type SetBankLink = {
+  /**
+   * Account Id
+   */
+  account_id?: number | null;
+  /**
+   * Cash Account Id
+   */
+  cash_account_id?: number | null;
+  /**
+   * Connection Id
+   */
+  connection_id?: number | null;
+};
+
+/**
  * Snapshot
  */
 export type Snapshot = {
@@ -5001,6 +5084,54 @@ export type ArchiveDepotResponses = {
 };
 
 export type ArchiveDepotResponse = ArchiveDepotResponses[keyof ArchiveDepotResponses];
+
+export type SetBankLinkData = {
+  body: SetBankLink;
+  path: {
+    /**
+     * Depot Id
+     */
+    depot_id: number;
+  };
+  query?: never;
+  url: '/api/v1/depots/{depot_id}/bank-link';
+};
+
+export type SetBankLinkErrors = {
+  /**
+   * Nicht angemeldet
+   */
+  401: unknown;
+  /**
+   * Depot oder Bankverbindung nicht gefunden
+   */
+  404: unknown;
+  /**
+   * Depot archiviert, Bankverbindung beendet oder Depotkonto schon mit einem anderen Depot verknuepft
+   */
+  409: unknown;
+  /**
+   * Kein Depotkonto dieser Bankverbindung, Beobachtungsliste oder Kasse
+   */
+  422: unknown;
+  /**
+   * depot-gateway meldet einen Fehler
+   */
+  502: unknown;
+  /**
+   * portfolio nicht erreichbar, beim Verknuepfen auch depot-gateway
+   */
+  503: unknown;
+};
+
+export type SetBankLinkResponses = {
+  /**
+   * Successful Response
+   */
+  200: Depot;
+};
+
+export type SetBankLinkResponse = SetBankLinkResponses[keyof SetBankLinkResponses];
 
 export type GetHintParamsData = {
   body?: never;

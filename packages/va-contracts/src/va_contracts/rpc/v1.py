@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Annotated, Any, Literal
 
-from pydantic import ConfigDict, Field, SecretStr, field_serializer
+from pydantic import ConfigDict, Field, SecretStr, field_serializer, model_validator
 
 from ..bank import (
     MAX_SECRET,
@@ -40,6 +40,7 @@ from ..portfolio import (
     MAX_HINT_KEY,
     MAX_LINES,
     MAX_NEWS,
+    BankId,
     CashLineV1,
     DepotAnalysisV1,
     DepotComparisonV1,
@@ -389,6 +390,25 @@ class DepotUpdateRequestV1(Contract):
 
 class DepotReplyV1(RpcReplyV1):
     depot: DepotV1 | None = None
+
+
+class BankLinkRequestV1(Contract):
+    """D9.3b: das Depot mit einem Depotkonto verknuepfen (``connection_id`` und ``account_id``)
+    oder loesen (beide leer). Den Besitz von Verbindung und Konto prueft das web-api vorher bei
+    depot-gateway. ``cash_account_id`` kommt mit D9.3c, bis dahin nur leer."""
+
+    user_id: PositiveId
+    depot_id: PositiveId
+    connection_id: BankId | None = None
+    account_id: BankId | None = None
+    cash_account_id: BankId | None = None
+
+    @model_validator(mode="after")
+    def _both_or_none(self) -> BankLinkRequestV1:
+        if (self.connection_id is None) != (self.account_id is None):
+            msg = "Verbindung und Depotkonto: beide oder keins"
+            raise ValueError(msg)
+        return self
 
 
 class ComparisonRequestV1(Contract):
@@ -761,6 +781,8 @@ DEPOTS_GET = RpcSpec("portfolio.depots.get", DepotRefRequestV1, DepotReplyV1)
 DEPOTS_UPDATE = RpcSpec("portfolio.depots.update", DepotUpdateRequestV1, DepotReplyV1)
 DEPOTS_ARCHIVE = RpcSpec("portfolio.depots.archive", DepotRefRequestV1, DepotReplyV1)
 DEPOTS_RESTORE = RpcSpec("portfolio.depots.restore", DepotRefRequestV1, DepotReplyV1)
+# D9.3b: Depot und Depotkonto der Bank
+DEPOTS_BANK_LINK = RpcSpec("portfolio.depots.bank_link", BankLinkRequestV1, DepotReplyV1)
 HOLDINGS_GET = RpcSpec("portfolio.holdings.get", HoldingsGetRequestV1, HoldingsReplyV1)
 HOLDINGS_SAVE = RpcSpec("portfolio.holdings.save", HoldingsSaveRequestV1, HoldingsReplyV1)
 HOLDINGS_HISTORY = RpcSpec("portfolio.holdings.history", DepotRefRequestV1, HistoryReplyV1)
@@ -851,6 +873,7 @@ RPCS: dict[str, RpcSpec[Any, Any]] = {
         DEPOTS_UPDATE,
         DEPOTS_ARCHIVE,
         DEPOTS_RESTORE,
+        DEPOTS_BANK_LINK,
         HOLDINGS_GET,
         HOLDINGS_SAVE,
         HOLDINGS_HISTORY,

@@ -504,7 +504,7 @@ class TestValuation:
         assert len(rules) == 25
         k01 = next(r for r in rules if r["rule"] == "HIN-K01")
         assert (k01["group"], k01["available"]) == ("Konzentration", True)
-        assert next(r for r in rules if r["rule"] == "HIN-D02")["available"] is False
+        assert next(r for r in rules if r["rule"] == "HIN-D02")["available"] is True  # D9.3b
         assert next(r for r in rules if r["rule"] == "HIN-N01")["available"] is True  # D6.4
 
     def test_settings_of_a_foreign_depot_are_404(self, valued, identity, store):

@@ -22,6 +22,11 @@
   Positionen still), als Depotstand mit Herkunft ``import`` und dem SHA-256 der Datei. Die
   Kasse bleibt, die Datei kennt keine. Fehlt die Einheit, gilt die bisherige der ISIN, sonst
   ``nominal`` fuer Anleihen (Stammdaten), sonst ``pieces``. ``export_file``: dasselbe Format.
+- Depotkonto der Bank (D9.3b, BANK-08): ``link_bank`` verknuepft ein Depot mit einem Depotkonto
+  (je Konto ein Depot des Nutzers) oder loest es. ``bank_fetched`` macht aus einem Abruf je
+  verknuepftem aktivem Depot einen Depotstand mit Herkunft ``bank`` (abgeglichen wie eine Datei,
+  die Kasse bleibt), aber nur ohne abgelehnte Zeilen und je Abruf einmal. HIN-D02 rechnet ab dem
+  letzten Stand von der Bank, ohne einen seit dem Verknuepfen ab dem Verknuepfen.
 """
 
 from __future__ import annotations
@@ -53,12 +58,15 @@ from va_contracts.portfolio import DepotAnalysisV1, HintParamsV1, TargetAllocati
 from ..domain.analysis import DepotAnalysis, analyze
 from ..domain.candidates import candidates
 from ..domain.depots import (
+    BankLink,
     CashLine,
     Depot,
     DepotError,
     Diff,
     HoldingLine,
     Snapshot,
+    VersionConflict,
+    check_bank_link,
     check_holdings,
     check_name,
     diff,
@@ -77,6 +85,7 @@ from ..domain.hints import (
     track,
 )
 from ..domain.holdings_file import (
+    FileError,
     FileLine,
     ImportEntry,
     RejectedRow,
@@ -90,6 +99,8 @@ from ..domain.valuation import DepotValue, Score, value_depot
 from .analysis import analysis_input, fund_isins, fund_sizes, securities
 
 if TYPE_CHECKING:
+    from collections.abc import Collection
+
     from va_contracts import Envelope
     from va_contracts.portfolio import DepotKind, DepotState, HoldingUnit, SnapshotSource
 
@@ -100,6 +111,9 @@ if TYPE_CHECKING:
 log = logging.getLogger(__name__)
 
 SOURCE = "va/portfolio"
+
+# D9.3b: Versuche, den Stand der Bank zu speichern, wenn gleichzeitig jemand speichert
+BANK_ATTEMPTS = 3
 
 EventFactory = Callable[[int], "Envelope[Any]"]  # Depot-ID -> Event
 CoverageFactory = Callable[[list[str]], "Envelope[Any]"]  # ISINs -> Event
@@ -256,6 +270,34 @@ class DepotStore(Protocol):
         self, depot_id: int, *, user_id: int, read_until: datetime, at: datetime
     ) -> None: ...
 
+    # --- D9.3b: Depotkonto der Bank ---
+
+    def bank_link(self, depot_id: int) -> BankLink | None:
+        """Die juengste Zeile der Verknuepfung, auch eine geloeste; ``None`` ohne."""
+        ...
+
+    def bank_links(self, depot_ids: Collection[int]) -> dict[int, BankLink]:
+        """Je Depot die juengste Zeile der Verknuepfung (Depots ohne fehlen)."""
+        ...
+
+    def linked_depots(self, owner_user_id: int, connection_id: int, account_id: int) -> list[int]:
+        """Die Depots des Nutzers (auch archivierte), deren juengste Verknuepfung das Konto nennt."""
+        ...
+
+    def save_bank_link(self, link: BankLink, *, owner_user_id: int, event: Envelope[Any]) -> bool:
+        """Zeile und Event in einer Transaktion; ``AccountLinked``, wenn ein anderes Depot des
+        Nutzers das Konto haelt. ``False`` ohne Zeile, wenn die juengste Zeile des Depots
+        schon dasselbe sagt (unter der Sperre geprueft, auch beim Loesen ohne Verknuepfung)."""
+        ...
+
+    def has_snapshot(self, depot_id: int, *, source: str, source_ref: str) -> bool:
+        """Ob es einen Depotstand dieser Herkunft und Referenz gibt (ein Abruf einmal)."""
+        ...
+
+    def last_bank_state(self, depot_id: int) -> datetime | None:
+        """Zeitpunkt des juengsten Stands von der Bank; ``None`` ohne."""
+        ...
+
 
 @dataclass(frozen=True)
 class Comparison:
@@ -275,6 +317,7 @@ class DepotSummary:
     version: int  # 0: noch kein Depotstand
     positions: int
     valuation: DepotValue | None = None  # D3.4: ohne Marktdaten keine
+    bank_link: BankLink | None = None  # D9.3b: nur verknuepft, geloest ist leer
 
 
 @dataclass(frozen=True)
@@ -404,7 +447,7 @@ class DepotService:
             changed=lambda depot_id: _changed(depot_id, user_id, "created", 0),
         )
         self._after_write()
-        return DepotSummary(depot, 0, 0)
+        return DepotSummary(depot, 0, 0)  # neu: ohne Depotstand und ohne Depotkonto
 
     def get(self, user_id: int, depot_id: int) -> DepotSummary:
         return self._summaries([self._owned(user_id, depot_id)])[0]
@@ -522,7 +565,7 @@ class DepotService:
     def export(self, user_id: int) -> list[tuple[DepotSummary, list[Snapshot], SettingsHistory]]:
         """D3.2 (NUT-12): alle Depots des Nutzers, auch archivierte, mit allen Depotstaenden;
         seit D5.3 mit Schwellen, Zielallokationen und Kenntnisnahmen, seit D6.4 mit den Marken
-        "gelesen bis" der News."""
+        "gelesen bis" der News, seit D9.3b mit allen Zeilen der Verknuepfung."""
         return [  # ohne Bewertung: der Export enthaelt nur, was der Nutzer erfasst hat
             (
                 self._summary(depot),
@@ -531,6 +574,142 @@ class DepotService:
             )
             for depot in self._store.depots(user_id, include_archived=True)
         ]
+
+    # --- Depotkonto der Bank (D9.3b) --------------------------------------------------
+
+    def link_bank(
+        self,
+        user_id: int,
+        depot_id: int,
+        *,
+        connection_id: int | None,
+        account_id: int | None,
+        cash_account_id: int | None = None,
+    ) -> DepotSummary:
+        """Das Depot mit einem Depotkonto verknuepfen oder ohne IDs loesen (BANK-08). Den Besitz
+        von Verbindung und Konto hat das web-api bei depot-gateway geprueft. Dieselbe Verknuepfung
+        noch einmal aendert nichts; ``AccountLinked``, wenn ein anderes Depot des Nutzers das Konto
+        haelt (auch ein archiviertes)."""
+        depot = self._writable(user_id, depot_id)
+        check_bank_link(depot.kind, connection_id, account_id, cash_account_id)
+        link = BankLink(
+            depot_id=depot.id,
+            connection_id=connection_id,
+            account_id=account_id,
+            cash_account_id=cash_account_id,
+            at=self._clock(),
+            created_by=user_id,
+        )
+        version = self._store.newest_version(depot.id)
+        written = self._store.save_bank_link(
+            link,
+            owner_user_id=user_id,
+            event=_changed(depot.id, user_id, "bank_link", version),
+        )
+        if written:
+            # HIN-D02 haengt an der Verknuepfung; ein Fehler kostet nur die Analyse
+            try:
+                self._refresh(depot, "settings")
+            except Exception:
+                log.warning("Analyse von Depot %s nicht gespeichert", depot.id, exc_info=True)
+            self._after_write()
+        return self.get(user_id, depot_id)
+
+    def bank_fetched(
+        self,
+        user_id: int,
+        connection_id: int,
+        *,
+        sync_id: str,
+        fetched_at: datetime,
+        accounts: Sequence[tuple[int, Statement]],
+    ) -> list[int]:
+        """Ein Abruf bei der Bank (``priv.va.bank.holdings.fetched``): je Depotkonto, das ein
+        aktives Depot des Nutzers verknuepft, ein Depotstand mit Herkunft ``bank``. Gibt die
+        Depots mit neuem Stand zurueck. Ein Abruf, der aelter ist als der juengste Stand von der
+        Bank, aendert nichts (erneute Zustellung). Wirft nicht fuer ein einzelnes Depot; im Log
+        nur IDs und Zahlen (Gruende und Warnungen zitieren die Quelle)."""
+        saved: list[int] = []
+        for account_id, statement in accounts:
+            for depot_id in self._store.linked_depots(user_id, connection_id, account_id):
+                depot = self._store.depot(depot_id)
+                if depot is None or depot.owner_user_id != user_id or depot.status != "active":
+                    continue
+                if self._store.has_snapshot(depot.id, source="bank", source_ref=sync_id):
+                    continue  # derselbe Abruf noch einmal
+                last = self._store.last_bank_state(depot.id)
+                if last is not None and _aware(fetched_at) < _aware(last):
+                    # erneut zugestellt, nachdem ein neuerer Abruf schon gespeichert war
+                    log.info(
+                        "Depot %s: Abruf %s älter als der Stand von der Bank", depot.id, sync_id
+                    )
+                    continue
+                if self._save_bank_state(depot, statement, sync_id=sync_id, at=fetched_at):
+                    saved.append(depot.id)
+        return saved
+
+    def _save_bank_state(
+        self, depot: Depot, statement: Statement, *, sync_id: str, at: datetime
+    ) -> bool:
+        """Der Bestand als neuer Depotstand auf den neuesten; speichert gleichzeitig jemand,
+        noch einmal auf dessen Stand (hoechstens ``BANK_ATTEMPTS`` Mal). Notiz und Einstand
+        kommen aus dem juengsten Stand mit Positionen: Ein leerer Abruf dazwischen loescht sie
+        nicht."""
+        for _ in range(BANK_ATTEMPTS):
+            current = self._store.snapshot(depot.id) or Snapshot(depot.id, 0)
+            known = current if current.lines else self._last_with_lines(depot.id, current)
+            try:
+                result, _ = self._statement_lines(depot, statement, known, allow_empty=True)
+                if result.rejected:
+                    log.warning(
+                        "Depot %s: %d Zeilen vom Abruf nicht erkannt - kein Depotstand",
+                        depot.id,
+                        len(result.rejected),
+                    )
+                    return False
+                lines, cash = check_holdings(depot.kind, result.lines, current.cash)
+            except (DepotError, FileError) as error:
+                log.warning(
+                    "Depot %s: Bestand vom Abruf nicht übernommen (%s)",
+                    depot.id,
+                    type(error).__name__,
+                )
+                return False
+            version = current.version + 1
+            snapshot = Snapshot(
+                depot_id=depot.id,
+                version=version,
+                source="bank",
+                created_at=self._clock(),
+                lines=lines,
+                cash=cash,
+                source_ref=sync_id,
+                as_of=at,
+            )
+            before = self._held()
+            try:
+                self._store.save_snapshot(
+                    snapshot, event=_changed(depot.id, depot.owner_user_id, "holdings", version)
+                )
+            except VersionConflict:
+                continue
+            self._coverage_since(before)
+            try:
+                self._refresh(depot, "holdings")
+            except Exception:
+                log.warning("Analyse von Depot %s nicht gespeichert", depot.id, exc_info=True)
+            self._after_write()
+            return True
+        log.warning(
+            "Depot %s: Stand vom Abruf nach %d Versuchen nicht gespeichert", depot.id, BANK_ATTEMPTS
+        )
+        return False
+
+    def _last_with_lines(self, depot_id: int, current: Snapshot) -> Snapshot:
+        """Der juengste Depotstand mit Positionen, ohne einen ``current``."""
+        if current.version == 0:
+            return current
+        return next((s for s in reversed(self._store.snapshots(depot_id)) if s.lines), current)
 
     # --- Datei im eigenen Format (D3.5) ------------------------------------------------
 
@@ -628,7 +807,7 @@ class DepotService:
         )
 
     def _statement_lines(
-        self, depot: Depot, statement: Statement, current: Snapshot
+        self, depot: Depot, statement: Statement, current: Snapshot, *, allow_empty: bool = False
     ) -> tuple[StatementLines, dict[str, str] | None]:
         """Die Positionen des Bestands und die Anlageklassen laut Stammdaten (``None`` ohne)."""
         if depot.kind == "watchlist":
@@ -651,6 +830,7 @@ class DepotService:
             bonds=bonds,
             unclassified=unclassified,
             known=known,
+            allow_empty=allow_empty,
         )
         return result, classes
 
@@ -1044,18 +1224,41 @@ class DepotService:
             previous_scores=previous,
             target=settings.target,
             news=news,
+            bank_since=self._bank_since(depot),
         )
         return Evaluated(snapshot.version, analysis, evaluate(source, params))
 
+    def _bank_since(self, depot: Depot) -> date | None:
+        """D9.3b (HIN-D02): mit Depotkonto der Tag des juengsten Stands von der Bank, ohne einen
+        seit dem Verknuepfen der Tag der Verknuepfung; ohne Depotkonto ``None``."""
+        link = self._store.bank_link(depot.id)
+        if link is None or not link.linked:
+            return None
+        last = self._store.last_bank_state(depot.id)
+        since = _aware(link.at) if last is None else max(_aware(last), _aware(link.at))
+        return since.astimezone(UTC).date()  # wie ``today``; Postgres liefert in seiner Zone
+
     def _summary(self, depot: Depot) -> DepotSummary:
         version, positions = self._store.summary(depot.id)
-        return DepotSummary(depot, version, positions)
+        return DepotSummary(depot, version, positions, bank_link=self._linked(depot.id))
+
+    def _linked(self, depot_id: int) -> BankLink | None:
+        link = self._store.bank_link(depot_id)
+        return link if link is not None and link.linked else None
 
     def _summaries(self, depots: Sequence[Depot]) -> list[DepotSummary]:
         """Mit Bewertung, wenn es Marktdaten gibt: je Depot der neueste Depotstand, die Kopien
-        der Marktdaten einmal fuer alle zusammen."""
+        der Marktdaten einmal fuer alle zusammen. Seit D9.3b mit dem Depotkonto."""
+        links = {
+            depot_id: link
+            for depot_id, link in self._store.bank_links([d.id for d in depots]).items()
+            if link.linked
+        }
         if self._market is None:
-            return [self._summary(depot) for depot in depots]
+            return [
+                DepotSummary(depot, *self._store.summary(depot.id), bank_link=links.get(depot.id))
+                for depot in depots
+            ]
         snapshots = {d.id: self._store.snapshot(d.id) or Snapshot(d.id, 0) for d in depots}
         try:
             market = self._market.market(
@@ -1074,6 +1277,7 @@ class DepotService:
                 else value_depot(
                     depot.kind, snapshots[depot.id].lines, snapshots[depot.id].cash, market
                 ),
+                links.get(depot.id),
             )
             for depot in depots
         ]

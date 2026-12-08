@@ -17,6 +17,9 @@ Depots. Jede Anfrage nennt den angemeldeten Nutzer, portfolio prueft den Besitz 
 - News (D6.5): ``…/news`` je Depot (Wertpapier, Arten, Zeitpunkt, hoechstens 100),
   ``/securities/{isin}/news`` nur mit dem Wertpapier in einem eigenen aktiven Depot,
   ``…/news/read`` setzt die Marke "gelesen bis". Ohne lesbare Kopien 503.
+- Depotkonto der Bank (D9.3b, BANK-08): ``…/bank-link`` verknuepft das Depot mit einem
+  Depotkonto oder loest es. Verbindung und Konto prueft das web-api vorher bei depot-gateway
+  (Besitz, aktiv, Art ``depot``), dann speichert portfolio. Je Konto ein Depot (409).
 """
 
 from __future__ import annotations
@@ -62,9 +65,11 @@ from ..models import (
     NewsRead,
     SaveHoldings,
     SecurityNews,
+    SetBankLink,
     UpdateDepot,
 )
 from ..ports import (
+    DepotAccountLinked,
     DepotArchived,
     DepotConflict,
     DepotDirectory,
@@ -73,7 +78,7 @@ from ..ports import (
     PortfolioUnavailable,
 )
 from .auth import DepotOwner
-from .bank import PARSE, parsed
+from .bank import PARSE, check_depot_account, parsed
 from .deps import NOT_FOUND, etag, if_match_version, not_found
 
 router = APIRouter(tags=["depots"])
@@ -100,6 +105,17 @@ FILE: dict[int | str, dict[str, Any]] = {
     },
 }
 SAFE_FILENAME = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
+# D9.3b: Verknuepfen fragt depot-gateway, Loesen nicht
+BANK_LINK: dict[int | str, dict[str, Any]] = {
+    404: {"description": "Depot oder Bankverbindung nicht gefunden"},
+    409: {
+        "description": "Depot archiviert, Bankverbindung beendet oder Depotkonto schon mit einem "
+        "anderen Depot verknuepft"
+    },
+    422: {"description": "Kein Depotkonto dieser Bankverbindung, Beobachtungsliste oder Kasse"},
+    502: {"description": "depot-gateway meldet einen Fehler"},
+    503: {"description": "portfolio nicht erreichbar, beim Verknuepfen auch depot-gateway"},
+}
 
 
 def _directory(request: Request) -> DepotDirectory:
@@ -136,6 +152,10 @@ def _guarded[T](work: Callable[[], T]) -> T:
         raise HTTPException(status_code=409, detail=detail) from e
     except DepotInvalid as e:
         raise HTTPException(status_code=422, detail=str(e)) from e
+    except DepotAccountLinked as e:
+        raise HTTPException(
+            status_code=409, detail="Das Depotkonto ist schon mit einem anderen Depot verknüpft"
+        ) from e
 
 
 def _content(body: ImportFile) -> bytes:
@@ -365,6 +385,32 @@ def update_depot(user: DepotOwner, directory: Directory, depot_id: int, body: Up
             directory.update(user.id, depot_id, name=body.name, description=body.description)
         )
     )
+
+
+@router.put("/depots/{depot_id}/bank-link", responses=BANK_LINK)
+def set_bank_link(
+    request: Request, user: DepotOwner, directory: Directory, depot_id: int, body: SetBankLink
+) -> Depot:
+    """D9.3b (BANK-08): das Depot mit einem Depotkonto der Bank verknuepfen (``connection_id``
+    und ``account_id``) oder loesen (beide leer). Danach bringt jeder Abruf dieser Verbindung
+    einen Depotstand mit Herkunft ``bank``; die Kasse bleibt. Dieselbe Verknuepfung noch einmal
+    aendert nichts."""
+    if body.cash_account_id is not None:
+        raise HTTPException(
+            status_code=422, detail="Die Kasse vom Verrechnungskonto gibt es noch nicht"
+        )
+    if body.connection_id is not None and body.account_id is not None:
+        check_depot_account(request, user.id, body.connection_id, body.account_id)
+    depot = _guarded(
+        lambda: directory.link_bank(
+            user.id,
+            depot_id,
+            connection_id=body.connection_id,
+            account_id=body.account_id,
+            cash_account_id=None,
+        )
+    )
+    return _depot(depot)
 
 
 @router.post("/depots/{depot_id}/archive", responses={**NOT_FOUND, **UNAVAILABLE})

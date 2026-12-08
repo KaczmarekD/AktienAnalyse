@@ -134,6 +134,18 @@ export const zBankLabelV1 = z.object({
 });
 
 /**
+ * BankLinkEntryV1
+ *
+ * D9.3b: eine Aenderung der Verknuepfung ab ``at`` (Datenexport); ohne Konto: geloest.
+ */
+export const zBankLinkEntryV1 = z.object({
+  account_id: z.int().gte(1).lte(9223372036854776000).nullish(),
+  at: z.iso.datetime({ offset: true }),
+  cash_account_id: z.int().gte(1).lte(9223372036854776000).nullish(),
+  connection_id: z.int().gte(1).lte(9223372036854776000).nullish(),
+});
+
+/**
  * BankSource
  *
  * Eine Depotquelle von depot-gateway (D8.4, BANK-02): ``kind`` ``file`` ist eine Datei in
@@ -344,6 +356,20 @@ export const zDataQuality = z.object({
   oldest_score: z.iso.date().nullable(),
   positions: z.int(),
   valued: z.int(),
+});
+
+/**
+ * DepotBankLink
+ *
+ * D9.3b: das Depotkonto einer Bankverbindung, mit dem das Depot verknuepft ist. Neue
+ * Depotstaende kommen dann mit jedem Abruf (Herkunft ``bank``). ``cash_account_id``: das
+ * Verrechnungskonto als Kasse (D9.3c), leer heisst aus.
+ */
+export const zDepotBankLink = z.object({
+  account_id: z.int(),
+  cash_account_id: z.int().nullable(),
+  connection_id: z.int(),
+  linked_at: z.iso.datetime({ offset: true }),
 });
 
 /**
@@ -721,8 +747,10 @@ export const zHoldingLineOutput = z.object({
  * Holdings
  *
  * Ein Depotstand; ``version`` 0 ist der leere Stand vor der ersten Speicherung.
+ * ``as_of`` (D9.3b): bei Herkunft ``bank`` der Zeitpunkt des Abrufs, sonst leer.
  */
 export const zHoldings = z.object({
+  as_of: z.iso.datetime({ offset: true }).nullish(),
   cash: z.array(zCashLineOutput),
   created_at: z.iso.datetime({ offset: true }).nullable(),
   created_by: z.int().nullable(),
@@ -1070,8 +1098,10 @@ export const zDepotValuation = z.object({
  * Ein eigenes Depot; ``version`` 0 heisst: noch kein Depotstand gespeichert.
  *
  * ``valuation`` (D3.4): fehlt, solange portfolio keine Marktdaten hat oder sie nicht lesbar sind.
+ * ``bank_link`` (D9.3b): das verknuepfte Depotkonto der Bank, sonst leer.
  */
 export const zDepot = z.object({
+  bank_link: zDepotBankLink.nullish(),
   created_at: z.iso.datetime({ offset: true }),
   description: z.string().nullable(),
   id: z.int(),
@@ -1663,6 +1693,19 @@ export const zSessionState = z.object({
 });
 
 /**
+ * SetBankLink
+ *
+ * D9.3b: ``connection_id`` und ``account_id`` (ein Depotkonto der Verbindung aus
+ * ``/bank/connections/{id}/accounts``) verknuepfen, beide leer loesen. ``cash_account_id``
+ * (Verrechnungskonto als Kasse) kommt mit D9.3c, bis dahin nur leer.
+ */
+export const zSetBankLink = z.object({
+  account_id: z.int().gte(1).lte(9223372036854776000).nullish(),
+  cash_account_id: z.int().gte(1).lte(9223372036854776000).nullish(),
+  connection_id: z.int().gte(1).lte(9223372036854776000).nullish(),
+});
+
+/**
  * Snapshot
  */
 export const zSnapshot = z.object({
@@ -1747,6 +1790,7 @@ export const zTargetVersionV1 = z.object({
  */
 export const zDepotExport = z.object({
   acks: z.array(zHintAckV1),
+  bank_links: z.array(zBankLinkEntryV1).optional(),
   depot: zDepot,
   hint_params: z.array(zHintParamsVersionV1),
   news_read: z.array(zNewsReadMarkerV1),
@@ -2062,6 +2106,17 @@ export const zArchiveDepotPath = z.object({
  * Successful Response
  */
 export const zArchiveDepotResponse = zDepot;
+
+export const zSetBankLinkBody = zSetBankLink;
+
+export const zSetBankLinkPath = z.object({
+  depot_id: z.int(),
+});
+
+/**
+ * Successful Response
+ */
+export const zSetBankLinkResponse = zDepot;
 
 export const zGetHintParamsPath = z.object({
   depot_id: z.int(),

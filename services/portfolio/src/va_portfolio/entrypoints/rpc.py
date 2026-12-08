@@ -11,9 +11,14 @@ Position; der Export nicht.
 
 Seit D6.4 die News je Depot (``depots.news``) und die Marke "gelesen bis" (``depots.news.read``).
 
+Seit D9.3b die Verknuepfung mit einem Depotkonto der Bank (``depots.bank_link``); jedes Depot
+traegt sie (``bank_link``), der Export alle ihre Zeilen, ein Stand von der Bank seinen Zeitpunkt
+(``as_of``).
+
 Fehler gehen als Antwort zurueck: ``not_found`` (kein Depot dieses Nutzers), ``archived``,
-``invalid`` (Eingabe), ``conflict`` mit der neuesten Version. Ein unerwarteter Fehler wird beim
-Transport zu ``internal`` (``va_platform.nats.answer_request``).
+``invalid`` (Eingabe), ``conflict`` mit der neuesten Version (beim Depotkonto ohne Version: es
+haengt schon an einem anderen Depot). Ein unerwarteter Fehler wird beim Transport zu
+``internal`` (``va_platform.nats.answer_request``).
 """
 
 from __future__ import annotations
@@ -23,9 +28,11 @@ from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
 from va_contracts.portfolio import (
+    BankLinkEntryV1,
     CashLineV1,
     ComparisonCandidateV1,
     DepotAnalysisV1,
+    DepotBankLinkV1,
     DepotComparisonV1,
     DepotExportV1,
     DepotHintsV1,
@@ -56,6 +63,7 @@ from va_contracts.portfolio import (
 from va_contracts.rpc.v1 import (
     DEPOTS_ANALYSIS,
     DEPOTS_ARCHIVE,
+    DEPOTS_BANK_LINK,
     DEPOTS_COMPARISON,
     DEPOTS_CREATE,
     DEPOTS_EXPORT,
@@ -103,13 +111,22 @@ from va_contracts.rpc.v1 import (
 
 from ..application.depots import ArchivedDepot, DepotNotFound
 from ..application.digest import DigestBuilder, NoDepots
-from ..domain.depots import CashLine, DepotError, HoldingLine, VersionConflict
+from ..domain.depots import (
+    AccountLinked,
+    BankLink,
+    CashLine,
+    DepotError,
+    HoldingLine,
+    VersionConflict,
+)
 from ..domain.hints import HINT_CATALOG, NOT_EVALUATED
 from ..domain.holdings_file import RejectedRow
 from ..domain.statement import Statement, StatementRow
 
 if TYPE_CHECKING:
+    from va_contracts.bank import HoldingsStatementV1
     from va_contracts.rpc.v1 import (
+        BankLinkRequestV1,
         ComparisonRequestV1,
         DepotCreateRequestV1,
         DepotExportRequestV1,
@@ -305,6 +322,15 @@ def _export(
             for a in history.acks
         ],
         news_read=[NewsReadMarkerV1(read_until=m.read_until, at=m.at) for m in history.news_read],
+        bank_links=[
+            BankLinkEntryV1(
+                connection_id=link.connection_id,
+                account_id=link.account_id,
+                cash_account_id=link.cash_account_id,
+                at=link.at,
+            )
+            for link in history.bank_links
+        ],
     )
 
 
@@ -368,6 +394,18 @@ def _depot(summary: DepotSummary, *, positions: bool = False) -> DepotV1:
         version=summary.version,
         positions=summary.positions,
         valuation=None if valuation is None else _valuation(valuation, positions=positions),
+        bank_link=_bank_link(summary.bank_link),
+    )
+
+
+def _bank_link(link: BankLink | None) -> DepotBankLinkV1 | None:
+    if link is None or link.connection_id is None or link.account_id is None:
+        return None
+    return DepotBankLinkV1(
+        connection_id=link.connection_id,
+        account_id=link.account_id,
+        cash_account_id=link.cash_account_id,
+        linked_at=link.at,
     )
 
 
@@ -407,9 +445,14 @@ def _preview(preview: ImportPreview) -> ImportPreviewV1:
 
 
 def _statement(request: StatementPreviewRequestV1) -> Statement:
-    """D8.4: der normierte Bestand als Eingabe des Anwendungsfalls; ohne Zeile der Quelle zaehlt
-    die Position in der Liste. Die Kasse kennt portfolio nur als Anzahl der Konten."""
-    statement = request.statement
+    """D8.4: der normierte Bestand einer Datei; die Kasse kennt portfolio nur als Anzahl der
+    Konten."""
+    return to_statement(request.statement, cash_accounts=request.cash_accounts)
+
+
+def to_statement(statement: HoldingsStatementV1, *, cash_accounts: int = 0) -> Statement:
+    """Der normierte Bestand (D8.4 aus einer Datei, D9.3b aus einem Abruf) als Eingabe des
+    Anwendungsfalls; ohne Zeile der Quelle zaehlt die Position in der Liste."""
     return Statement(
         rows=tuple(
             StatementRow(
@@ -427,7 +470,7 @@ def _statement(request: StatementPreviewRequestV1) -> Statement:
         warnings=tuple(statement.warnings),
         as_of=statement.as_of,
         bond_nominal_per_piece=statement.bond_nominal_per_piece,
-        cash=request.cash_accounts + len(statement.cash),
+        cash=cash_accounts + len(statement.cash),
     )
 
 
@@ -440,6 +483,7 @@ def _holdings(snapshot: Snapshot) -> HoldingsV1:
         created_by=snapshot.created_by,
         lines=[_line(line) for line in snapshot.lines],
         cash=[CashLineV1(currency="EUR", amount=c.amount) for c in snapshot.cash],
+        as_of=snapshot.as_of,
     )
 
 
@@ -466,6 +510,8 @@ def _guarded[R: RpcReplyV1](reply: type[R], work: Callable[[], R]) -> R:
         return reply(error=RpcErrorV1(code="archived", message=str(e)))
     except VersionConflict as e:
         return reply(error=RpcErrorV1(code="conflict", message=str(e), newest=e.newest))
+    except AccountLinked as e:  # D9.3b: ohne Version
+        return reply(error=RpcErrorV1(code="conflict", message=str(e)))
     except DepotError as e:
         return reply(error=RpcErrorV1(code="invalid", message=str(e)))
 
@@ -624,6 +670,22 @@ def handlers(
             ),
         )
 
+    def bank_link(request: BankLinkRequestV1) -> DepotReplyV1:
+        return _guarded(
+            DepotReplyV1,
+            lambda: DepotReplyV1(
+                depot=_depot(
+                    service.link_bank(
+                        request.user_id,
+                        request.depot_id,
+                        connection_id=request.connection_id,
+                        account_id=request.account_id,
+                        cash_account_id=request.cash_account_id,
+                    )
+                )
+            ),
+        )
+
     def archive(request: DepotRefRequestV1) -> DepotReplyV1:
         return _guarded(
             DepotReplyV1,
@@ -761,6 +823,7 @@ def handlers(
         DEPOTS_UPDATE: update,
         DEPOTS_ARCHIVE: archive,
         DEPOTS_RESTORE: restore,
+        DEPOTS_BANK_LINK: bank_link,
         HOLDINGS_GET: holdings,
         HOLDINGS_SAVE: save,
         HOLDINGS_HISTORY: history,

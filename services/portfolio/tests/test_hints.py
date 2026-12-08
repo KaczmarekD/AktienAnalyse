@@ -79,6 +79,7 @@ def _hints(
     previous: dict[str, Score] | None = None,
     target: dict[str, float] | None = None,
     params: HintParamsV1 = DEFAULT,
+    bank_since: date | None = None,
 ) -> list[Hint]:
     """``values``: Wert je ISIN in EUR (Kurs 1 bzw. 100 % bei Anleihen); Kasse bis 10 000."""
     bond_isins = {BUND, BUND_OLD}
@@ -116,6 +117,7 @@ def _hints(
         fund_sizes=fund_sizes or {},
         previous_scores=previous or {},
         target=target or {},
+        bank_since=bank_since,
     )
     return evaluate(source, params)
 
@@ -331,6 +333,27 @@ class TestData:
     def test_d03_unknown_security(self):
         [hint] = _rule(_hints({SAP: 500}, pending={SAP}), "HIN-D03")
         assert hint.severity == "warning"
+
+    def test_d02_bank_state_old(self):
+        # D9.3b: nur mit Verknuepfung (``bank_since``), Schwelle 30 Tage
+        assert _rule(_hints({SAP: 500}), "HIN-D02") == []
+        assert _rule(_hints({SAP: 500}, bank_since=TODAY - timedelta(days=30)), "HIN-D02") == []
+        since = TODAY - timedelta(days=31)
+        [hint] = _rule(_hints({SAP: 500}, bank_since=since), "HIN-D02")
+        assert (hint.subject, hint.severity, hint.measured, hint.threshold, hint.as_of) == (
+            "depot",
+            "info",
+            31.0,
+            30.0,
+            since,
+        )
+
+    def test_d02_threshold_and_switch(self):
+        since = TODAY - timedelta(days=45)
+        longer = HintParamsV1(d02_bank_days=60)
+        assert _rule(_hints({SAP: 500}, bank_since=since, params=longer), "HIN-D02") == []
+        off = HintParamsV1(disabled=["HIN-D02"])
+        assert _rule(_hints({SAP: 500}, bank_since=since, params=off), "HIN-D02") == []
 
 
 class TestEvaluate:

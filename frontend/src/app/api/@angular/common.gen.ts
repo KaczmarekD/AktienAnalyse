@@ -149,6 +149,8 @@ import type {
   SecurityNewsResponse,
   SendReportNowData,
   SendReportNowResponse,
+  SetBankLinkData,
+  SetBankLinkResponse,
   StartRunData,
   StartRunResponse,
   StartSyncData,
@@ -541,6 +543,24 @@ export const archiveDepotRequest = <ThrowOnError extends boolean = false>(
     responseStyle: 'data',
     method: 'POST',
     url: '/api/v1/depots/{depot_id}/archive',
+    ...options,
+  });
+
+/**
+ * Set Bank Link
+ *
+ * D9.3b (BANK-08): das Depot mit einem Depotkonto der Bank verknuepfen (``connection_id``
+ * und ``account_id``) oder loesen (beide leer). Danach bringt jeder Abruf dieser Verbindung
+ * einen Depotstand mit Herkunft ``bank``; die Kasse bleibt. Dieselbe Verknuepfung noch einmal
+ * aendert nichts.
+ */
+export const setBankLinkRequest = <ThrowOnError extends boolean = false>(
+  options: Options<SetBankLinkData, ThrowOnError>,
+): HttpRequest<SetBankLinkResponse> =>
+  (options?.client ?? client).requestOptions<SetBankLinkResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'PUT',
+    url: '/api/v1/depots/{depot_id}/bank-link',
     ...options,
   });
 
@@ -1665,6 +1685,22 @@ export const archiveDepotResource = <ThrowOnError extends boolean = false>(
   httpResource<ArchiveDepotResponse>(() => {
     const opts = options ? options() : undefined;
     return opts ? archiveDepotRequest(opts) : undefined;
+  });
+
+/**
+ * Set Bank Link
+ *
+ * D9.3b (BANK-08): das Depot mit einem Depotkonto der Bank verknuepfen (``connection_id``
+ * und ``account_id``) oder loesen (beide leer). Danach bringt jeder Abruf dieser Verbindung
+ * einen Depotstand mit Herkunft ``bank``; die Kasse bleibt. Dieselbe Verknuepfung noch einmal
+ * aendert nichts.
+ */
+export const setBankLinkResource = <ThrowOnError extends boolean = false>(
+  options: () => Options<SetBankLinkData, ThrowOnError> | undefined,
+) =>
+  httpResource<SetBankLinkResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? setBankLinkRequest(opts) : undefined;
   });
 
 /**

@@ -174,6 +174,23 @@ def _guarded[T](work: Callable[[], T]) -> T:
         raise HTTPException(status_code=502, detail=str(e)) from e
 
 
+def check_depot_account(
+    request: Request, user_id: int, connection_id: int, account_id: int
+) -> None:
+    """D9.3b: Verbindung und Depotkonto gehoeren dem Nutzer (depot-gateway prueft den Besitz).
+    Fremd oder unbekannt 404, beendet 409, kein Depotkonto dieser Verbindung 422."""
+    gateway = _gateway(request)
+    connections = _guarded(lambda: gateway.connections(user_id))
+    connection = next((c for c in connections if c.id == connection_id), None)
+    if connection is None:
+        raise not_found("Bankverbindung")
+    if connection.status != "active":
+        raise HTTPException(status_code=409, detail="Die Bankverbindung ist beendet")
+    accounts = _guarded(lambda: gateway.accounts(user_id, connection_id))
+    if not any(a.id == account_id and a.kind == "depot" for a in accounts):
+        raise HTTPException(status_code=422, detail="Kein Depotkonto dieser Bankverbindung")
+
+
 def _connection(connection: BankConnectionV1) -> BankConnection:
     return BankConnection.model_validate(connection.model_dump())
 

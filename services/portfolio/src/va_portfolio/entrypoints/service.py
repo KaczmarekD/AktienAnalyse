@@ -11,6 +11,9 @@ Aenderung der Menge, beim Start und alle ``COVERAGE_INTERVAL`` auch unveraendert
 
 Seit D7.4 stellt er die Depotberichte zusammen: Consumer ``portfolio-private`` (``VA_PRIVATE``)
 mit den Anfragen des web-api, Ergebnis ``priv.va.portfolio.digest.prepared`` (``digest``).
+
+Seit D9.3b uebernimmt er die Bestaende aus Abrufen bei der Bank: Consumer ``portfolio-bank``
+(``VA_PRIVATE``, ``priv.va.bank.holdings.fetched``), Depotstaende mit Herkunft ``bank`` (``bank``).
 """
 
 from __future__ import annotations
@@ -30,7 +33,7 @@ from ..adapters.postgres.models import PortfolioInbox, PortfolioOutbox
 from ..adapters.postgres.store import PostgresDepotStore
 from ..application.depots import DepotService
 from ..application.digest import DigestBuilder
-from . import digest, handlers, rpc
+from . import bank, digest, handlers, rpc
 from .settings import PortfolioSettings
 
 if TYPE_CHECKING:
@@ -45,8 +48,9 @@ log = logging.getLogger(__name__)
 QUEUE = "portfolio"  # Queue-Gruppe fuer Request/Reply
 OUTBOX_INTERVAL = 30.0  # Sekunden; nur fuer Liegengebliebenes, sonst gleich nach der Aenderung
 COVERAGE_INTERVAL = 24 * 3600.0  # D3.3: die ganze Abdeckung einmal am Tag
-# D7.4: dazu der private Consumer mit den Anfragen der Depotberichte
-CONSUMERS = (handlers.CONSUMER, digest.CONSUMER)
+# D7.4: dazu der private Consumer mit den Anfragen der Depotberichte, D9.3b der mit den
+# Bestaenden der Bank
+CONSUMERS = (handlers.CONSUMER, digest.CONSUMER, bank.CONSUMER)
 
 
 def outbox_flusher(bus: NatsBus, engine: Engine) -> Callable[[], int]:
@@ -126,6 +130,8 @@ def setup(
     )
     # D7.4: Depotberichte aus VA_PRIVATE, ueber dieselbe Inbox und Outbox
     digest.DigestRequestedHandler(reliable, DigestBuilder(store, market)).subscribe()
+    # D9.3b: Bestaende aus Abrufen bei der Bank, ueber dieselbe Inbox
+    bank.HoldingsFetchedHandler(reliable, service).subscribe()
     # D7.6: dieselben Bausteine per Request/Reply fuer die Vorschau im web-api
     builder = DigestBuilder(store, market)
     for spec, handler in rpc.handlers(service, digests=builder).items():

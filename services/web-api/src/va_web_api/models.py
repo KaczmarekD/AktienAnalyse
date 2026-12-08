@@ -10,7 +10,7 @@ from datetime import date, datetime
 from decimal import Decimal
 from typing import Annotated, Any, Literal
 
-from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, SecretStr
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, SecretStr, model_validator
 
 from va_contracts.bank import (
     MAX_SECRET,
@@ -36,6 +36,8 @@ from va_contracts.portfolio import (
     MAX_NAME,
     MAX_TEXT,
     Amount,
+    BankId,
+    BankLinkEntryV1,
     HintAckV1,
     HintParamsV1,
     HintParamsVersionV1,
@@ -931,10 +933,22 @@ class DepotHints(_Model):
     candidates: bool
 
 
+class DepotBankLink(_Model):
+    """D9.3b: das Depotkonto einer Bankverbindung, mit dem das Depot verknuepft ist. Neue
+    Depotstaende kommen dann mit jedem Abruf (Herkunft ``bank``). ``cash_account_id``: das
+    Verrechnungskonto als Kasse (D9.3c), leer heisst aus."""
+
+    connection_id: int
+    account_id: int
+    cash_account_id: int | None
+    linked_at: datetime
+
+
 class Depot(_Model):
     """Ein eigenes Depot; ``version`` 0 heisst: noch kein Depotstand gespeichert.
 
     ``valuation`` (D3.4): fehlt, solange portfolio keine Marktdaten hat oder sie nicht lesbar sind.
+    ``bank_link`` (D9.3b): das verknuepfte Depotkonto der Bank, sonst leer.
     """
 
     id: int
@@ -946,6 +960,7 @@ class Depot(_Model):
     version: int
     positions: int
     valuation: DepotValuation | None
+    bank_link: DepotBankLink | None = None
 
 
 class HoldingLine(_Model):
@@ -966,7 +981,8 @@ class CashLine(_Model):
 
 
 class Holdings(_Model):
-    """Ein Depotstand; ``version`` 0 ist der leere Stand vor der ersten Speicherung."""
+    """Ein Depotstand; ``version`` 0 ist der leere Stand vor der ersten Speicherung.
+    ``as_of`` (D9.3b): bei Herkunft ``bank`` der Zeitpunkt des Abrufs, sonst leer."""
 
     depot_id: int
     version: int
@@ -975,6 +991,7 @@ class Holdings(_Model):
     created_by: int | None
     lines: list[HoldingLine]
     cash: list[CashLine]
+    as_of: datetime | None = None
 
 
 # D3.5: Base64 von hoechstens ``MAX_FILE_BYTES`` (4 Zeichen je 3 Bytes, aufgerundet)
@@ -1164,6 +1181,23 @@ class HistoryEntry(_Model):
     removed: int
 
 
+class SetBankLink(_Model):
+    """D9.3b: ``connection_id`` und ``account_id`` (ein Depotkonto der Verbindung aus
+    ``/bank/connections/{id}/accounts``) verknuepfen, beide leer loesen. ``cash_account_id``
+    (Verrechnungskonto als Kasse) kommt mit D9.3c, bis dahin nur leer."""
+
+    connection_id: BankId | None = None
+    account_id: BankId | None = None
+    cash_account_id: BankId | None = None
+
+    @model_validator(mode="after")
+    def _both_or_none(self) -> SetBankLink:
+        if (self.connection_id is None) != (self.account_id is None):
+            msg = "Verbindung und Depotkonto: beide oder keins"
+            raise ValueError(msg)
+        return self
+
+
 class CreateDepot(_Model):
     kind: DepotKindName = "depot"
     name: Annotated[str, Field(min_length=1, max_length=MAX_NAME)]
@@ -1193,3 +1227,5 @@ class DepotExport(_Model):
     acks: list[HintAckV1]
     # D6.4: alle Marken "gelesen bis" der News
     news_read: list[NewsReadMarkerV1]
+    # D9.3b: alle Aenderungen der Verknuepfung mit einem Depotkonto
+    bank_links: list[BankLinkEntryV1] = Field(default_factory=list)

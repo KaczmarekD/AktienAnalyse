@@ -443,6 +443,60 @@
         "title": "BankLabelV1",
         "type": "object"
       },
+      "BankLinkEntryV1": {
+        "description": "D9.3b: eine Aenderung der Verknuepfung ab ``at`` (Datenexport); ohne Konto: geloest.",
+        "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "cash_account_id": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cash Account Id"
+          },
+          "connection_id": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connection Id"
+          }
+        },
+        "required": [
+          "at"
+        ],
+        "title": "BankLinkEntryV1",
+        "type": "object"
+      },
       "BankSource": {
         "additionalProperties": false,
         "description": "Eine Depotquelle von depot-gateway (D8.4, BANK-02): ``kind`` ``file`` ist eine Datei in\nfremdem Format (ohne Anmeldung, ``auth`` ``none``), ab D9 ``bank``; ``capabilities`` sagt,\nwas sie liefert (Bestand, Einstand, Kasse, Umsaetze).",
@@ -1316,8 +1370,18 @@
       },
       "Depot": {
         "additionalProperties": false,
-        "description": "Ein eigenes Depot; ``version`` 0 heisst: noch kein Depotstand gespeichert.\n\n``valuation`` (D3.4): fehlt, solange portfolio keine Marktdaten hat oder sie nicht lesbar sind.",
+        "description": "Ein eigenes Depot; ``version`` 0 heisst: noch kein Depotstand gespeichert.\n\n``valuation`` (D3.4): fehlt, solange portfolio keine Marktdaten hat oder sie nicht lesbar sind.\n``bank_link`` (D9.3b): das verknuepfte Depotkonto der Bank, sonst leer.",
         "properties": {
+          "bank_link": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DepotBankLink"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "created_at": {
             "format": "date-time",
             "title": "Created At",
@@ -1436,6 +1500,44 @@
           "data"
         ],
         "title": "DepotAnalysis",
+        "type": "object"
+      },
+      "DepotBankLink": {
+        "additionalProperties": false,
+        "description": "D9.3b: das Depotkonto einer Bankverbindung, mit dem das Depot verknuepft ist. Neue\nDepotstaende kommen dann mit jedem Abruf (Herkunft ``bank``). ``cash_account_id``: das\nVerrechnungskonto als Kasse (D9.3c), leer heisst aus.",
+        "properties": {
+          "account_id": {
+            "title": "Account Id",
+            "type": "integer"
+          },
+          "cash_account_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cash Account Id"
+          },
+          "connection_id": {
+            "title": "Connection Id",
+            "type": "integer"
+          },
+          "linked_at": {
+            "format": "date-time",
+            "title": "Linked At",
+            "type": "string"
+          }
+        },
+        "required": [
+          "connection_id",
+          "account_id",
+          "cash_account_id",
+          "linked_at"
+        ],
+        "title": "DepotBankLink",
         "type": "object"
       },
       "DepotBonds": {
@@ -1617,6 +1719,13 @@
               "$ref": "#/components/schemas/HintAckV1"
             },
             "title": "Acks",
+            "type": "array"
+          },
+          "bank_links": {
+            "items": {
+              "$ref": "#/components/schemas/BankLinkEntryV1"
+            },
+            "title": "Bank Links",
             "type": "array"
           },
           "depot": {
@@ -3123,8 +3232,20 @@
       },
       "Holdings": {
         "additionalProperties": false,
-        "description": "Ein Depotstand; ``version`` 0 ist der leere Stand vor der ersten Speicherung.",
+        "description": "Ein Depotstand; ``version`` 0 ist der leere Stand vor der ersten Speicherung.\n``as_of`` (D9.3b): bei Herkunft ``bank`` der Zeitpunkt des Abrufs, sonst leer.",
         "properties": {
+          "as_of": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "As Of"
+          },
           "cash": {
             "items": {
               "$ref": "#/components/schemas/CashLine-Output"
@@ -6819,6 +6940,53 @@
         "title": "SessionState",
         "type": "object"
       },
+      "SetBankLink": {
+        "additionalProperties": false,
+        "description": "D9.3b: ``connection_id`` und ``account_id`` (ein Depotkonto der Verbindung aus\n``/bank/connections/{id}/accounts``) verknuepfen, beide leer loesen. ``cash_account_id``\n(Verrechnungskonto als Kasse) kommt mit D9.3c, bis dahin nur leer.",
+        "properties": {
+          "account_id": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Account Id"
+          },
+          "cash_account_id": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Cash Account Id"
+          },
+          "connection_id": {
+            "anyOf": [
+              {
+                "maximum": 9.223372036854776e+18,
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Connection Id"
+          }
+        },
+        "title": "SetBankLink",
+        "type": "object"
+      },
       "Snapshot": {
         "additionalProperties": false,
         "properties": {
@@ -8641,6 +8809,67 @@
           }
         },
         "summary": "Archive Depot",
+        "tags": [
+          "depots"
+        ]
+      }
+    },
+    "/api/v1/depots/{depot_id}/bank-link": {
+      "put": {
+        "description": "D9.3b (BANK-08): das Depot mit einem Depotkonto der Bank verknuepfen (``connection_id``\nund ``account_id``) oder loesen (beide leer). Danach bringt jeder Abruf dieser Verbindung\neinen Depotstand mit Herkunft ``bank``; die Kasse bleibt. Dieselbe Verknuepfung noch einmal\naendert nichts.",
+        "operationId": "set_bank_link",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "depot_id",
+            "required": true,
+            "schema": {
+              "title": "Depot Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetBankLink"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Depot"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nicht angemeldet"
+          },
+          "404": {
+            "description": "Depot oder Bankverbindung nicht gefunden"
+          },
+          "409": {
+            "description": "Depot archiviert, Bankverbindung beendet oder Depotkonto schon mit einem anderen Depot verknuepft"
+          },
+          "422": {
+            "description": "Kein Depotkonto dieser Bankverbindung, Beobachtungsliste oder Kasse"
+          },
+          "502": {
+            "description": "depot-gateway meldet einen Fehler"
+          },
+          "503": {
+            "description": "portfolio nicht erreichbar, beim Verknuepfen auch depot-gateway"
+          }
+        },
+        "summary": "Set Bank Link",
         "tags": [
           "depots"
         ]

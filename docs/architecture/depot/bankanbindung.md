@@ -435,7 +435,9 @@ UI ─ POST /depots/{id}/import (If-Match, dieselbe Datei) ─► … ─ …sta
     ist ein HMAC-SHA256 der Depotnummer mit einem aus `DEPOT_GATEWAY_STATE_KEY` abgeleiteten
     Schlüssel (`StateCipher.account_keys`). Ein bekanntes Konto bleibt, wie es ist.
   - Dann geht `priv.va.bank.holdings.fetched` nach `VA_PRIVATE`, ohne Outbox: je Depotkonto
-    seine `account_id` und der Bestand mit maskierter Nummer. portfolio liest ihn ab D9.3b.
+    seine `account_id` und der Bestand mit maskierter Nummer. portfolio liest ihn seit D9.3b
+    über den Consumer `portfolio-bank` und macht je verknüpftem aktivem Depot einen Depotstand
+    mit Herkunft `bank` daraus (siehe unten).
   - Scheitert Speichern oder Senden, ist der Abruf `failed` (`bank_error`). Ein Abbruch während
     der Lieferung wartet sie ab und kommt zu spät, der Abruf endet mit `done` (so antwortet
     auch der Abbruch). Die Frist für einen hängenden Adapter (`CALL_TIMEOUT`) beendet ihn
@@ -492,10 +494,24 @@ UI ─ POST /depots/{id}/import (If-Match, dieselbe Datei) ─► … ─ …sta
 | `outbox`, `inbox` | wie in den anderen Schemas | wie dort |
 
 Die Verknüpfung von Depotkonto und Depot liegt in portfolio (`portfolio.depot_link`: depot_id,
-connection_id, account_id, cash_account_id, at; anfügen). Die maskierte Nummer ist dafür kein
-Schlüssel, sie kann bei zwei Konten gleich enden. `cash_account_id` ist der Schalter für die
-Kasse: leer (Standard) heißt, die Kasse des Depots bleibt, wie sie ist; sonst ersetzt das
-Guthaben dieses Verrechnungskontos sie bei jedem Abruf (D9.3c).
+connection_id, account_id, cash_account_id, created_by, at; anfügen, seit D9.3b mit Migration
+0043). Die maskierte Nummer ist dafür kein Schlüssel, sie kann bei zwei Konten gleich enden.
+`cash_account_id` ist der Schalter für die Kasse: leer (Standard) heißt, die Kasse des Depots
+bleibt, wie sie ist; sonst ersetzt das Guthaben dieses Verrechnungskontos sie bei jedem Abruf
+(D9.3c).
+
+**Umgesetzt mit D9.3b:**
+- **Verknüpfen:** `PUT /api/v1/depots/{id}/bank-link` mit `connection_id` und `account_id`
+  (beide leer: lösen). Das web-api prüft vorher bei depot-gateway Besitz und Status der
+  Verbindung und dass das Konto ein Depotkonto dieser Verbindung ist. portfolio hält je
+  Depotkonto höchstens ein Depot des Nutzers (auch ein archiviertes) und je Depot höchstens ein
+  Depotkonto; eine Beobachtungsliste hat keins.
+- **Depotstand:** Nach jedem Abruf wird für jedes verknüpfte aktive Depot ein Depotstand mit
+  Herkunft `bank`, abgeglichen wie eine Datei (Notiz und bisheriger Einstand bleiben, wenn die
+  Bank keinen nennt), mit dem Zeitpunkt des Abrufs (`as_of`). Die Kasse bleibt. Ein leeres
+  Depot bei der Bank ergibt einen leeren Stand; mit abgelehnten Zeilen gibt es keinen.
+- **HIN-D02:** Ist der jüngste Stand von der Bank älter als `d02_bank_days` (30 Tage), meldet
+  das Depot „Bankstand alt“; ohne Abruf seit dem Verknüpfen zählt der Tag der Verknüpfung.
 
 ## API
 

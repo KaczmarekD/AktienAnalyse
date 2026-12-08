@@ -10,7 +10,7 @@ import threading
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-from ..domain.depots import Depot, Snapshot, VersionConflict
+from ..domain.depots import AccountLinked, BankLink, Depot, Snapshot, VersionConflict
 from ..domain.hints import (
     Ack,
     SettingsHistory,
@@ -50,6 +50,7 @@ class MemoryDepotStore:
         self.ack_rows: list[tuple[int, Ack]] = []
         self.triggers: list[str] = []  # D6.4: Ausloeser der Laeufe, in Reihenfolge
         self.read_markers: list[tuple[int, int, ReadMarker]] = []  # Depot, Nutzer, Marke
+        self.links: list[BankLink] = []  # D9.3b
 
     def create_depot(
         self,
@@ -136,6 +137,48 @@ class MemoryDepotStore:
 
     def snapshots(self, depot_id: int) -> list[Snapshot]:
         return list(self.snaps.get(depot_id, []))
+
+    def has_snapshot(self, depot_id: int, *, source: str, source_ref: str) -> bool:
+        return any(
+            (s.source, s.source_ref) == (source, source_ref) for s in self.snaps.get(depot_id, [])
+        )
+
+    def last_bank_state(self, depot_id: int) -> datetime | None:
+        times = [
+            at
+            for s in self.snaps.get(depot_id, [])
+            if s.source == "bank" and (at := s.as_of or s.created_at) is not None
+        ]
+        return max(times) if times else None
+
+    # --- D9.3b: Verknuepfung mit einem Depotkonto ---
+
+    def bank_link(self, depot_id: int) -> BankLink | None:
+        rows = [link for link in self.links if link.depot_id == depot_id]
+        return rows[-1] if rows else None
+
+    def bank_links(self, depot_ids: Collection[int]) -> dict[int, BankLink]:
+        return {link.depot_id: link for link in self.links if link.depot_id in depot_ids}
+
+    def linked_depots(self, owner_user_id: int, connection_id: int, account_id: int) -> list[int]:
+        own = [d.id for d in self.depots_by_id.values() if d.owner_user_id == owner_user_id]
+        return sorted(
+            depot_id
+            for depot_id, link in self.bank_links(own).items()
+            if (link.connection_id, link.account_id) == (connection_id, account_id)
+        )
+
+    def save_bank_link(self, link: BankLink, *, owner_user_id: int, event: Envelope[Any]) -> bool:
+        with self._lock:
+            if link.same_target(self.bank_link(link.depot_id)):
+                return False
+            if link.connection_id is not None and link.account_id is not None:
+                taken = self.linked_depots(owner_user_id, link.connection_id, link.account_id)
+                if any(depot_id != link.depot_id for depot_id in taken):
+                    raise AccountLinked
+            self.links.append(link)
+            self.events.append(event)
+            return True
 
     def save_snapshot(self, snapshot: Snapshot, *, event: Envelope[Any]) -> None:
         with self._lock:
@@ -251,6 +294,7 @@ class MemoryDepotStore:
             targets=list(self.targets.get(depot_id, [])),
             acks=[ack for d, ack in self.ack_rows if d == depot_id],
             news_read=[m for d, _, m in self.read_markers if d == depot_id],
+            bank_links=[link for link in self.links if link.depot_id == depot_id],
         )
 
     # --- D6.4: Marke "gelesen bis" ---

@@ -16,7 +16,8 @@ mit Grund abgelehnt, und was angepasst wurde, sagt eine Warnung.
   ohne Einstand in der Quelle bleibt dann der bisherige der Position, die Quelle loescht ihn nie.
 - **Notizen** kennt keine Quelle: Die Notiz der bisherigen Position bleibt.
 - **Keine Position:** Ein Bestand ohne Zeilen ist kein Depotstand, sondern ein Fehler (wie beim
-  eigenen Format); er wuerde alle Positionen entfallen lassen.
+  eigenen Format); er wuerde alle Positionen entfallen lassen. Nur ein Abruf bei der Bank
+  (D9.3b, ``allow_empty``) darf leer sein: Die Bank meldet ein leeres Depot ausdruecklich.
 - **Kasse** uebernimmt portfolio nicht (sie bleibt wie im Depotstand); hat die Quelle eine,
   sagt das eine Warnung.
 """
@@ -112,15 +113,16 @@ def statement_lines(
     bonds: Set[str],
     unclassified: Set[str],
     known: Mapping[str, HoldingLine],
+    allow_empty: bool = False,
 ) -> StatementLines:
     """Die Positionen eines Bestands. ``bonds``: ISINs, die portfolio als Anleihe kennt;
     ``unclassified``: ISINs ohne Stammdaten; ``known``: die bisherigen Positionen (fuer Notiz
     und Einstand).
 
-    Wirft ``FileError`` ohne jede Zeile und bei mehr als ``MAX_LINES`` Zeilen (gelesen und
-    abgelehnt), wie beim eigenen Format.
+    Wirft ``FileError`` ohne jede Zeile (ausser mit ``allow_empty``) und bei mehr als
+    ``MAX_LINES`` Zeilen (gelesen und abgelehnt), wie beim eigenen Format.
     """
-    if not statement.rows and not statement.rejected:
+    if not statement.rows and not statement.rejected and not allow_empty:
         msg = "Die Datei enthaelt keine Position"
         raise FileError(msg)
     if len(statement.rows) + len(statement.rejected) > MAX_LINES:

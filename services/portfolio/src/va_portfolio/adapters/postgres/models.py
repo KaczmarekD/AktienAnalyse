@@ -7,7 +7,8 @@ hoechsten Version. Fremdschluessel nur im Schema; ``owner_user_id`` verweist per
 
 Seit D3.4 die Kopien der Marktdaten (Migration 0025): ``security_view``, ``price_view``,
 ``fx_view``, ohne Bezug zu Nutzern; gueltig ist je ISIN bzw. Waehrung das Juengste. Seit D6.4
-``news_view`` (News gehaltener Wertpapiere) und ``news_read_marker`` (Migration 0036).
+``news_view`` (News gehaltener Wertpapiere) und ``news_read_marker`` (Migration 0036). Seit D9.3b
+``depot_link``, die Verknuepfung mit einem Depotkonto der Bank (Migration 0043).
 """
 
 from __future__ import annotations
@@ -359,6 +360,29 @@ class NewsReadMarker(Base):
     depot_id: Mapped[int] = mapped_column(ForeignKey(f"{SCHEMA}.depot.id"))
     user_id: Mapped[int]
     read_until: Mapped[datetime]
+    at: Mapped[datetime]
+
+
+class DepotLink(Base):
+    """D9.3b: Depot und Depotkonto der Bank (BANK-08); gueltig ist die juengste Zeile je Depot,
+    ohne Konto ist es geloest. Verbindung und Konten liegen in depot-gateway (Schema ``bank``),
+    deshalb ohne Fremdschluessel. ``cash_account_id``: Verrechnungskonto als Kasse (D9.3c)."""
+
+    __tablename__ = "depot_link"
+    __table_args__ = (
+        Index("ix_depot_link_depot_id", "depot_id"),
+        Index("ix_depot_link_connection_id_account_id", "connection_id", "account_id"),
+        CheckConstraint("(connection_id IS NULL) = (account_id IS NULL)", name="account"),
+        CheckConstraint("cash_account_id IS NULL OR account_id IS NOT NULL", name="cash"),
+        {"schema": SCHEMA},
+    )
+
+    id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
+    depot_id: Mapped[int] = mapped_column(ForeignKey(f"{SCHEMA}.depot.id"))
+    connection_id: Mapped[int | None]
+    account_id: Mapped[int | None]
+    cash_account_id: Mapped[int | None]
+    created_by: Mapped[int]
     at: Mapped[datetime]
 
 
