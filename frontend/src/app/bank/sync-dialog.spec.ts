@@ -1,6 +1,8 @@
 // Dialog „Bestand abrufen“ (D9.4a, BANK-04, 06, 07): PIN nur im Feld und nur in einem sicheren
 // Kontext, danach der Stand live: verbinden, Freigabe in der App mit Countdown, TAN, Abbrechen,
 // am Ende die Konten oder der Grund. Den Stand fragt er im Takt ab; der WebSocket holt ihn sofort.
+// Seit D9.4b ruft er auch für ein verknüpftes Depot ab und zeigt am Ende dessen neuen Depotstand
+// mit dem Abgleich zum vorigen, oder warum keiner kam.
 import { HttpTestingController } from '@angular/common/http/testing';
 import { TestBed } from '@angular/core/testing';
 import { MATERIAL_ANIMATIONS } from '@angular/material/core';
@@ -10,7 +12,7 @@ import { Dispatcher } from '@ngrx/signals/events';
 import type { BankSync } from '../api/types.gen';
 import { serverEvents } from '../shared/realtime/realtime.events';
 import { apiTestingProviders } from '../testing/api';
-import { account, challenge, connection, sync, SYNC_ID } from '../testing/bank';
+import { account, challenge, connection, historyEntry, sync, SYNC_ID } from '../testing/bank';
 import { READ_ONLY } from './controls';
 import { SYNC_ENVIRONMENT, SyncDialog, SyncDialogData, SyncEnvironment } from './sync-dialog';
 
@@ -21,6 +23,7 @@ const NOW = new Date('2026-12-09T10:00:00+01:00').getTime();
 
 function open(
   environment: Partial<SyncEnvironment> = {},
+  extra: Partial<SyncDialogData> = {},
 ): MatDialogRef<SyncDialog, BankSync | undefined> {
   TestBed.configureTestingModule({
     providers: [
@@ -31,6 +34,7 @@ function open(
         useValue: {
           pollMs: 3_600_000,
           tickMs: 3_600_000,
+          takeoverMs: 3_600_000,
           now: () => NOW,
           secure: () => true,
           ...environment,
@@ -40,7 +44,7 @@ function open(
   });
   const ref = TestBed.inject(MatDialog).open<SyncDialog, SyncDialogData, BankSync | undefined>(
     SyncDialog,
-    { data: { connection: connection({ id: 3 }), bank: 'DKB' } },
+    { data: { connection: connection({ id: 3 }), bank: 'DKB', ...extra } },
   );
   TestBed.tick();
   return ref;
@@ -417,5 +421,187 @@ describe('SyncDialog', () => {
     for (const button of buttons) {
       expect(button.classList.contains('mat-mdc-tooltip-trigger'), button.textContent).toBe(true);
     }
+  });
+});
+
+describe('SyncDialog for a linked depot (D9.4b)', () => {
+  const HISTORY = '/api/v1/depots/7/history';
+  const LINKED: Partial<SyncDialogData> = {
+    depot: { id: 7, name: 'DKB-Depot', version: 4, accountId: 11 },
+  };
+  const DONE = sync({
+    state: 'done',
+    accounts: [account({ id: 11 }), account({ id: 12, kind: 'cash', masked: '…6677' })],
+  });
+  const BEFORE = [historyEntry({ version: 4, source: 'manual' })];
+
+  afterEach(() => TestBed.inject(MatDialog).closeAll());
+
+  /** Wie ``start``, vorher fragt der Dialog den Verlauf nach dem letzten Depotstand. */
+  async function startDepot(
+    reply: BankSync,
+    before: object | null = BEFORE,
+    status = 200,
+  ): Promise<unknown> {
+    type('input[data-field="pin"]', PIN);
+    action('start')!.click();
+    expect(el<HTMLInputElement>('input[data-field="pin"]')!.value).toBe('');
+    await answer(HISTORY, before, status);
+    return answer(START, reply, 202);
+  }
+
+  it('names the depot the holdings go to', () => {
+    open({}, LINKED);
+    expect(dialogText()).toContain('Für das Depot „DKB-Depot“');
+  });
+
+  it('shows the new depot state from the bank and what changed against the one before', async () => {
+    const closed = result(open({}, LINKED));
+    expect(await startDepot(DONE)).toEqual({ pin: PIN });
+    await answer(HISTORY, [
+      historyEntry({ version: 5 }),
+      historyEntry({ version: 4, source: 'manual' }),
+    ]);
+    expect(dialogText()).toContain('Neuer Depotstand 5 in „DKB-Depot“');
+    expect(dialogText()).toContain('1 neu, 1 geändert, 0 entfallen, 1 gleich');
+    action('close')!.click();
+    await settle();
+    expect((closed() as BankSync).state).toBe('done');
+  });
+
+  it('counts only a state newer than the last one before the fetch, not the one the page knew', async () => {
+    // Die Seite kennt Stand 4; Stand 5 von der Bank kam inzwischen aus einem anderen Abruf
+    open({ pollMs: 5 }, LINKED);
+    const before = [historyEntry({ version: 5 }), ...BEFORE];
+    await startDepot(DONE, before);
+    await answer(HISTORY, before);
+    expect(dialogText()).toContain('Das Depot übernimmt den Bestand');
+    await beat();
+    await answer(HISTORY, [historyEntry({ version: 6, added: 0, changed: 2 }), ...before]);
+    expect(dialogText()).toContain('Neuer Depotstand 6');
+    expect(dialogText()).toContain('0 neu, 2 geändert');
+  });
+
+  it('starts from the page’s depot state when the history does not answer before the fetch', async () => {
+    open({}, LINKED);
+    await startDepot(DONE, { detail: 'portfolio nicht erreichbar' }, 503);
+    await answer(HISTORY, [historyEntry({ version: 5 }), ...BEFORE]);
+    expect(dialogText()).toContain('Neuer Depotstand 5');
+  });
+
+  it('fetches nothing when the session ends before the fetch (401)', async () => {
+    const closed = result(open({}, LINKED));
+    await startDepot(DONE, null, 401).catch(() => undefined);
+    TestBed.inject(HttpTestingController).expectNone(START);
+    expect(closed()).toBeUndefined();
+  });
+
+  it('stays open while it waits, and closes once the depot state is there', async () => {
+    const closed = result(open({ pollMs: 5 }, LINKED));
+    await startDepot(DONE);
+    await answer(HISTORY, BEFORE);
+    expect(action('close')!.disabled).toBe(true);
+    await clickBeside();
+    expect(closed()).toBe('offen');
+    await beat();
+    await answer(HISTORY, [historyEntry({ version: 5 }), ...BEFORE]);
+    expect(action('close')!.disabled).toBe(false);
+    await clickBeside();
+    expect((closed() as BankSync).state).toBe('done');
+  });
+
+  it('waits in a steady beat until the depot has taken over the holdings', async () => {
+    open({ pollMs: 5 }, LINKED);
+    await startDepot(DONE);
+    await answer(HISTORY, BEFORE);
+    expect(dialogText()).toContain('Das Depot übernimmt den Bestand');
+    await beat();
+    await answer(HISTORY, [
+      historyEntry({ version: 5, positions: 2, added: 0, changed: 0 }),
+      historyEntry({ version: 4, source: 'manual' }),
+    ]);
+    expect(dialogText()).toContain('Neuer Depotstand 5');
+    expect(dialogText()).toContain('0 neu, 0 geändert, 0 entfallen, 2 gleich');
+    await beat();
+    await settle();
+    TestBed.inject(HttpTestingController).expectNone(HISTORY);
+  });
+
+  it('says so when no new depot state comes in time', async () => {
+    // Frist sofort um, die Sicherung gegen hängende Anfragen (takeoverMs + pollMs) erst später
+    open({ pollMs: 200, takeoverMs: 0 }, LINKED);
+    // Ein Stand von der Bank, den es vor dem Abruf schon gab, zählt nicht
+    const before = [historyEntry({ version: 4 })];
+    await startDepot(DONE, before);
+    await answer(HISTORY, before);
+    expect(dialogText()).toContain('Kein neuer Depotstand');
+    expect(action('close')!.disabled).toBe(false);
+    await beat();
+    await settle();
+    TestBed.inject(HttpTestingController).expectNone(HISTORY);
+  });
+
+  it('says the depots were unreachable when no request for the history answered', async () => {
+    open({ pollMs: 200, takeoverMs: 0 }, LINKED);
+    await startDepot(DONE);
+    await answer(HISTORY, { detail: 'portfolio nicht erreichbar' }, 503);
+    expect(dialogText()).toContain('Die Depots sind gerade nicht erreichbar');
+    expect(dialogText()).not.toContain('Kein neuer Depotstand');
+  });
+
+  it('gives up when a request for the history hangs', async () => {
+    open({ pollMs: 5, takeoverMs: 0 }, LINKED);
+    await startDepot(DONE);
+    await settle();
+    const hanging = TestBed.inject(HttpTestingController).expectOne(HISTORY);
+    await beat();
+    await settle();
+    expect(dialogText()).toContain('Die Depots sind gerade nicht erreichbar');
+    expect(action('close')!.disabled).toBe(false);
+    // Kommt die Antwort doch noch, bleibt es dabei
+    hanging.flush([historyEntry({ version: 5 }), ...BEFORE]);
+    await settle();
+    expect(dialogText()).not.toContain('Neuer Depotstand');
+  });
+
+  it('says so when the bank did not name the linked depot account', async () => {
+    open({}, LINKED);
+    await startDepot(sync({ state: 'done', accounts: [account({ id: 12, kind: 'cash' })] }));
+    expect(dialogText()).toContain('hat das verknüpfte Depotkonto nicht genannt');
+    await settle();
+    TestBed.inject(HttpTestingController).expectNone(HISTORY);
+  });
+
+  it('looks for no depot state after a failed fetch', async () => {
+    open({}, LINKED);
+    await startDepot(sync({ state: 'failed', reason: 'auth' }));
+    await settle();
+    TestBed.inject(HttpTestingController).expectNone(HISTORY);
+  });
+
+  it('looks for no depot state without a linked depot (bank page)', async () => {
+    open();
+    await start(DONE);
+    TestBed.inject(HttpTestingController).expectNone((request) => request.url.endsWith('/history'));
+    expect(dialogText()).not.toContain('Depotstand');
+  });
+
+  it('stops waiting when the dialog goes away (navigation)', async () => {
+    // Ein langsamer Takt: Die nächste Abfrage darf vor dem Schließen noch nicht gestellt sein
+    open({ pollMs: 60 }, LINKED);
+    await startDepot(DONE);
+    await answer(HISTORY, []);
+    TestBed.inject(MatDialog).closeAll();
+    await settle();
+    await new Promise((resolve) => setTimeout(resolve, 120));
+    await settle();
+    TestBed.inject(HttpTestingController).expectNone(HISTORY);
+  });
+
+  it('closes when the session ends while it waits (401)', async () => {
+    const closed = result(open({}, LINKED));
+    await startDepot(DONE);
+    await answer(HISTORY, null, 401);
+    expect((closed() as BankSync).state).toBe('done');
   });
 });

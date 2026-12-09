@@ -255,6 +255,15 @@
     />
   }
 
+  @if (depot.bank_link && !editing()) {
+    <app-bank-panel
+      [depot]="depot"
+      [history]="history()"
+      [readonly]="archived()"
+      (fetched)="reload()"
+    />
+  }
+
   <app-import-panel
     [depotId]="depot.id"
     [readonly]="archived()"

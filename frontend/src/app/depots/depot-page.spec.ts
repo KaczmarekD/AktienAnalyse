@@ -9,6 +9,7 @@ import { MatDialog } from '@angular/material/dialog';
 import type { HistoryEntry, ImportPreview } from '../api/types.gen';
 import { apiTestingProviders, query, respond, text } from '../testing/api';
 import { me, provideAuthTesting } from '../testing/auth';
+import { bankLink } from '../testing/bank';
 import {
   APPLE,
   BUND,
@@ -476,6 +477,20 @@ describe('DepotPage', () => {
       expectRequest('/api/v1/depots/3/restore', 'POST').flush(DETAIL);
       await settle(fixture);
       expect(text(fixture)).toContain('Depot wiederhergestellt.');
+    });
+  });
+
+  describe('Bank (D9.4b)', () => {
+    it('shows the section only for a depot linked with the bank', async () => {
+      const fixture = await render();
+      expect(query(fixture, 'app-bank-panel')).toHaveLength(0);
+    });
+
+    it('shows the section for a linked depot, not while editing', async () => {
+      const fixture = await render({ ...DETAIL, bank_link: bankLink() });
+      expect(query(fixture, 'app-bank-panel')).toHaveLength(1);
+      await edit(fixture);
+      expect(query(fixture, 'app-bank-panel')).toHaveLength(0);
     });
   });
 

@@ -709,6 +709,22 @@ export const GLOSSARY = {
     label: 'TAN',
     tip: 'Transaktionsnummer: ein Einmal-Code der Bank für eine Freigabe, etwa vom TAN-Generator. Er wird nie gespeichert.',
   },
+  // D9.4b: Verknüpfen mit einem Depot
+  depot_account: {
+    group: 'Bank',
+    label: 'Depotkonto',
+    tip: 'Das Wertpapierdepot bei der Bank, mit dem dieses Depot verknüpft ist. Jeder Abruf ergibt hier einen neuen Depotstand.',
+  },
+  bank_cash: {
+    group: 'Bank',
+    label: 'Kasse von der Bank',
+    tip: 'Mit Schalter ersetzt der Saldo des Verrechnungskontos bei jedem Abruf die Kasse, nur in Euro und nicht im Minus. Standardmäßig aus.',
+  },
+  last_bank_state: {
+    group: 'Bank',
+    label: 'Letzter Stand von der Bank',
+    tip: 'Der jüngste Depotstand, der aus einem Abruf kam. Ist er älter als die Schwelle, meldet es ein Hinweis.',
+  },
 } satisfies Record<string, GlossaryEntry>;
 
 export type TermKey = keyof typeof GLOSSARY;

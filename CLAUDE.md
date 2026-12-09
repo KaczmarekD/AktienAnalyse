@@ -497,6 +497,7 @@ Depots im UI (D3.6) unter `frontend/src/app/depots/`:
   des Formats: das eigene oder ein Datei-Adapter aus `GET /bank/sources` (nur Dateien), Text je
   Format nach seinen Fähigkeiten (`FILE_FORMATS`, `IMPORT_TEXT`), `source` bei Abgleich und
   Übernehmen, Stand laut Datei und Anmerkungen; ohne depot-gateway nur das eigene Format.
+  Seit D9.4b der Bereich „Bank“ eines verknüpften Depots (`BankPanel`, Texte in `BANK_PANEL`).
 - Texte in `depots/controls.ts`, Begriffe in der Glossar-Gruppe „Depots“, Beträge über die
   Pipes `eur` und `dec`.
 - Live-Aktualisierung über `user:<id>` fehlt noch (das Topic abonniert der WebSocket seit
@@ -516,6 +517,16 @@ und sofort geleert, nie in einem Signal; Stand im Takt (`SYNC_ENVIRONMENT`) und 
 `bank.sync.progressed` (`LiveStore.bankSyncs`, der `AuthStore` abonniert dafür `user:<id>`).
 Überall `READ_ONLY`. Texte in `bank/controls.ts`, Begriffe in der Glossar-Gruppe „Bank“. Die
 Testbank gibt es nur im Wegwerf-Stack (`docker-compose.e2e.yml`, `frontend/e2e/bank.spec.ts`).
+Seit D9.4b lädt `/bank` alle Depots (auch archivierte): am Depotkonto das verknüpfte Depot mit
+Kasse, „Mit Depot verknüpfen“ und „Ändern“ im `LinkDialog` (`PUT /depots/{id}/bank-link`, nur
+aktive Depots ohne Verknüpfung, Kasse als Schalter `mat-slide-toggle`, standardmäßig aus, nur
+Verrechnungskonten, die kein anderes Depot als Kasse hat; bei einer Verknüpfung nur die Kasse),
+„Lösen“ mit Rückfrage. Im Depot der Bereich „Bank“ (`depots/bank-panel.ts`, nur mit
+`bank_link`): Verbindung, Depotkonto, Kasse, letzter Stand von der Bank und der Abruf im
+`SyncDialog` mit `depot`. Der liest vor dem Abruf den letzten Depotstand aus dem Verlauf, wartet
+danach im Takt bis `takeoverMs` (20 s) auf einen neueren von der Bank (schließt so lange nicht)
+und zeigt den Abgleich (neu, geändert, entfallen, gleich), dass keiner kam oder dass die Depots
+nicht erreichbar waren.
 
 **Gestaltung des UI nach dem Styleguide** ([docs/architecture/styleguide.md](docs/architecture/styleguide.md)):
 Farben nur aus `--mat-sys-*`, ihre Werte stehen allein in der Papier-Palette

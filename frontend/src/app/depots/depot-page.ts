@@ -43,6 +43,7 @@ import {
 } from './controls';
 import { DepotDialog } from './depot-dialog';
 import { AnalysisPanel } from './analysis-panel';
+import { BankPanel } from './bank-panel';
 import { HintsPanel } from './hints-panel';
 import { NewsPanel } from './news-panel';
 import { HoldingsEditor } from './holdings-editor';
@@ -54,7 +55,8 @@ import { ImportPanel } from './import-panel';
  * Datei im eigenen Format und der Verlauf der Depotstände. Archivierte Depots sind
  * schreibgeschützt, bis sie wiederhergestellt sind. Seit D4.2 trägt jede Aktie ihre Scores aus
  * dem jüngsten Bewertungslauf: Titel aus DAX/MDAX führen ins Titel-Detail, andere sind ins
- * Referenzuniversum eingeordnet. Seit D5.4 folgen auf die Analyse die Hinweise.
+ * Referenzuniversum eingeordnet. Seit D5.4 folgen auf die Analyse die Hinweise. Seit D9.4b hat
+ * ein Depot mit Verknüpfung zur Bank den Bereich „Bank“ mit dem Abruf; danach lädt es neu.
  */
 @Component({
   selector: 'app-depot-page',
@@ -64,6 +66,7 @@ import { ImportPanel } from './import-panel';
     AppSection,
     AppState,
     BackLink,
+    BankPanel,
     DayPipe,
     DayTimePipe,
     DecPipe,

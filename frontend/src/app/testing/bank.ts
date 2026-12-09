@@ -1,10 +1,12 @@
-// Antworten des web-api für die Tests der Bankverbindungen (D9.4a).
+// Antworten des web-api für die Tests der Bankverbindungen (D9.4a, D9.4b).
 import type {
   BankAccount,
   BankChallenge,
   BankConnection,
   BankSource,
   BankSync,
+  DepotBankLink,
+  HistoryEntry,
 } from '../api/types.gen';
 
 export const DKB: BankSource = {
@@ -53,6 +55,33 @@ export function account(values: Partial<BankAccount> & Pick<BankAccount, 'id'>):
     kind: 'depot',
     masked: '…7890',
     first_seen_at: '2026-12-02T10:15:00+01:00',
+    ...values,
+  };
+}
+
+/** Die Verknüpfung eines Depots mit dem Depotkonto 11 der Verbindung 3 (D9.3b), Kasse aus. */
+export function bankLink(values: Partial<DepotBankLink> = {}): DepotBankLink {
+  return {
+    connection_id: 3,
+    account_id: 11,
+    cash_account_id: null,
+    linked_at: '2026-12-08T09:00:00+01:00',
+    ...values,
+  };
+}
+
+/** Ein Eintrag im Verlauf eines Depots, standardmäßig ein Stand von der Bank. */
+export function historyEntry(
+  values: Partial<HistoryEntry> & Pick<HistoryEntry, 'version'>,
+): HistoryEntry {
+  return {
+    source: 'bank',
+    created_at: '2026-12-09T10:00:05+01:00',
+    created_by: null,
+    positions: 3,
+    added: 1,
+    changed: 1,
+    removed: 0,
     ...values,
   };
 }

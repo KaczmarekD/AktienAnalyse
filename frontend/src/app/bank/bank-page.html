@@ -27,6 +27,11 @@
     (Betrieb).
   </p>
 }
+@if (noDepots()) {
+  <p class="hint" data-no-depots>
+    Die Depots sind gerade nicht erreichbar; verknüpfen geht, sobald sie es wieder sind.
+  </p>
+}
 <app-notice [notice]="notice()" />
 
 @if (connections(); as connections) {
@@ -67,6 +72,10 @@
             [connectionId]="connection.id"
             [version]="syncs()[connection.id] ?? 0"
             [active]="connection.status === 'active'"
+            [depots]="depots()"
+            [busy]="busy() === connection.id"
+            (link)="link(connection, $event)"
+            (unlink)="unlink(connection, $event)"
           />
           <p class="hint read-only" data-read-only="card">{{ readOnly }}</p>
           @if (connection.status === 'active') {

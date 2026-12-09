@@ -140,3 +140,135 @@ test('eine Bankverbindung: anlegen, mit PIN abrufen, Freigabe abwarten, Konten',
   ).toEqual([]);
   expect(errors, 'Fehler in der Konsole').toEqual([]);
 });
+
+// D9.4b: Ein Depot bekommt den Bestand von der Bank. Die Verbindung und ihr erster Abruf (er
+// bringt die Konten) laufen über die API, das Verknüpfen mit der Kasse vom Verrechnungskonto
+// und der Abruf im Depot im Browser. Am Ende hat das Depot einen Depotstand „von der Bank“ mit
+// SAP und Allianz aus dem Depot …7890 der Testbank und dem Saldo des Girokontos als Kasse.
+test('ein Depot: verknüpfen mit Kasse, im Depot abrufen, Depotstand von der Bank', async ({
+  page,
+}) => {
+  test.skip(!process.env['E2E_USERNAME'], 'braucht die Anmeldung des E2E-Stacks');
+  test.setTimeout(180_000);
+  const stamp = Date.now();
+  const label = `Testbank Depot ${stamp}`;
+  const depotName = `Bankdepot ${stamp}`;
+  const messages: string[] = [];
+  const errors: string[] = [];
+  page.on('console', (message) => {
+    messages.push(message.text());
+    if (message.type() === 'error') {
+      errors.push(message.text());
+    }
+  });
+  page.on('pageerror', (error) => errors.push(error.message));
+  const traffic = collectTraffic(page);
+
+  // Verbindung, erster Abruf (die Konten) und ein leeres Depot über die API
+  const created = await page.request.post('/api/v1/bank/connections', {
+    data: { source: 'fake-bank', login_name: `e2e-depot-${stamp}`, label },
+  });
+  expect(created.ok(), 'Verbindung anlegen').toBe(true);
+  const connectionId = ((await created.json()) as { id: number }).id;
+  const started = await page.request.post(`/api/v1/bank/connections/${connectionId}/syncs`, {
+    data: { pin: PIN },
+  });
+  expect(started.status(), 'erster Abruf').toBe(202);
+  const syncId = ((await started.json()) as { sync_id: string }).sync_id;
+  await expect
+    .poll(
+      async () => {
+        const response = await page.request.get(`/api/v1/bank/syncs/${syncId}`);
+        return ((await response.json()) as { state: string }).state;
+      },
+      { timeout: 60_000, intervals: [1_000] },
+    )
+    .toBe('done');
+  const depot = await page.request.post('/api/v1/depots', {
+    data: { name: depotName, kind: 'depot' },
+  });
+  expect(depot.ok(), 'Depot anlegen').toBe(true);
+  const depotId = ((await depot.json()) as { id: number }).id;
+
+  // Verknüpfen auf der Seite der Bankverbindungen, Kasse vom Verrechnungskonto an
+  await page.goto('/bank');
+  const card = page.locator('[data-connection]', { hasText: label });
+  const row = card.locator('[data-account]', { hasText: '…7890' });
+  await expect(row).toContainText('nicht verknüpft');
+  await row.locator('button[data-action="link"]').click();
+  const dialog = page.locator('mat-dialog-container');
+  await dialogOpened(page);
+  await expect(dialog).toContainText('Mit Depot verknüpfen');
+  await expect(dialog).toContainText(READ_ONLY);
+  await dialog.locator('select[data-field="depot"]').selectOption({ label: depotName });
+  const cash = dialog.locator('mat-slide-toggle[data-field="cash"] button');
+  await expect(cash).toHaveAttribute('aria-checked', 'false');
+  await cash.click();
+  await expect(cash).toHaveAttribute('aria-checked', 'true');
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+    expect(
+      await seriousViolations(page),
+      `axe im Dialog „Mit Depot verknüpfen“ (${scheme})`,
+    ).toEqual([]);
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+  await dialog.locator('button[data-action="save"]').click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText('Depot verknüpft.')).toBeVisible();
+  await expect(row).toContainText(`verknüpft mit ${depotName}`);
+  await expect(row).toContainText('Kasse vom Konto …6677');
+  // Die Zeile des Verrechnungskontos über ihre Art: "…6677" steht jetzt auch am Depotkonto
+  const cashRow = card
+    .locator('[data-account]', { hasText: '…6677' })
+    .filter({ has: page.locator('[data-kind="cash"]') });
+  await expect(cashRow).toContainText(`Kasse von ${depotName}`);
+
+  // Im Depot: der Bereich „Bank“ und der Abruf
+  await row.getByRole('link', { name: depotName }).click();
+  await expect(page).toHaveURL(new RegExp(`/depots/${depotId}$`));
+  const panel = page.locator('[data-bank-panel]');
+  await expect(panel).toContainText(label);
+  await expect(panel.locator('[data-depot-account]')).toHaveText('…7890');
+  await expect(panel.locator('[data-cash]')).toContainText('Saldo vom Konto …6677');
+  await expect(panel.locator('[data-last-bank]')).toContainText('noch keiner');
+  await expect(panel).toContainText(READ_ONLY);
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+    expect(await seriousViolations(page), `axe im Depot mit Bank (${scheme})`).toEqual([]);
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+  await panel.locator('button[data-action="bank-sync"]').click();
+  await dialogOpened(page);
+  await expect(dialog).toContainText(`Für das Depot „${depotName}“`);
+  await dialog.locator('input[data-field="pin"]').fill(PIN);
+  await dialog.locator('button[data-action="start"]').click();
+  await expect(dialog).toContainText('Abgerufen', { timeout: 60_000 });
+  await expect(dialog).toContainText(`Neuer Depotstand 1 in „${depotName}“`, { timeout: 30_000 });
+  await expect(dialog).toContainText('2 neu, 0 geändert, 0 entfallen, 0 gleich');
+  await dialog.locator('button[data-action="close"]').click();
+  await expect(dialog).toHaveCount(0);
+
+  // Der Depotstand von der Bank: SAP und Allianz, die Kasse vom Girokonto
+  await expect(page.locator('[data-position="DE0007164600"]')).toHaveCount(1);
+  await expect(page.locator('[data-position="DE0008404005"]')).toHaveCount(1);
+  await expect(page.locator('[data-stat-cash]')).toContainText('2.345,67');
+  await expect(page.locator('[data-history] [data-version="1"]')).toContainText('von der Bank');
+  await expect(panel.locator('[data-last-bank]')).toContainText('Depotstand 1');
+
+  // BANK-04: die PIN nirgends, was der Server dem Browser schickt oder die Konsole zeigt
+  const bodies = await Promise.all(traffic.bodies);
+  expect(
+    bodies.filter((body) => PIN_PATTERN.test(body)),
+    'PIN in einer Antwort',
+  ).toEqual([]);
+  expect(
+    traffic.frames.filter((frame) => PIN_PATTERN.test(frame)),
+    'PIN im WebSocket',
+  ).toEqual([]);
+  expect(
+    messages.filter((text) => PIN_PATTERN.test(text)),
+    'PIN in der Konsole',
+  ).toEqual([]);
+  expect(errors, 'Fehler in der Konsole').toEqual([]);
+});

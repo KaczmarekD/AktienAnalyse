@@ -19,8 +19,8 @@ import { MatInputModule } from '@angular/material/input';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { filter } from 'rxjs';
 
-import { answerSync, cancelSync, getSync, startSync } from '../api/sdk.gen';
-import type { BankConnection, BankSync } from '../api/types.gen';
+import { answerSync, cancelSync, depotHistory, getSync, startSync } from '../api/sdk.gen';
+import type { BankConnection, BankSync, HistoryEntry } from '../api/types.gen';
 import { detailOf } from '../depots/controls';
 import { DayPipe } from '../shared/format';
 import { LiveStore } from '../shared/realtime/live.store';
@@ -37,10 +37,22 @@ import {
   SYNC_STATE,
 } from './controls';
 
+/** D9.4b: das verknüpfte Depot, für das der Dialog abruft, mit seinem Stand davor. */
+export interface SyncDepot {
+  id: number;
+  name: string;
+  /** Der Depotstand vor dem Abruf; ein neuer von der Bank hat eine höhere Nummer. */
+  version: number;
+  /** Das verknüpfte Depotkonto. */
+  accountId: number;
+}
+
 /** Die Verbindung, für die der Dialog abruft, und der Name ihrer Bank. */
 export interface SyncDialogData {
   connection: BankConnection;
   bank: string;
+  /** Aus dem Depot (D9.4b): Am Ende zeigt der Dialog dessen neuen Depotstand. */
+  depot?: SyncDepot;
 }
 
 /** Takt und Umgebung des Dialogs; Tests setzen eigene Werte. */
@@ -52,6 +64,11 @@ export interface SyncEnvironment {
   now: () => number;
   /** Ein sicherer Kontext (HTTPS oder localhost); nur dann nimmt der Dialog eine PIN an. */
   secure: () => boolean;
+  /**
+   * D9.4b: So lange wartet er nach dem Abruf auf den neuen Depotstand; hängt eine Anfrage,
+   * gibt er nach ``takeoverMs`` plus ``pollMs`` auf.
+   */
+  takeoverMs: number;
 }
 
 export const SYNC_ENVIRONMENT = new InjectionToken<SyncEnvironment>('SYNC_ENVIRONMENT', {
@@ -61,10 +78,19 @@ export const SYNC_ENVIRONMENT = new InjectionToken<SyncEnvironment>('SYNC_ENVIRO
     tickMs: 1000,
     now: () => Date.now(),
     secure: () => globalThis.isSecureContext === true,
+    takeoverMs: 20_000,
   }),
 });
 
 const RUNNING = new Set<BankSync['state']>(['started', 'challenge']);
+
+/**
+ * D9.4b: Was aus dem Abruf im Depot wurde. ``waiting``: portfolio hat den Bestand noch nicht
+ * übernommen; ``saved``: ein neuer Depotstand von der Bank; ``missing``: keiner in der Frist;
+ * ``unreachable``: Der Verlauf war in der Frist nie zu lesen; ``absent``: Die Bank hat das
+ * verknüpfte Depotkonto nicht genannt.
+ */
+type Takeover = 'waiting' | 'saved' | 'missing' | 'unreachable' | 'absent';
 
 /** Der Abruf ist weg, etwa nach einem Neustart von depot-gateway (404 auf den Stand). */
 const GONE = 'Diesen Abruf gibt es nicht mehr. Bitte neu starten.';
@@ -79,7 +105,12 @@ const GONE = 'Diesen Abruf gibt es nicht mehr. Bitte neu starten.';
  * an ``user:<id>``), sofort. Solange der Abruf läuft, schließt nur „Abbrechen“ den Dialog (oder
  * „Schließen“, wenn der Server nicht antwortet); Escape und ein Klick daneben geben danach den
  * Stand zurück wie „Schließen“. Verschwindet der Dialog trotzdem mitten im Abruf (Navigation),
- * bricht er ihn ab. Endet die Sitzung (401), schließt er sich.
+ * bricht er ihn ab. Endet die Sitzung (401), schließt er sich. Aus dem Depot (D9.4b, ``depot``)
+ * wartet er nach dem Abruf im selben Takt bis ``takeoverMs`` auf den neuen Depotstand von der
+ * Bank und zeigt den Abgleich zum vorigen (neu, geändert, entfallen, gleich) oder sagt, dass
+ * keiner kam (etwa wegen einer abgelehnten Zeile, die portfolio nur ins Log schreibt). Neu ist
+ * ein Stand über dem höchsten, den der Verlauf beim Start hatte (nicht dem der Seite, die älter
+ * sein kann). Solange er wartet, schließt er nicht: Die Seite lädt erst danach neu.
  */
 @Component({
   selector: 'app-sync-dialog',
@@ -101,6 +132,11 @@ const GONE = 'Diesen Abruf gibt es nicht mehr. Bitte neu starten.';
         <strong>{{ data.connection.label }}</strong> · {{ data.bank }} ·
         {{ data.connection.login_name }}
       </p>
+      @if (data.depot; as depot) {
+        <p data-target-depot>
+          Für das Depot „{{ depot.name }}“: Der Bestand der Bank wird dort ein neuer Depotstand.
+        </p>
+      }
       <p class="notice" data-read-only="dialog">
         <app-icon name="info" />
         {{ readOnly }}
@@ -168,6 +204,49 @@ const GONE = 'Diesen Abruf gibt es nicht mehr. Bitte neu starten.';
                     </li>
                   }
                 </ul>
+              }
+              @if (takeover(); as takeover) {
+                <div class="takeover" [attr.data-takeover]="takeover">
+                  @switch (takeover) {
+                    @case ('waiting') {
+                      <p class="progress">
+                        <app-icon name="progress_activity" spin />
+                        Das Depot übernimmt den Bestand …
+                      </p>
+                    }
+                    @case ('saved') {
+                      @if (saved(); as entry) {
+                        <p>
+                          <strong
+                            >Neuer Depotstand {{ entry.version }} in „{{
+                              data.depot?.name
+                            }}“:</strong
+                          >
+                          {{ changes(entry) }}
+                        </p>
+                      }
+                    }
+                    @case ('unreachable') {
+                      <p class="notice notice--error">
+                        Die Depots sind gerade nicht erreichbar. Ob ein neuer Depotstand kam, zeigt
+                        später der Verlauf.
+                      </p>
+                    }
+                    @case ('missing') {
+                      <p class="notice notice--error">
+                        Kein neuer Depotstand in „{{ data.depot?.name }}“. Das Depot übernimmt einen
+                        Bestand nur, wenn es jede Position erkennt; die bisherigen Depotstände
+                        bleiben. Kommt er später, steht er im Verlauf.
+                      </p>
+                    }
+                    @case ('absent') {
+                      <p class="notice">
+                        Die Bank hat das verknüpfte Depotkonto nicht genannt. Das Depot bleibt, wie
+                        es ist.
+                      </p>
+                    }
+                  }
+                </div>
               }
             }
             @case ('failed') {
@@ -280,6 +359,7 @@ const GONE = 'Diesen Abruf gibt es nicht mehr. Bitte neu starten.';
           matButton="filled"
           type="button"
           data-action="close"
+          [disabled]="takeover() === 'waiting'"
           [matTooltip]="controls.close"
           (click)="close()"
         >
@@ -361,8 +441,13 @@ export class SyncDialog {
     const number = this.sync()?.challenge?.number;
     return number !== undefined && number === this.answered();
   });
-  /** Escape und ein Klick daneben schließen: nicht während einer Anfrage, nicht im Abruf. */
-  private readonly closable = computed(() => !this.busy() && (!this.running() || this.stale()));
+  /**
+   * Escape und ein Klick daneben schließen: nicht während einer Anfrage, nicht im Abruf und nicht,
+   * solange er auf den Depotstand wartet.
+   */
+  private readonly closable = computed(
+    () => !this.busy() && (!this.running() || this.stale()) && this.takeover() !== 'waiting',
+  );
 
   /** Wann der Dialog die aktuelle Freigabe zuerst sah; der Countdown rechnet ab dort. */
   private readonly seen = signal({ number: 0, at: 0 });
@@ -371,6 +456,18 @@ export class SyncDialog {
     const challenge = this.sync()?.challenge;
     return challenge ? remaining(challenge.deadline, this.seen().at, this.now()) : '';
   });
+
+  /** D9.4b: was aus dem Abruf im Depot wurde, und der neue Depotstand. */
+  protected readonly takeover = signal<Takeover | undefined>(undefined);
+  protected readonly saved = signal<HistoryEntry | undefined>(undefined);
+  private takeoverUntil = 0;
+  private takeoverPoll: ReturnType<typeof setTimeout> | undefined;
+  /** Gibt auf, wenn eine Anfrage an den Verlauf hängt. */
+  private takeoverGuard: ReturnType<typeof setTimeout> | undefined;
+  /** Der höchste Depotstand vor dem Abruf, laut Verlauf beim Start. */
+  private baseline: number | undefined;
+  /** Mindestens eine Anfrage an den Verlauf hat nach dem Abruf geantwortet. */
+  private historyRead = false;
 
   private readonly syncId = computed(() => this.sync()?.sync_id);
   private poll: ReturnType<typeof setTimeout> | undefined;
@@ -398,6 +495,8 @@ export class SyncDialog {
     inject(DestroyRef).onDestroy(() => {
       this.closed = true;
       clearTimeout(this.poll);
+      clearTimeout(this.takeoverPoll);
+      clearTimeout(this.takeoverGuard);
       clearInterval(this.tick);
       const id = this.syncId();
       if (id !== undefined && this.running() && !this.signedOut) {
@@ -420,11 +519,20 @@ export class SyncDialog {
     });
   }
 
+  /** Der Abgleich zum vorigen Depotstand, als Satz. */
+  protected changes(entry: HistoryEntry): string {
+    const same = Math.max(0, entry.positions - entry.added - entry.changed);
+    return `${entry.added} neu, ${entry.changed} geändert, ${entry.removed} entfallen, ${same} gleich.`;
+  }
+
   protected reason(sync: BankSync): string {
     return sync.text ?? (sync.reason ? SYNC_REASON[sync.reason] : 'Der Abruf ist gescheitert.');
   }
 
-  /** Liest die PIN aus dem Feld, leert es und startet; die PIN bleibt nirgends stehen. */
+  /**
+   * Liest die PIN aus dem Feld, leert es und startet; die PIN bleibt nirgends stehen. Für ein
+   * Depot liest er vorher im Verlauf, welcher Depotstand der letzte ist.
+   */
   protected async start(): Promise<void> {
     const input = this.pinInput()?.nativeElement;
     if (!input || input.value === '' || !this.secure || this.busy()) {
@@ -435,6 +543,15 @@ export class SyncDialog {
     this.pinFilled.set(false);
     this.busy.set(true);
     this.notice.set(undefined);
+    const depot = this.data.depot;
+    if (depot) {
+      const before = await depotHistory({ path: { depot_id: depot.id } });
+      if (this.closed || this.unauthorized(before.response?.status)) {
+        return;
+      }
+      // Ohne Verlauf gilt der Stand der Seite
+      this.baseline = Math.max(depot.version, ...(before.data ?? []).map((e) => e.version));
+    }
     const result = await startSync({
       path: { connection_id: this.data.connection.id },
       body: { pin },
@@ -617,6 +734,63 @@ export class SyncDialog {
       this.schedule();
     } else {
       clearTimeout(this.poll);
+    }
+    if (sync.state === 'done') {
+      this.awaitDepot(sync);
+    }
+  }
+
+  /** D9.4b: nach dem Abruf auf den neuen Depotstand des verknüpften Depots warten (einmal). */
+  private awaitDepot(sync: BankSync): void {
+    const depot = this.data.depot;
+    if (!depot || this.takeover() !== undefined) {
+      return;
+    }
+    if (!sync.accounts.some((account) => account.id === depot.accountId)) {
+      this.takeover.set('absent');
+      return;
+    }
+    this.takeover.set('waiting');
+    this.takeoverUntil = this.environment.now() + this.environment.takeoverMs;
+    this.takeoverGuard = setTimeout(
+      () => this.giveUp(),
+      this.environment.takeoverMs + this.environment.pollMs,
+    );
+    void this.lookForState(depot);
+  }
+
+  /** Die Frist ist um: kein neuer Depotstand, oder der Verlauf war nie zu lesen. */
+  private giveUp(): void {
+    clearTimeout(this.takeoverPoll);
+    clearTimeout(this.takeoverGuard);
+    if (this.takeover() === 'waiting') {
+      this.takeover.set(this.historyRead ? 'missing' : 'unreachable');
+    }
+  }
+
+  /** Fragt den Verlauf des Depots nach einem neueren Stand von der Bank, bis zur Frist. */
+  private async lookForState(depot: SyncDepot): Promise<void> {
+    if (this.closed) {
+      return;
+    }
+    const result = await depotHistory({ path: { depot_id: depot.id } });
+    if (this.closed || this.unauthorized(result.response?.status)) {
+      return;
+    }
+    if (this.takeover() !== 'waiting') {
+      return; // die Frist ist schon um
+    }
+    this.historyRead ||= result.data !== undefined;
+    const before = this.baseline ?? depot.version;
+    const entry = result.data?.find((item) => item.source === 'bank' && item.version > before);
+    if (entry) {
+      clearTimeout(this.takeoverGuard);
+      this.saved.set(entry);
+      this.takeover.set('saved');
+    } else if (this.environment.now() >= this.takeoverUntil) {
+      this.giveUp();
+    } else {
+      this.takeoverPoll = setTimeout(() => void this.lookForState(depot), this.environment.pollMs);
     }
   }
 

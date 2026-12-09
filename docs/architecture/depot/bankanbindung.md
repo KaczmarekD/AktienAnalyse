@@ -23,7 +23,8 @@
 > Verknüpfen mit Depotständen aus dem Abruf (D9.3b, Migration 0043) und die Kasse vom
 > Verrechnungskonto (D9.3c, ohne Migration; beide [unten](#datenmodell-schema-bank)), die Seite
 > „Bankverbindungen“ mit dem Abruf im UI und E2E mit der Testbank (D9.4a,
-> [unten](#stand-d94a-bankverbindungen-und-abruf-im-ui)).
+> [unten](#stand-d94a-bankverbindungen-und-abruf-im-ui)), Verknüpfen und Abruf im Depot mit dem
+> Abgleich (D9.4b, [unten](#stand-d94b-verknüpfen-und-abruf-im-depot)).
 >
 > **Schnitt vom 06.12.2026 (D9):** fünf Pakete
 > ([Implementierungsplan](../implementierungsplan.md#stufe-d9--dkb-über-fints-)). Verbindungen,
@@ -514,6 +515,39 @@ UI ─ POST /depots/{id}/import (If-Match, dieselbe Datei) ─► … ─ …sta
   Freigabe abwarten, die drei Konten maskiert sehen; axe hell und dunkel auf der Seite und im
   Dialog; die PIN steht in keiner Antwort der API, keiner Nachricht des WebSockets und keiner
   Meldung der Konsole.
+
+### Stand D9.4b: Verknüpfen und Abruf im Depot
+
+Ohne Migration und ohne Änderung an der API; das UI nutzt `PUT /depots/{id}/bank-link` (D9.3b,
+D9.3c) und den Verlauf des Depots.
+
+- **Verknüpfen** auf der Seite `/bank`: Sie lädt alle Depots des Nutzers, auch archivierte (ein
+  archiviertes Depot hält sein Konto). An jedem Depotkonto steht das verknüpfte Depot mit seiner
+  Kasse, am Verrechnungskonto, wessen Kasse es ist. „Mit Depot verknüpfen“ öffnet den
+  `LinkDialog`: ein aktives Depot ohne Verknüpfung (keine Beobachtungsliste), die Kasse vom
+  Verrechnungskonto als Schalter, standardmäßig aus; bei mehreren Verrechnungskonten die Wahl,
+  eines, das schon die Kasse eines anderen Depots ist, gar nicht. Ist das Konto schon verknüpft,
+  ändert „Ändern“ nur die Kasse; ein anderes Depot erst nach „Lösen“ (mit Rückfrage), damit ein
+  Fehler zwischen Lösen und Verknüpfen keine Lücke lässt. Eine beendete Verbindung verknüpft
+  nicht neu, lösen geht; ein archiviertes Depot erst nach dem Wiederherstellen. Ohne portfolio
+  zeigt die Seite die Konten ohne Verknüpfung und sagt es.
+- **Im Depot** (nur mit Verknüpfung, nicht im Editor) der Bereich „Bank“: Verbindung, Bank,
+  Depotkonto (maskiert), Kasse, der letzte Stand von der Bank und „Bestand von der Bank
+  abrufen“. Kein Abruf bei einem archivierten Depot, einer beendeten oder fehlenden Verbindung
+  und ohne depot-gateway; dann steht dort der Grund.
+- **Abgleich:** Der Abruf aus dem Depot ist derselbe `SyncDialog` mit dem Depot. Vor dem Abruf
+  liest er im Verlauf den letzten Depotstand (nicht den der Seite, die älter sein kann; ohne
+  Antwort gilt der der Seite). Nach dem Abruf fragt er im selben Takt den Verlauf, bis höchstens
+  20 Sekunden (`SYNC_ENVIRONMENT.takeoverMs`), nach einem neueren Stand von der Bank und zeigt
+  dessen Abgleich zum vorigen (neu, geändert, entfallen, gleich). Kommt keiner, sagt er es:
+  portfolio übernimmt einen Bestand nur, wenn es jede Zeile erkennt, und schreibt den Grund nur
+  ins Log (offen aus D9.3b). Antwortet der Verlauf nie (oder hängt eine Anfrage über die Frist
+  hinaus), sagt er, dass die Depots nicht erreichbar sind. Nennt die Bank das verknüpfte
+  Depotkonto nicht, wartet er nicht. Solange er wartet, schließt er nicht; danach lädt die Seite
+  das Depot neu.
+- **E2E** (`frontend/e2e/bank.spec.ts`): Verbindung und erster Abruf über die API, Verknüpfen mit
+  Kasse im Browser, Abruf im Depot, Depotstand 1 „von der Bank“ mit SAP und Allianz und dem Saldo
+  des Girokontos als Kasse; axe hell und dunkel im Dialog und im Depot; die PIN nirgends.
 
 ### Datenmodell (Schema `bank`)
 

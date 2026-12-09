@@ -5602,6 +5602,16 @@ Geschnitten am 06.12.2026 in fünf Pakete. Jedes Paket bekommt `/code-review hig
       (neu, geändert, entfallen). Kommt kein neuer Depotstand (abgelehnte Zeilen, offen aus
       D9.3b), sagt der Dialog das.
     - E2E: verknüpfen, abrufen, Depotstand mit Herkunft `bank`, Kasse vom Verrechnungskonto.
+- **Umgesetzt D9.4b (09.12.2026):** wie geschnitten, ohne Migration und ohne Änderung an der API
+  ([Stand](depot/bankanbindung.md#stand-d94b-verknüpfen-und-abruf-im-depot)), dazu:
+  - Eine bestehende Verknüpfung ändert der Dialog nur in der Kasse; ein anderes Depot erst nach
+    dem Lösen (kein Lösen und Verknüpfen in einem Schritt, das bei einem Fehler eine Lücke ließe).
+  - Den neuen Depotstand findet der Dialog im Verlauf (`GET /depots/{id}/history`, Herkunft
+    `bank`, Nummer über der höchsten im Verlauf vor dem Abruf), höchstens 20 Sekunden lang; ein
+    Ereignis dafür gibt es nicht. So lange schließt er nicht, sonst lüde die Seite zu früh neu.
+    „Gleich“ ist die Zahl der Positionen ohne neue und geänderte.
+  - Ein archiviertes Depot hält sein Konto (portfolio lehnt ein zweites ab); die Seite zeigt es
+    an und bietet erst nach dem Wiederherstellen das Lösen an.
 
 **D9.5 Spike und Abnahme an der DKB** (BANK-10; braucht Produktnummer und den User am Gerät)
 - **Test:** Werkzeug `python -m va_depot_gateway.spike` (PIN per `getpass`, nichts gespeichert):

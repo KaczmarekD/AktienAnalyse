@@ -1,15 +1,17 @@
 // Bankverbindungen (D9.4a, BANK-06 bis 08): je Verbindung eine Karte mit Bank, Anmeldename,
 // Status und den Konten (nur maskiert); anlegen, umbenennen, beenden (mit Rückfrage) und den
-// Bestand abrufen. Überall der Satz, dass das System nur liest.
+// Bestand abrufen. Überall der Satz, dass das System nur liest. Seit D9.4b steht an jedem
+// Depotkonto das verknüpfte Depot mit der Kasse; verknüpfen im Dialog, lösen mit Rückfrage.
 import { HttpTestingController } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MATERIAL_ANIMATIONS } from '@angular/material/core';
 import { MatDialog } from '@angular/material/dialog';
 
-import type { BankConnection } from '../api/types.gen';
+import type { BankAccount, BankConnection, Depot } from '../api/types.gen';
 import { apiTestingProviders, query, respond, text } from '../testing/api';
 import { me, provideAuthTesting } from '../testing/auth';
-import { account, connection, DKB, PP_FILE, TESTBANK } from '../testing/bank';
+import { account, bankLink, connection, DKB, PP_FILE, TESTBANK } from '../testing/bank';
+import { depot } from '../testing/depots';
 import {
   abbreviationsWithoutExplanation,
   controlsWithoutTooltip,
@@ -20,6 +22,7 @@ import { READ_ONLY } from './controls';
 
 const CONNECTIONS = '/api/v1/bank/connections';
 const SOURCES = '/api/v1/bank/sources';
+const DEPOTS = '/api/v1/depots?include_archived=true';
 
 type Fixture = ComponentFixture<BankPage>;
 
@@ -53,27 +56,66 @@ async function settle(fixture: Fixture): Promise<void> {
   }
 }
 
-/** Quellen und Verbindungen, danach die Konten je Karte. */
+const DEPOT_ACCOUNT = account({ id: 11 });
+const GIRO = account({ id: 12, kind: 'cash', masked: '…6677' });
+const LINKED = depot({
+  id: 7,
+  name: 'DKB-Depot',
+  bank_link: bankLink({ cash_account_id: 12 }),
+});
+
+/**
+ * Quellen, Depots (auch archivierte, ``'error'`` für 503) und Verbindungen, danach die Konten
+ * je Karte (Verbindung 3: Depotkonto 11 und Verrechnungskonto 12, sonst keine).
+ */
 async function load(
   fixture: Fixture,
   connections: BankConnection[] = [ACTIVE, ENDED],
   sources = [DKB, TESTBANK, PP_FILE],
+  depots: Depot[] | 'error' = [],
+  accounts: Record<number, BankAccount[]> = {},
 ): Promise<void> {
   TestBed.tick();
-  TestBed.inject(HttpTestingController).expectOne(SOURCES).flush(sources);
+  const http = TestBed.inject(HttpTestingController);
+  http.expectOne(SOURCES).flush(sources);
+  const depotsRequest = http.expectOne(DEPOTS);
+  if (depots === 'error') {
+    depotsRequest.flush({ detail: 'portfolio nicht erreichbar' }, { status: 503, statusText: 'x' });
+  } else {
+    depotsRequest.flush(depots);
+  }
   await respond(fixture, CONNECTIONS, connections);
   await settle(fixture);
-  const http = TestBed.inject(HttpTestingController);
   for (const item of connections) {
     http
       .expectOne(`${CONNECTIONS}/${item.id}/accounts`)
-      .flush(
-        item.id === 3
-          ? [account({ id: 11 }), account({ id: 12, kind: 'cash', masked: '…6677' })]
-          : [],
-      );
+      .flush(accounts[item.id] ?? (item.id === 3 ? [DEPOT_ACCOUNT, GIRO] : []));
   }
   await settle(fixture);
+}
+
+function row(fixture: Fixture, connectionId: number, accountId: number): string {
+  return (
+    query(fixture, `[data-connection="${connectionId}"] [data-account="${accountId}"]`)[0]
+      ?.textContent ?? ''
+  ).replace(/\s+/g, ' ');
+}
+
+function rowButton(
+  fixture: Fixture,
+  accountId: number,
+  action: string,
+): HTMLButtonElement | undefined {
+  return query<HTMLButtonElement>(
+    fixture,
+    `[data-account="${accountId}"] button[data-action="${action}"]`,
+  )[0];
+}
+
+function dialogButton(action: string): HTMLButtonElement {
+  return document.querySelector<HTMLButtonElement>(
+    `mat-dialog-container button[data-action="${action}"]`,
+  )!;
 }
 
 /** Beantwortet die eine Anfrage nach einem Klick (über den Client, nicht über eine Resource). */
@@ -281,9 +323,116 @@ describe('BankPage', () => {
     expect(text(fixture)).toContain('Der Server oder seine Datenbank ist nicht erreichbar.');
   });
 
+  it('shows at a depot account the linked depot and its cash (D9.4b)', async () => {
+    const fixture = render();
+    await load(fixture, [ACTIVE], undefined, [LINKED]);
+    expect(row(fixture, 3, 11)).toContain('verknüpft mit DKB-Depot');
+    expect(row(fixture, 3, 11)).toContain('Kasse vom Konto …6677');
+    expect(
+      query(fixture, '[data-account="11"] a[href="/depots/7"]'),
+      'Link ins Depot',
+    ).toHaveLength(1);
+    expect(row(fixture, 3, 12)).toContain('Kasse von DKB-Depot');
+    expect(rowButton(fixture, 11, 'link')?.textContent).toContain('Ändern');
+    expect(rowButton(fixture, 11, 'unlink')).toBeDefined();
+    expect(rowButton(fixture, 12, 'link'), 'kein Verknüpfen am Verrechnungskonto').toBeUndefined();
+  });
+
+  it('links a depot account in the dialog and reloads the depots', async () => {
+    const fixture = render();
+    const free = depot({ id: 7, name: 'DKB-Depot' });
+    await load(fixture, [ACTIVE], undefined, [free]);
+    expect(row(fixture, 3, 11)).toContain('nicht verknüpft');
+    rowButton(fixture, 11, 'link')!.click();
+    await settle(fixture);
+    expect(dialogText()).toContain('Mit Depot verknüpfen');
+    dialogButton('save').click();
+    await answer(fixture, '/api/v1/depots/7/bank-link', { ...LINKED, bank_link: bankLink() });
+    await answer(fixture, DEPOTS, [{ ...LINKED, bank_link: bankLink() }]);
+    expect(text(fixture)).toContain('Depot verknüpft.');
+    expect(row(fixture, 3, 11)).toContain('verknüpft mit DKB-Depot');
+    expect(row(fixture, 3, 11)).toContain('Kasse aus');
+  });
+
+  it('unlinks a depot only after asking', async () => {
+    const fixture = render();
+    await load(fixture, [ACTIVE], undefined, [LINKED]);
+    rowButton(fixture, 11, 'unlink')!.click();
+    await settle(fixture);
+    expect(dialogText()).toContain('Verknüpfung lösen?');
+    expect(dialogText()).toContain('DKB-Depot');
+    dialogButton('cancel').click();
+    await settle(fixture);
+    TestBed.inject(HttpTestingController).expectNone('/api/v1/depots/7/bank-link');
+
+    rowButton(fixture, 11, 'unlink')!.click();
+    await settle(fixture);
+    dialogButton('confirm').click();
+    await settle(fixture);
+    const request = TestBed.inject(HttpTestingController).expectOne('/api/v1/depots/7/bank-link');
+    expect(request.request.method).toBe('PUT');
+    expect(request.request.body).toEqual({
+      connection_id: null,
+      account_id: null,
+      cash_account_id: null,
+    });
+    request.flush({ ...LINKED, bank_link: null });
+    await settle(fixture);
+    await answer(fixture, DEPOTS, [{ ...LINKED, bank_link: null }]);
+    expect(text(fixture)).toContain('Verknüpfung gelöst.');
+    expect(row(fixture, 3, 11)).toContain('nicht verknüpft');
+  });
+
+  it('names the reason when unlinking fails', async () => {
+    const fixture = render();
+    await load(fixture, [ACTIVE], undefined, [LINKED]);
+    rowButton(fixture, 11, 'unlink')!.click();
+    await settle(fixture);
+    dialogButton('confirm').click();
+    await answer(
+      fixture,
+      '/api/v1/depots/7/bank-link',
+      { detail: 'Das Depot ist archiviert' },
+      409,
+    );
+    expect(text(fixture)).toContain('Lösen hat nicht geklappt. Das Depot ist archiviert.');
+  });
+
+  it('offers on an ended connection only unlinking, at an archived depot nothing', async () => {
+    const fixture = render();
+    await load(
+      fixture,
+      [ACTIVE, ENDED],
+      undefined,
+      [
+        depot({
+          id: 8,
+          name: 'Altdepot',
+          bank_link: bankLink({ connection_id: 4, account_id: 21 }),
+        }),
+        depot({ id: 9, name: 'Ruhend', status: 'archived', bank_link: bankLink() }),
+      ],
+      { 4: [account({ id: 21, masked: '…3210' })] },
+    );
+    expect(row(fixture, 4, 21)).toContain('verknüpft mit Altdepot');
+    expect(rowButton(fixture, 21, 'link')).toBeUndefined();
+    expect(rowButton(fixture, 21, 'unlink')).toBeDefined();
+    expect(row(fixture, 3, 11)).toContain('verknüpft mit Ruhend (archiviert)');
+    expect(rowButton(fixture, 11, 'link')).toBeUndefined();
+    expect(rowButton(fixture, 11, 'unlink')).toBeUndefined();
+  });
+
+  it('leaves linking out while the depots are not available', async () => {
+    const fixture = render();
+    await load(fixture, [ACTIVE], undefined, 'error');
+    expect(rowButton(fixture, 11, 'link')).toBeUndefined();
+    expect(query(fixture, '[data-no-depots]')).toHaveLength(1);
+    expect(text(fixture)).toContain('Die Depots sind gerade nicht erreichbar');
+  });
+
   it('explains every control and badge (tests 1 and 2)', async () => {
     const fixture = render();
-    await load(fixture);
+    await load(fixture, [ACTIVE, ENDED], undefined, [LINKED]);
     expect(controlsWithoutTooltip(fixture)).toEqual([]);
     expect(headersWithoutScope(fixture)).toEqual([]);
     expect(abbreviationsWithoutExplanation(fixture)).toEqual([]);

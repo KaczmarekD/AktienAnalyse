@@ -417,6 +417,18 @@ export const SOURCE = {
   bank: 'von der Bank',
 } as const;
 
+/** Bereich „Bank“ eines verknüpften Depots (D9.4b). */
+export const BANK_PANEL = {
+  fetch:
+    'Den Bestand jetzt bei der Bank abrufen, mit PIN und Freigabe in der App der Bank. Er wird hier ein neuer Depotstand.',
+  cashOff: 'aus – bleibt, wie sie im Depot steht',
+  unavailable: 'Die Bankanbindung ist gerade nicht erreichbar.',
+  gone: 'Die Bankverbindung gibt es nicht mehr. Lösen geht bei den Bankverbindungen.',
+  ended:
+    'Die Bankverbindung ist beendet; von ihr kommen keine Depotstände mehr. Lösen geht bei den Bankverbindungen.',
+  archived: 'Das Depot ist archiviert. Abrufen geht wieder, sobald es wiederhergestellt ist.',
+} as const;
+
 /** Das eigene Format der Datei (D3.5); es braucht depot-gateway nicht. */
 export const OWN_FORMAT = 'Eigenes Format (CSV)';
 

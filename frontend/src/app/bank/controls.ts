@@ -22,6 +22,15 @@ export const BANK_CONTROLS = {
   closeIdle: 'Schließen, ohne abzurufen.',
   closeStale:
     'Den Dialog schließen, solange der Server nicht antwortet. Ohne Freigabe endet der Abruf von selbst.',
+  // D9.4b: Verknüpfen mit einem Depot
+  link: 'Dieses Depotkonto mit einem deiner Depots verknüpfen. Jeder Abruf ergibt dann dort einen neuen Depotstand.',
+  changeLink:
+    'Die Kasse der Verknüpfung ändern. Das Depot bleibt; ein anderes erst nach dem Lösen.',
+  unlink: 'Die Verknüpfung lösen. Das Depot und seine Depotstände bleiben.',
+  unlinkConfirm: 'Verknüpfung lösen',
+  unlinkCancel: 'Die Verknüpfung bleibt, wie sie ist.',
+  saveLink: 'Die Verknüpfung speichern.',
+  cash: 'An: Der Saldo des Verrechnungskontos ersetzt bei jedem Abruf die Kasse des Depots. Aus: Die Kasse bleibt, wie sie im Depot steht.',
 } as const;
 
 export const CONNECTION_STATUS: Record<BankConnection['status'], string> = {
@@ -98,6 +107,29 @@ export function startError(status: number | undefined, detail: string | undefine
       return 'Die Bankanbindung ist gerade nicht erreichbar.';
     default:
       return 'Das hat nicht geklappt. Ist der Server erreichbar?';
+  }
+}
+
+/** Warum das Verknüpfen oder Lösen nicht geklappt hat, nach ``failed`` (D9.4b). */
+export function linkError(
+  status: number | undefined,
+  detail: string | undefined,
+  failed = 'Speichern hat nicht geklappt.',
+): string {
+  return `${failed} ${linkReason(status, detail)}`;
+}
+
+function linkReason(status: number | undefined, detail: string | undefined): string {
+  if ((status === 404 || status === 409 || status === 422) && detail) {
+    return sentence(detail);
+  }
+  switch (status) {
+    case 502:
+      return 'Die Bankanbindung konnte das Konto nicht prüfen. Bitte später noch einmal.';
+    case 503:
+      return 'Depots oder Bankanbindung sind gerade nicht erreichbar.';
+    default:
+      return 'Ist der Server erreichbar?';
   }
 }
 
