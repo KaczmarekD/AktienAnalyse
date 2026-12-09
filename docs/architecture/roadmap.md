@@ -344,7 +344,9 @@ Spezifikation: [depot/README.md](depot/README.md). Details:
   - [x] D9.3a Abruf in depot-gateway und web-api (`5de6ddb`; Migration 0042 `bank.sync_run` und `sync_event`, Endpunkte `/bank/connections/{id}/syncs` und `/bank/syncs/{id}`, Fortschritt an `user:<id>`, `priv.va.bank.holdings.fetched` noch ohne Empfänger, Testbank nur mit `DEPOT_GATEWAY_FAKE_BANK`; eine echte Bank nur mit `WEB_API_COOKIE_SECURE`; NAS: `make pull`, `make up`, danach `docker compose restart nats` wegen der geänderten `nats.conf`)
   - [x] D9.3b Depotstände aus dem Abruf (`5045acd`; Migration 0043 `portfolio.depot_link`, `PUT /depots/{id}/bank-link` mit Prüfung bei depot-gateway, eigener Consumer `portfolio-bank` statt eines zweiten Filters, Depotstand mit Herkunft `bank`, Kasse bleibt, HIN-D02 mit Schwelle im UI; NAS: `make pull`, `make up`, danach `docker compose restart nats` wegen der geänderten `nats.conf`)
   - [x] D9.3c Kasse vom Verrechnungskonto (`223cf49`; Schalter `cash_account_id` je Verknüpfung, standardmäßig aus; je Verrechnungskonto ein Depot des Nutzers als Kasse; HKSAL nur für eingeschaltete Konten, auch mit eigener Freigabe, ein abgelehnter Saldo kostet nur ihn; RPC `portfolio.depots.cash_accounts`; ohne Migration, ohne Änderung an `nats.conf`; Schalter im UI mit D9.4)
-  - [ ] D9.4 Oberfläche und E2E mit Test-Adapter
+  - [ ] D9.4 Oberfläche und E2E mit Test-Adapter (geschnitten am 09.12.2026)
+    - [x] D9.4a Bankverbindungen und Abruf im UI (`83eb1b2`; Seite `/bank` mit Karten und Konten, Abruf mit PIN, Freigabe und TAN im Dialog, `user:<id>` im WebSocket, E2E mit der Testbank nur im Wegwerf-Stack; keine Migration; NAS: `make pull` und `make up`)
+    - [ ] D9.4b Verknüpfen und Abruf am Depot (Kasse-Schalter, Vergleich mit dem vorigen Depotstand, E2E)
   - [ ] D9.5 Spike und Abnahme an der DKB (Produktnummer, User am Gerät)
 - [ ] NAS (du): HTTPS einrichten (mit D1), neue Passwörter der Rollen in die `.env` (je Stufe)
 
