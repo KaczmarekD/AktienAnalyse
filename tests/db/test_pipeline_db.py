@@ -275,7 +275,7 @@ class TestFullRun:
             assert any("START" in entry.message for entry in logs)
 
     def test_standard_profile_comes_from_env_only_once(self, db_settings, engine):
-        # P2b.1: Die ENV-Werte dienen nur einmal als Startwerte (ADR-0009)
+        # P2b.1: Die ENV-Werte dienen nur einmal als Startwerte (ADR-0009), auch fuer v2 (F2.5b)
         first = db_settings.model_copy(update={"value_weight": 0.5, "quality_weight": 0.5})
         _patched_run(first)
         later = first.model_copy(update={"value_weight": 0.7, "quality_weight": 0.3})
@@ -291,11 +291,11 @@ class TestFullRun:
                 text("SELECT count(*) FROM scoring.profile_activation")
             ).scalar_one()
         assert names == ["Standard"]
-        assert [tuple(v) for v in versions] == [(1, 0.5)]
+        assert sorted(tuple(v) for v in versions) == [(1, 0.5), (2, 0.5)]
         assert activations == 1
 
     def test_scoring_run_records_the_profile_version(self, db_settings, engine):
-        # P2b.3: Jeder Bewertungslauf kennt seine Profil-Version (ADR-0009)
+        # P2b.3: Jeder Bewertungslauf kennt seine Profil-Version (ADR-0009); neu ist v2 aktiv
         _patched_run(db_settings)
         with engine.connect() as conn:
             row = conn.execute(
@@ -304,7 +304,7 @@ class TestFullRun:
                     "JOIN scoring.profile p ON p.id = r.profile_id"
                 )
             ).one()
-        assert tuple(row) == ("Standard", 1)
+        assert tuple(row) == ("Standard", 2)
 
     def test_active_profile_wins_over_env(self, db_settings, engine):
         _patched_run(db_settings)
@@ -312,12 +312,12 @@ class TestFullRun:
             repo = ScoringRepository(s)
             pid = repo.get_profile_id("Standard")
             assert pid is not None
-            first = repo.get_profile_version(pid, 1)
-            assert first is not None
+            active = repo.get_profile_version(pid, 2)
+            assert active is not None
             repo.write_profile_version(
-                pid, {**first.params, "value_weight": 0.5}, parent_version=1, comment="Test"
+                pid, {**active.params, "value_weight": 0.5}, parent_version=2, comment="Test"
             )
-            repo.write_profile_activation(pid, 2)
+            repo.write_profile_activation(pid, 3)
         # Die ENV-Werte waren nur Startwerte: Ein geaenderter Wert wirkt nicht mehr
         env_changed = db_settings.model_copy(update={"value_weight": 0.9, "quality_weight": 0.1})
         rc, _, _ = _patched_run(env_changed, force_refresh=True)
@@ -329,7 +329,7 @@ class TestFullRun:
                     "FROM scoring.scoring_run ORDER BY id"
                 )
             ).all()
-        assert [tuple(r) for r in rows] == [(1, 0.6), (2, 0.5)]
+        assert [tuple(r) for r in rows] == [(2, 0.6), (3, 0.5)]
 
     def test_second_run_same_day_reuses_fetch(self, db_settings, engine):
         _patched_run(db_settings)

@@ -15,7 +15,12 @@ from va_platform.db import session_scope
 from va_platform.serialization import to_python
 
 from ...application.ports import Reference
-from ...domain.profile import DEFAULT_PROFILE_NAME, ScoringProfileParams
+from ...domain.profile import (
+    DEFAULT_PROFILE_NAME,
+    STANDARD_V2_COMMENT,
+    ScoringProfileParams,
+    standard_v2,
+)
 from .repository import AnchorRow, FactorScoreRow, ScoreRow, ScoringRepository
 
 if TYPE_CHECKING:
@@ -98,15 +103,23 @@ class PostgresScoringStore:
         return Reference(run.id, frame, config)
 
     def ensure_default_profile(self, params: Mapping[str, Any]) -> ProfileVersionRef:
-        """Legt "Standard" einmalig an (ENV nur als Startwerte), liefert die aktive Version."""
+        """Legt "Standard" einmalig an (ENV nur als Startwerte), liefert die aktive Version.
+
+        Seit F2.5b (ADR-0011) bekommt eine neue Installation v1 aus den ENV-Werten und daneben
+        v2 mit ihnen als Vorlage; aktiv ist v2. Eine bestehende bekommt v2 ueber die Migration
+        0037 und schaltet es im UI ein.
+        """
         with session_scope(self._engine) as s:
             active, created = ScoringRepository(s).ensure_profile(
-                DEFAULT_PROFILE_NAME, params, comment=DEFAULT_PROFILE_COMMENT
+                DEFAULT_PROFILE_NAME,
+                params,
+                comment=DEFAULT_PROFILE_COMMENT,
+                successors=[(standard_v2(params), STANDARD_V2_COMMENT)],
             )
         # Nur das Anlegen ist eine Meldung; mit welchem Profil gerechnet wird, meldet der Handler
         if created:
             log.info(
-                "Profil %s aus den ENV-Werten angelegt (aktiv: %s)",
+                "Profil %s aus den ENV-Werten angelegt, dazu v2 nach ADR-0011 (aktiv: %s)",
                 DEFAULT_PROFILE_NAME,
                 active.label,
             )

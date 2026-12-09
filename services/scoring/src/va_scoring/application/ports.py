@@ -45,7 +45,8 @@ class ProfileStore(Protocol):
     def ensure_default_profile(self, params: Mapping[str, Any]) -> ProfileVersionRef:
         """Legt das Profil "Standard" einmalig mit ``params`` an und liefert die aktive Version.
 
-        Die Werte aus ENV dienen nur beim ersten Mal als Startwerte (ADR-0009, P2b.1).
+        Die Werte aus ENV dienen nur beim ersten Mal als Startwerte (ADR-0009, P2b.1). Seit F2.5b
+        kommt dabei v2 nach ADR-0011 dazu und ist aktiv.
         """
         ...
 

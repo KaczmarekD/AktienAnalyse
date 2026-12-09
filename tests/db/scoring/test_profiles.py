@@ -13,7 +13,7 @@ from sqlalchemy.exc import DBAPIError, IntegrityError
 from va_platform.db import session_scope
 from va_scoring.adapters.postgres import ScoringRepository
 from va_scoring.adapters.postgres.store import PostgresScoringStore
-from va_scoring.domain.profile import DEFAULT_PROFILE_NAME, ProfileVersionRef
+from va_scoring.domain.profile import DEFAULT_PROFILE_NAME, ProfileVersionRef, standard_v2
 
 PARAMS = {"value_weight": 0.6, "min_market_cap": 3e8}
 
@@ -186,6 +186,37 @@ class TestEnsureProfile:
         assert active.name == "Eigenes"  # ... aber nicht aktiviert
         assert repo.get_profile_id("Standard") is not None
 
+    def test_successors_follow_and_the_newest_is_activated(self, session):
+        # F2.5b: Eine neue Installation bekommt v1 aus ENV und v2 nach ADR-0011, aktiv ist v2
+        repo = ScoringRepository(session)
+        later = {**PARAMS, "value_weight": 0.5}
+        active, created = repo.ensure_profile(
+            "Standard", PARAMS, comment="aus ENV", successors=[(later, "danach")]
+        )
+        assert created
+        assert (active.version, active.params) == (2, later)
+        first = repo.get_profile_version(active.profile_id, 1)
+        assert first is not None
+        assert first.params == PARAMS
+        row = session.execute(
+            text(
+                "SELECT parent_version, comment FROM scoring.profile_version"
+                " WHERE profile_id = :p AND version = 2"
+            ),
+            {"p": active.profile_id},
+        ).one()
+        assert tuple(row) == (1, "danach")
+
+    def test_successors_only_for_a_new_profile(self, session):
+        repo = ScoringRepository(session)
+        first, _ = repo.ensure_profile("Standard", PARAMS, comment="aus ENV")
+        again, created = repo.ensure_profile(
+            "Standard", PARAMS, comment="aus ENV", successors=[(PARAMS, "danach")]
+        )
+        assert not created
+        assert again == first
+        assert repo.get_newest_profile_version(first.profile_id) == 1
+
 
 class TestDefaultProfileInTheStore:
     def test_standard_from_env_only_once(self, engine):
@@ -193,11 +224,21 @@ class TestDefaultProfileInTheStore:
         first = store.ensure_default_profile(PARAMS)
         second = store.ensure_default_profile({**PARAMS, "value_weight": 0.9})
         assert first == second
-        assert (first.name, first.version, first.params) == (DEFAULT_PROFILE_NAME, 1, PARAMS)
         counts = {
             t: _count(engine, t) for t in ("profile", "profile_version", "profile_activation")
         }
-        assert counts == {"profile": 1, "profile_version": 1, "profile_activation": 1}
+        assert counts == {"profile": 1, "profile_version": 2, "profile_activation": 1}
+
+    def test_new_installation_runs_with_standard_v2(self, engine):
+        # F2.5b (ADR-0011): v1 aus den ENV-Werten, daneben v2 mit ihnen als Vorlage, aktiv ist v2
+        store = PostgresScoringStore(engine, app_version="0.0.0")
+        active = store.ensure_default_profile(PARAMS)
+        assert (active.name, active.version) == (DEFAULT_PROFILE_NAME, 2)
+        assert active.params == standard_v2(PARAMS)
+        with session_scope(engine) as s:
+            first = ScoringRepository(s).get_profile_version(active.profile_id, 1)
+        assert first is not None
+        assert first.params == PARAMS
 
 
 class TestScoringRunReference:

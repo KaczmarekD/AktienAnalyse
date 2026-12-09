@@ -33,7 +33,8 @@ from va_platform.service import run_service
 from va_scoring.entrypoints import service as scoring
 from va_scoring.entrypoints.settings import ScoringSettings
 
-FIXTURE = Path(__file__).parents[1] / "fixtures" / "replay" / "2026-10-30_scoring-run-1.json"
+# F2.5b: echter Abruf mit allen Kennzahlen von v2, mit dem eine neue Installation rechnet
+FIXTURE = Path(__file__).parents[1] / "fixtures" / "replay" / "2026-12-09_scoring-run-1.json"
 TIMEOUT = 120.0
 
 

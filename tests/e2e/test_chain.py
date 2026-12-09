@@ -118,8 +118,8 @@ class TestReplayResult:
 
     @pytest.mark.usefixtures("expected")
     def test_mail_names_the_profile(self, mail):
-        # P2b.3: Der erste Lauf legt "Standard" v1 an und rechnet damit
-        assert "Profil Standard v1" in mail["HTML"]
+        # P2b.3, F2.5b: Der erste Lauf legt "Standard" v1 und v2 an und rechnet mit v2
+        assert "Profil Standard v2" in mail["HTML"]
 
     def test_subject_names_the_top_title(self, mail, expected: ReplayCase):
         top = expected.scores.sort_values("rank_overall").iloc[0]["symbol"]

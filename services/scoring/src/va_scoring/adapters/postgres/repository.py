@@ -210,13 +210,20 @@ class ScoringRepository:
         )
 
     def ensure_profile(
-        self, name: str, params: Mapping[str, Any], *, comment: str
+        self,
+        name: str,
+        params: Mapping[str, Any],
+        *,
+        comment: str,
+        successors: Sequence[tuple[Mapping[str, Any], str]] = (),
     ) -> tuple[ProfileVersionRef, bool]:
         """Legt das Profil mit Version 1 an, falls es den Namen noch nicht gibt.
 
-        Aktiviert wird nur, wenn noch keine Version aktiv ist: Ein anderes aktives Profil
-        bleibt aktiv. Liefert die aktive Version und ob das Profil neu ist. Gleichzeitige
-        Aufrufe legen es nur einmal an (``ON CONFLICT DO NOTHING`` auf den Namen).
+        ``successors`` (Parameter, Kommentar) folgen einem neuen Profil als Version 2, 3, ...,
+        jede mit der vorigen als Vorlage (F2.5b). Aktiviert wird die neueste, aber nur, wenn
+        noch keine Version aktiv ist: Ein anderes aktives Profil bleibt aktiv. Liefert die aktive
+        Version und ob das Profil neu ist. Gleichzeitige Aufrufe legen es nur einmal an
+        (``ON CONFLICT DO NOTHING`` auf den Namen).
         """
         stmt = (
             pg_insert(Profile)
@@ -226,7 +233,11 @@ class ScoringRepository:
         )
         new_id = self.session.execute(stmt).scalar()
         if new_id is not None:
-            self.write_profile_version(new_id, params, comment=comment)
+            version = self.write_profile_version(new_id, params, comment=comment)
+            for later, note in successors:
+                version = self.write_profile_version(
+                    new_id, later, parent_version=version, comment=note
+                )
         if self.get_active_profile_version() is None:
             profile_id = new_id if new_id is not None else self.get_profile_id(name)
             newest = 0 if profile_id is None else self._newest_version(profile_id)

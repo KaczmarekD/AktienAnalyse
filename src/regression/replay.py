@@ -29,6 +29,7 @@ from va_platform.bus import InProcessBus
 from va_platform.serialization import json_safe
 from va_scoring.adapters.postgres.store import factor_rows, score_rows, scoring_symbols
 from va_scoring.application.profiles import FixedProfile
+from va_scoring.domain.profile import ScoringProfileParams, profile_params, standard_v2
 from va_scoring.domain.scoring import ScoringConfig
 from va_scoring.entrypoints.handlers import SnapshotCompletedHandler
 
@@ -100,6 +101,15 @@ def run_config(case: ReplayCase, fallback: ScoringConfig) -> ScoringConfig:
     if "industry_prefixes" in values:
         values["industry_prefixes"] = tuple(values["industry_prefixes"])
     return ScoringConfig(**values)
+
+
+def standard_v2_config(config: ScoringConfig) -> ScoringConfig:
+    """Die Bewertung von "Standard" v2 mit ``config`` als Vorlage (F2.5b, ADR-0011).
+
+    So legt eine neue Installation v2 aus ihren Startwerten an, und so die Migration 0037 aus
+    der aktiven Version. Fuer Erwartungen in Tests und den Vergleich v1/v2.
+    """
+    return ScoringProfileParams.model_validate(standard_v2(profile_params(config))).to_config()
 
 
 def check(case: ReplayCase, config: ScoringConfig) -> CaseOutcome:

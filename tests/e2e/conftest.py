@@ -3,8 +3,10 @@
 - ``E2E_BASE_URL``: das UI (nginx), ueber das auch das web-api erreichbar ist
 - ``E2E_MAILPIT_URL``: Mailpit
 - ``E2E_FIXTURE``: Dateiname der Replay-Fixture unter ``tests/fixtures/replay/``, mit der der
-  Batch lief (wie in ``docker/e2e.env``). Nur dann vergleichen die Tests auch mit ihren
+  Batch lief (wie in ``docker/e2e.env``). Nur dann vergleichen die Tests auch mit
   Erwartungswerten (``make local-e2e``); ohne sie nur die Zusammenhaenge (``make local-check``).
+  Seit F2.5b rechnet der Wegwerf-Stack als neue Installation mit "Standard" v2: Die Erwartung
+  ist das Replay der Fixture mit v2, nicht ihr gespeichertes Ergebnis (v1).
 - ``E2E_USERNAME`` und ``E2E_PASSWORD`` (D1.4): Konto, mit dem sich die Tests anmelden. Der
   E2E-Stack legt es an (``docker/e2e.sh``); gegen den lokalen Stack ein eigenes Konto. Ohne sie
   laufen die Tests ohne Anmeldung (Stack ohne Sitzungspflicht).
@@ -23,6 +25,8 @@ import httpx
 import pytest
 
 from src.regression.case import ReplayCase
+from src.regression.replay import replay, standard_v2_config
+from va_scoring.domain.scoring import ScoringConfig
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
@@ -75,11 +79,16 @@ def mailpit() -> Iterator[httpx.Client]:
 
 @pytest.fixture(scope="session")
 def expected() -> ReplayCase:
-    """Die Fixture, mit der der Batch lief. Ohne sie: nur Zusammenhaenge pruefen."""
+    """Die Fixture, mit der der Batch lief. Ohne sie: nur Zusammenhaenge pruefen.
+
+    Erwartet ist das Ergebnis von "Standard" v2 aus den Startwerten (F2.5b): Mit v2 rechnet der
+    erste Lauf einer neuen Installation, der E2E-Stack setzt keine eigenen Gewichte.
+    """
     name = os.environ.get("E2E_FIXTURE", "").strip()
     if not name:
         pytest.skip("ohne E2E_FIXTURE: echte Daten, keine festen Erwartungswerte")
-    return ReplayCase.from_json((FIXTURES / name).read_text(encoding="utf-8"))
+    case = ReplayCase.from_json((FIXTURES / name).read_text(encoding="utf-8"))
+    return case.with_expected(replay(case, standard_v2_config(ScoringConfig())))
 
 
 def get_json(client: httpx.Client, path: str, **params: Any) -> Any:

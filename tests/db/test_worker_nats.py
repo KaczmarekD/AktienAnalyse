@@ -38,7 +38,8 @@ from va_web_api.rpc import RemoteScoring
 from va_web_api.runs import RunManager, WatchdogLimits
 from va_web_api.settings import WebApiSettings
 
-FIXTURE = Path(__file__).parents[1] / "fixtures" / "replay" / "2026-10-30_scoring-run-1.json"
+# F2.5b: echter Abruf mit allen Kennzahlen von v2, mit dem eine neue Installation rechnet
+FIXTURE = Path(__file__).parents[1] / "fixtures" / "replay" / "2026-12-09_scoring-run-1.json"
 TIMEOUT = 120.0
 
 
@@ -139,7 +140,7 @@ def _answers(scoring: RemoteScoring) -> bool:
 
 def test_profile_commands_over_nats_reach_the_open_tabs(db_settings, engine, web_engine, nats_url):
     settings = db_settings.model_copy(update={"replay_source": FIXTURE, "smtp_plain": True})
-    rc, _ = _replay_run(settings)  # legt das Profil "Standard" v1 an
+    rc, _ = _replay_run(settings)  # legt "Standard" v1 und v2 an, aktiv ist v2 (F2.5b)
     assert rc == 0
     with engine.connect() as conn:
         profile_id = conn.execute(text("SELECT id FROM scoring.profile")).scalar_one()
@@ -160,7 +161,7 @@ def test_profile_commands_over_nats_reach_the_open_tabs(db_settings, engine, web
             time.sleep(0.2)
 
         params = ProfileParamsV1(value_weight=0.5)
-        version = scoring.save_version(profile_id, params, based_on=1, comment="P4.8")
+        version = scoring.save_version(profile_id, params, based_on=2, comment="P4.8")
         scoring.activate(profile_id, version)
 
         deadline = time.monotonic() + 30
@@ -173,12 +174,12 @@ def test_profile_commands_over_nats_reach_the_open_tabs(db_settings, engine, web
         stop.set()
         worker.join(timeout=60)
 
-    assert version == 2
+    assert version == 3
     with engine.connect() as conn:
         active = conn.execute(
             text("SELECT version FROM scoring.profile_activation ORDER BY id DESC LIMIT 1")
         ).scalar_one()
-    assert active == 2
+    assert active == 3
     profiles = sorted(m.type for m in recorder.messages if m.topic == "profiles")
     assert profiles == ["scoring.profile.activated", "scoring.profile.saved"]
 

@@ -1,7 +1,8 @@
 """Profil-Endpunkte (P3.3) gegen ein echtes PostgreSQL, ueber die Composition Root ``src.web``.
 
-Ein Replay-Lauf (echte Woche, 90 Titel) legt Abruf, Ranking und das Profil "Standard" v1 an.
-Das web-api liest mit ``va_read`` und speichert Profile mit ``va_profiles``.
+Ein Replay-Lauf (echte Woche, 90 Titel) legt Abruf und Ranking an, in einer Installation von vor
+F2.5b mit dem Profil "Standard" v1 (``seed_standard_v1``). Das web-api liest mit ``va_read`` und
+speichert Profile mit ``va_profiles``.
 
 Seit P4.8 laeuft jeder Test zweimal: im Prozess und ueber NATS. Dort beantwortet der Worker
 (``src.worker``) Vorschau und Profil-Befehle mit der Rolle ``va_app``. Die NATS-Variante braucht
@@ -23,7 +24,7 @@ from sqlalchemy.engine import make_url
 from src.web import create_app
 from src.worker import serve
 from tests.db.conftest import ROLE_PASSWORDS, _url_for
-from tests.db.test_replay_run_db import FIXTURE, _replay_run
+from tests.db.test_replay_run_db import FIXTURE, _replay_run, seed_standard_v1
 from va_web_api.settings import WebApiSettings
 
 
@@ -55,7 +56,8 @@ def replay_settings(db_settings):
 
 
 @pytest.fixture(params=["in_process", "nats"])
-def api(request, replay_settings, db_url):
+def api(request, replay_settings, db_url, engine):
+    seed_standard_v1(engine, replay_settings)
     rc, _ = _replay_run(replay_settings)
     assert rc == 0
     if request.param == "in_process":
