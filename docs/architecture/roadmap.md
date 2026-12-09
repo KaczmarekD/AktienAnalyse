@@ -350,6 +350,8 @@ Spezifikation: [depot/README.md](depot/README.md). Details:
     - [x] D9.4a Bankverbindungen und Abruf im UI (`83eb1b2`; Seite `/bank` mit Karten und Konten, Abruf mit PIN, Freigabe und TAN im Dialog, `user:<id>` im WebSocket, E2E mit der Testbank nur im Wegwerf-Stack; keine Migration; NAS: `make pull` und `make up`)
     - [x] D9.4b Verknüpfen und Abruf am Depot (`d27a34c`; auf `/bank` verknüpfen mit Kasse als Schalter, standardmäßig aus, Ändern nur der Kasse, Lösen mit Rückfrage; im Depot der Bereich „Bank“ mit Abruf; der Dialog zeigt den neuen Depotstand mit dem Abgleich zum vorigen oder warum keiner kam; E2E mit Kasse vom Verrechnungskonto; keine Migration, keine Änderung an der API; NAS: `make pull` und `make up`)
   - [ ] D9.5 Spike und Abnahme an der DKB (Produktnummer, User am Gerät)
+    - [x] D9.5a Spike-Werkzeug mit Anonymisierung (`3aee88e`; `python -m va_depot_gateway.spike` im Terminal des Users, getestet gegen die nachgebildete Bank; keine Migration, keine Änderung an API, Events oder `nats.conf`; NAS: nichts zu tun)
+    - [ ] D9.5b Spike und Abnahme an der DKB (Produktnummer, User am Gerät)
 - [ ] NAS (du): HTTPS einrichten (mit D1), neue Passwörter der Rollen in die `.env` (je Stufe)
 
 **Fertig, wenn:** Nutzer ihre Depots angelegt haben, Analyse, Hinweise, News und Berichte darauf
