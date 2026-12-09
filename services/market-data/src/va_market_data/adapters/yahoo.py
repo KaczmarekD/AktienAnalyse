@@ -2,8 +2,9 @@
 
 Pro Ticker werden Bewertungs- und Qualitaetskennzahlen extrahiert. yfinance
 beschriftet seine Statement-Zeilen inkonsistent (mal "Total Revenue", mal
-"TotalRevenue", mal "Revenue"); ``FIELD_MAP`` zentralisiert alle Varianten
-an einer Stelle, sodass eine yfinance-Umbenennung nur hier zu pflegen ist.
+"TotalRevenue", mal "Revenue", seit Dezember 2026 "Operating Revenue"); ``FIELD_MAP``
+zentralisiert alle Varianten an einer Stelle, sodass eine yfinance-Umbenennung nur hier zu
+pflegen ist.
 
 Adapter fuer den Port ``FundamentalsProvider`` (``YahooFundamentals``). Die Rohdaten
 des Providers haengen als ``Fundamentals.raw`` am Ergebnis; die Kennzahlen rechnet
@@ -67,7 +68,14 @@ log = logging.getLogger(__name__)
 # Zentralisiertes Mapping: yfinance-Variantennamen pro logischem Feld.
 # Reihenfolge = Vorrang.
 FIELD_MAP: dict[str, tuple[str, ...]] = {
-    "revenue": ("Total Revenue", "TotalRevenue", "Revenue"),
+    # "Operating Revenue": seit Dezember 2026 statt "Total Revenue" (bei allen 90 Titeln)
+    "revenue": (
+        "Total Revenue",
+        "TotalRevenue",
+        "Revenue",
+        "Operating Revenue",
+        "OperatingRevenue",
+    ),
     "ebit": ("EBIT", "Operating Income", "OperatingIncome"),
     "ebitda": ("EBITDA", "Normalized EBITDA"),
     "gross_profit": ("Gross Profit", "GrossProfit"),

@@ -888,6 +888,37 @@ class TestFetchOneShareholderYield:
         assert f.value.shareholder_yield is None
 
 
+class TestFetchOneRevenueLabel:
+    """Seit Dezember 2026 fehlt bei Yahoo "Total Revenue", der Umsatz steht unter "Operating
+    Revenue" (lokaler Abruf am 09.12.2026: alle 90 Titel). Ohne ihn fehlen Margen und F-Score."""
+
+    CASHFLOW = _statement({"Free Cash Flow": 200.0})
+
+    def _fetch(self, income):
+        data = (
+            {"currency": "EUR", "financialCurrency": "EUR", "marketCap": 5_000.0},
+            income,
+            None,
+            self.CASHFLOW,
+        )
+        with patch("va_market_data.adapters.yahoo._ticker_data", return_value=data):
+            return fetch_one(Ticker("X.DE", "X", "DAX"), CFG)
+
+    def test_operating_revenue_is_the_revenue(self):
+        f = self._fetch(
+            _statement(
+                {"Operating Revenue": 1_000.0, "Gross Profit": 400.0, "Operating Income": 150.0}
+            )
+        )
+        assert f.quality.fcf_margin == pytest.approx(0.2)
+        assert f.quality.gross_margin == pytest.approx(0.4)
+        assert f.quality.operating_margin == pytest.approx(0.15)
+
+    def test_total_revenue_keeps_its_priority(self):
+        f = self._fetch(_statement({"Total Revenue": 1_000.0, "Operating Revenue": 800.0}))
+        assert f.quality.fcf_margin == pytest.approx(0.2)
+
+
 class TestFetchOneProvenanceAndRaw:
     INCOME = pd.DataFrame(
         {
