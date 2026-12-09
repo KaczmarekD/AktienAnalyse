@@ -3011,8 +3011,8 @@ Aus dem Gesamt-Review am 19.10.2026 entstanden.
     CSV nicht nachvollziehbar. Neue Spalten sind für die Replay-Regression keine Abweichung.
   - **Vergleich:** [Bericht](../research/f2-5-vergleich/bericht.md) mit Skript. 72 statt 88 Titel
     mit Composite, 9 gemeinsame in den Top 20, Rangkorrelation 0,67, kein Value-Trap-Flag in v2.
-- **Offen für F2.5b:** deine Abnahme des Vergleichs, danach Merge. Auf der NAS schaltest du v2
-  nach dem Merge im UI ein, nicht per Migration.
+- **Abgenommen (User, 09.12.2026):** der Vergleich und damit „Standard“ v2. Auf der NAS
+  schaltest du v2 nach `make pull` und `make up` im UI ein, nicht per Migration.
 
 #### F3.1 Ertragskraftwert und implizites Wachstum
 

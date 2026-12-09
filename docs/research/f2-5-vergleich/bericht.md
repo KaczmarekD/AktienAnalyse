@@ -6,7 +6,7 @@
 > `tests/fixtures/replay/2026-12-09_scoring-run-1.json`. Das Skript
 > [skripte/vergleich.py](skripte/vergleich.py) bewertet ihn mit dem Code des Produkts zweimal:
 > mit der gespeicherten Konfiguration (v1) und mit `standard_v2()` auf derselben Vorlage (v2, wie
-> es die Seed-Migration `0037` anlegt). Die Abnahme durch den User steht noch aus.
+> es die Seed-Migration `0037` anlegt). Der User hat den Vergleich am 09.12.2026 abgenommen.
 
 ## Kurzfassung
 
