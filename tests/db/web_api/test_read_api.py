@@ -15,6 +15,7 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import date, timedelta
+from typing import get_args
 
 import pytest
 from fastapi.testclient import TestClient
@@ -25,6 +26,7 @@ from src.db.backfill import backfill_projections
 from src.worker import serve
 from tests.db.conftest import ROLE_PASSWORDS, _url_for
 from tests.db.test_pipeline_db import _patched_run
+from va_contracts.profile import ValueFactorKey
 from va_web_api.main import create_app
 from va_web_api.settings import WebApiSettings
 
@@ -91,7 +93,8 @@ def empty_api(request, db_settings, db_url, engine):
         yield client
 
 
-VALUE_FACTORS = {"ev_ebit", "pb", "p_fcf", "shareholder_yield"}
+# Alle Schluessel des Contracts: Ein neuer Lauf rechnet seit F2.5b mit "Standard" v2
+VALUE_FACTORS = set(get_args(ValueFactorKey))
 
 
 def _run(api: TestClient) -> dict:
@@ -258,9 +261,10 @@ class TestBilanzqualitaet:
     def test_in_the_instrument_detail(self, api):
         self._check(api.get("/api/v1/instruments/AAA.DE").json()["latest"])
 
-    def test_off_in_profile_v1(self, api):
+    def test_on_in_standard_v2(self, api):
+        # F2.5b: Eine neue Installation rechnet mit "Standard" v2, dort zaehlen alle drei
         params = api.get("/api/v1/ranking/latest").json()["params"]
-        assert not {"f_score", "operating_accruals", "cfo_assets"} & set(params["quality_factors"])
+        assert {"f_score", "operating_accruals", "cfo_assets"} <= set(params["quality_factors"])
 
 
 def _shares_over_a_year(symbol: str, start: date):
@@ -286,7 +290,7 @@ def issuance_api(request, db_settings, db_url, engine):
 
 class TestNettoEmission:
     """F2.2: Die Netto-Emission kommt aus dem Abruf bis in Ranking und Titel-Detail, aus den
-    Tabellen wie aus den Projektionen; im Profil v1 ist sie aus."""
+    Tabellen wie aus den Projektionen; seit F2.5b zaehlt sie in "Standard" v2."""
 
     def test_in_the_ranking(self, issuance_api):
         rows = issuance_api.get("/api/v1/ranking/latest").json()["rows"]
@@ -297,9 +301,9 @@ class TestNettoEmission:
         latest = issuance_api.get("/api/v1/instruments/AAA.DE").json()["latest"]
         assert latest["net_share_issuance"] == pytest.approx(-0.05)
 
-    def test_off_in_profile_v1(self, issuance_api):
+    def test_on_in_standard_v2(self, issuance_api):
         params = issuance_api.get("/api/v1/ranking/latest").json()["params"]
-        assert "net_share_issuance" not in params["value_factors"]
+        assert "net_share_issuance" in params["value_factors"]
 
 
 def _prices_over_a_year(symbol: str, start: date | None, known_splits: frozenset[date]):
@@ -327,7 +331,7 @@ def momentum_api(request, db_settings, db_url, engine):
 
 class TestMomentumAndTrapReason:
     """F2.3: Momentum im Titel-Detail, der Grund des Flags in Ranking und Score-Verlauf, aus den
-    Tabellen wie aus den Projektionen; im Profil v1 ist die Regel aus."""
+    Tabellen wie aus den Projektionen; seit F2.5b ist die Regel in "Standard" v2 an."""
 
     def test_momentum_in_the_instrument_detail(self, momentum_api):
         latest = momentum_api.get("/api/v1/instruments/AAA.DE").json()["latest"]
@@ -336,18 +340,24 @@ class TestMomentumAndTrapReason:
     def test_reason_in_the_ranking(self, momentum_api):
         rows = momentum_api.get("/api/v1/ranking/latest").json()["rows"]
         for row in rows:
-            assert row["value_trap_reason"] == ("quality" if row["value_trap_flag"] else None)
+            if row["value_trap_flag"]:
+                assert row["value_trap_reason"] in {"quality", "momentum"}
+            else:
+                assert row["value_trap_reason"] is None
 
     def test_reason_in_the_score_history(self, momentum_api):
         history = momentum_api.get("/api/v1/instruments/AAA.DE").json()["score_history"]
         assert history
         for point in history:
             assert "value_trap_reason" in point
-            assert point["value_trap_reason"] == ("quality" if point["value_trap_flag"] else None)
+            if point["value_trap_flag"]:
+                assert point["value_trap_reason"] in {"quality", "momentum"}
+            else:
+                assert point["value_trap_reason"] is None
 
-    def test_rule_off_in_profile_v1(self, momentum_api):
+    def test_rule_on_in_standard_v2(self, momentum_api):
         params = momentum_api.get("/api/v1/ranking/latest").json()["params"]
-        assert params["trap_momentum_rule"] is False
+        assert params["trap_momentum_rule"] is True
 
 
 ANCHORS = {

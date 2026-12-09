@@ -33,7 +33,7 @@ from va_contracts.events.v1 import (
 )
 from va_market_data.domain.universe import Ticker, Universe
 from va_platform.bus import EventBus, InProcessBus
-from va_scoring.domain.profile import ProfileVersionRef
+from va_scoring.domain.profile import ProfileVersionRef, standard_v2
 
 FIXED_NOW = datetime(2026, 10, 3, 7, 30)
 RECORDS = json.loads((GOLDEN_DIR / "input_fundamentals.json").read_text(encoding="utf-8"))
@@ -65,7 +65,8 @@ class Store:
         raise AssertionError("kein wiederverwendeter Abruf erwartet")
 
     def ensure_default_profile(self, params):
-        return ProfileVersionRef(1, "Standard", 1, dict(params))
+        # F2.5b: Wie eine neue Installation rechnet der erste Lauf mit "Standard" v2
+        return ProfileVersionRef(1, "Standard", 2, standard_v2(params))
 
     def record_placements(self, scoring_run_id, placements):  # D4.1
         pass

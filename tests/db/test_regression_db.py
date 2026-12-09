@@ -17,7 +17,7 @@ from src.db.import_legacy import import_directory
 from src.db.repositories.runs import RunRepository
 from src.regression.case import ReplayCase, Skipped, load_cases
 from src.regression.cli import EXIT_EQUAL, EXIT_ERROR, format_outcome, main
-from src.regression.replay import check
+from src.regression.replay import check, run_config
 from tests.db.test_import_legacy import _write_legacy_files
 from tests.db.test_pipeline_db import _patched_run
 from va_platform.db import create_db_engine, session_scope
@@ -94,7 +94,8 @@ class TestLiveRun:
         [path] = target.glob("*.json")
         case = ReplayCase.from_json(path.read_text(encoding="utf-8"))
         assert set(case.snapshots["symbol"]) == SYMBOLS
-        assert check(case, scoring_config(db_settings)).equal
+        # Mit der Konfiguration des Laufs wie die Regression (F2.5a); neu ist das v2 (F2.5b)
+        assert check(case, run_config(case, scoring_config(db_settings))).equal
 
 
 class TestImportedRun:
