@@ -30,7 +30,7 @@ Container. Betrieb und Updates: [betrieb-synology.md](docs/architecture/betrieb-
 | `scoring` | Cross-sektionales Ranking, Scoring-Profile, Vorschau | `va-scoring` |
 | `notification` | HTML + CSV, SMTP, Healthcheck | `va-notification` |
 | `portfolio` | Depots und Depotstände (D3.1, ADR-0013), Request/Reply, eigene Events, seit D3.4 Bewertung aus Kopien der Marktdaten, seit D9.3b Depotstände aus den Abrufen bei der Bank, seit D9.3c mit Kasse vom Verrechnungskonto | `va-portfolio` |
-| `depot-gateway` | Bestände aus fremden Dateien und Banken, nur lesend (D8, ADR-0014); seit D9.1 Bankverbindungen im Schema `bank`, seit D9.2 der FinTS-Adapter (DKB), seit D9.3a Abrufe, seit D9.3c Salden der Verrechnungskonten; Request/Reply nur mit Signatur | `va-depot-gateway` |
+| `depot-gateway` | Bestände aus fremden Dateien und Banken, nur lesend (D8, ADR-0014); seit D9.1 Bankverbindungen im Schema `bank`, seit D9.2 der FinTS-Adapter (DKB), seit D9.3a Abrufe, seit D9.3c Salden der Verrechnungskonten; Request/Reply nur mit Signatur; seit D9.5a das Spike-Werkzeug (im Terminal, nicht im Dienst) | `va-depot-gateway` |
 | `web-api` | REST, WebSocket, Projektionen, Runs mit Scheduler und Watchdog, Anmeldung (D1.1) | `va-web-api` |
 | `frontend` | Angular hinter nginx, einziger Port (8080 über `UI_LAN_BIND`) | `va-frontend` |
 | `value-analyzer` | Batch und Werkzeuge, nur auf Wunsch (Profil `run`) | App-Image |
@@ -346,6 +346,15 @@ Seit D9.3b macht portfolio aus dem Abruf Depotstände (siehe web-api). Seit D9.3
 lässt den Saldo nur für die Konten holen, die der Start nennt (`cash_account_ids`, nur
 Verrechnungskonten dieser Verbindung, sonst `invalid` vor dem Anlegen); der Adapter erfährt sie
 nur als Prüfung `balance_for` über den Schlüssel. `balances` im Event enthält nur diese.
+
+Seit D9.5a das Spike-Werkzeug `python -m va_depot_gateway.spike` (`entrypoints.spike`, der User
+startet es in seinem Terminal aus der `.venv`; der Lauf an der DKB ist D9.5b):
+`adapters.fints.probe` führt denselben Dialog über dieselbe `GuardedConnection` ohne Zustand und
+sammelt Verfahren, Bankparameter, Konten, die rohe Depotaufstellung und die Rückmeldungen mit Text
+(`keep_texts`, nur hier). `domain.anonymize` ersetzt Konten, IBAN, ISIN, WKN, Namen, Mengen und
+Beträge durch Platzhalter und maskiert unbekannte Felder; vor dem Schreiben in ein neues
+Verzeichnis sucht das Werkzeug jedes Original, PIN und Produktnummer in der Ausgabe und schreibt
+bei einem Fund nichts. PIN und TAN nur über `getpass`, vom Saldo nur „geliefert“ und Währung.
 
 **Batch, nur auf Wunsch:** `src/main.py` (Profil `run`, `make docker-run`) startet dieselbe Kette
 im Prozess (`va_platform.bus.InProcessBus`). `src/composition.py` verdrahtet sie mit denselben

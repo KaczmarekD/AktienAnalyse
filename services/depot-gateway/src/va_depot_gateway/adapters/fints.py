@@ -45,6 +45,14 @@ nur dieses Modul importiert es (import-linter).
 - **Grenzen:** Jede Anfrage an die Bank hat ein Zeitlimit (``HTTP_TIMEOUT``) und folgt keiner
   Umleitung. Ein Verfahren mit TAN-Medium wählt der Adapter nicht (HKTAB steht nicht auf der
   Liste).
+- **Seit D9.5a:** ``probe`` für das Spike-Werkzeug (``python -m va_depot_gateway.spike``): derselbe
+  Dialog über dieselbe ``GuardedConnection``, synchron im Terminal des Users. Statt eines
+  Bestands sammelt er, was der Spike zeigen soll (``ProbeResult``): Freigabeverfahren,
+  Bankparameter, Kontodaten, Konten laut HKSPA, die rohe Depotaufstellung je Depot, auf Wunsch ob
+  der Saldo kommt (nie der Betrag), und die Rückmeldungen der Bank mit Text
+  (``GuardedConnection(keep_texts=True)``, nur hier). Anonymisiert wird im Werkzeug, bevor etwas
+  geschrieben wird. Lehnt die Bank Anmeldung oder Freigabe ab, endet der Spike; ein Fehler bei
+  Konten, Depot oder Saldo kostet nur diesen Schritt (kein Retry).
 """
 
 from __future__ import annotations
@@ -54,13 +62,14 @@ import contextlib
 import logging
 import re
 import threading
+import time
 import warnings
 from collections import OrderedDict
 from collections.abc import Callable, Generator, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from decimal import Decimal
-from typing import Any, Final
+from typing import TYPE_CHECKING, Any, Final
 from zoneinfo import ZoneInfo
 
 import requests
@@ -75,9 +84,11 @@ from fints.exceptions import (
 )
 from fints.formals import KTI1, Account2, Account3, BankIdentifier, DescriptionRequired
 from fints.message import FinTSInstituteMessage, FinTSMessage
+from fints.segments.auth import HIPINS1
 from fints.segments.depot import HKWPD5, HKWPD6
 from fints.segments.dialog import HIRMG2, HIRMS2
 from fints.segments.saldo import HKSAL5, HKSAL6, HKSAL7
+from fints.types import SegmentSequence
 
 from va_contracts.bank import HoldingsStatementV1, SourceCapability, SourceInfoV1
 from va_contracts.portfolio import MAX_TEXT
@@ -96,6 +107,9 @@ from va_depot_gateway.application.ports import (
 from va_depot_gateway.domain.accounts import mask_account
 from va_depot_gateway.domain.mt535 import Mt535Rejected, parse_mt535
 
+if TYPE_CHECKING:
+    from va_depot_gateway.domain.secrets import Secret
+
 __all__ = [
     "ALLOWED_SEGMENTS",
     "DKB",
@@ -104,7 +118,16 @@ __all__ = [
     "FintsDepotSource",
     "ForbiddenSegment",
     "GuardedConnection",
+    "ProbeAccount",
+    "ProbeAnswer",
+    "ProbeBalance",
+    "ProbeHoldings",
+    "ProbeMechanism",
+    "ProbeResult",
+    "ProbeSepaAccount",
+    "ProbeStep",
     "fints_client",
+    "probe",
 ]
 
 _log = logging.getLogger(__name__)
@@ -212,18 +235,30 @@ def _quiet_fints() -> None:
     warnings.filterwarnings("ignore", module=r"fints(\.|$)")
 
 
+@dataclass(frozen=True, slots=True, repr=False)
+class ProbeAnswer:
+    """D9.5a: eine Rückmeldung der Bank, roh (das Werkzeug anonymisiert den Text)."""
+
+    code: str
+    segment: str | None  # das Segment, auf das sie antwortet; ``None``: die ganze Nachricht
+    text: str
+    parameters: tuple[str, ...]
+
+
 class GuardedConnection(FinTSHTTPSConnection):
     """Die HTTP-Schicht zur Bank mit Erlaubnisliste und Zeitlimit. Ersetzt ``send`` von
     python-fints ganz: Das schreibt jede Nachricht mit DEBUG ins Log und wartet ohne Zeitlimit.
     Merkt sich die Rückmeldecodes der Bank mit dem Segment, auf das sie antworten
     (``take_codes``, ``None`` für die ganze Nachricht), ohne ihre Texte; ``since_mark`` alle seit
-    ``mark``."""
+    ``mark``. Nur mit ``keep_texts`` (Spike, D9.5a) auch Text und Parameter (``take_answers``)."""
 
-    def __init__(self, url: str, session: requests.Session) -> None:
+    def __init__(self, url: str, session: requests.Session, *, keep_texts: bool = False) -> None:
         super().__init__(url)
         self.session = session
         self._codes: list[tuple[str, str | None]] = []
         self._since_mark: list[str] = []
+        self._keep_texts = keep_texts
+        self._answers: list[ProbeAnswer] = []
 
     def send(self, msg: FinTSMessage) -> FinTSInstituteMessage:
         kinds = forbidden_kinds(msg)
@@ -256,6 +291,16 @@ class GuardedConnection(FinTSHTTPSConnection):
             codes = [str(answer.code) for answer in segment.responses]
             self._codes += [(code, kind) for code in codes]
             self._since_mark += codes
+            if self._keep_texts:
+                self._answers += [
+                    ProbeAnswer(
+                        code=str(answer.code),
+                        segment=kind,
+                        text=str(answer.text or ""),
+                        parameters=tuple(str(p) for p in (answer.parameters or ()) if p),
+                    )
+                    for answer in segment.responses
+                ]
         return response
 
     def take_codes(self) -> list[tuple[str, str | None]]:
@@ -267,6 +312,10 @@ class GuardedConnection(FinTSHTTPSConnection):
 
     def since_mark(self) -> list[str]:
         return list(self._since_mark)
+
+    def take_answers(self) -> list[ProbeAnswer]:
+        answers, self._answers = self._answers, []
+        return answers
 
 
 class _Client(FinTS3PinTanClient):
@@ -1003,3 +1052,426 @@ def _failure(error: Exception) -> tuple[FailReason, str]:  # noqa: PLR0911 - ein
             return "unsupported", TEXTS["forbidden"]
         return "bank_error", TEXTS["bank_error"]
     return "bank_error", TEXTS["bank_error"]
+
+
+# --- Spike (D9.5a) -------------------------------------------------------------------------
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class ProbeStep:
+    """Ein Schritt des Spikes mit den Rückmeldungen der Bank dazu."""
+
+    name: str
+    answers: tuple[ProbeAnswer, ...]
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class ProbeMechanism:
+    """Ein Freigabeverfahren laut Bankparametern (HITANS) und ob der Adapter es nutzen kann."""
+
+    function: str
+    name: str
+    technique: str
+    decoupled: bool
+    usable: bool
+    first_poll: int | None
+    next_poll: int | None
+    max_polls: int | None
+    automated: bool | None
+    manual: bool | None
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class ProbeAccount:
+    """Ein Konto laut Kontodaten der Bank (HIUPD), roh."""
+
+    number: str
+    subaccount: str | None
+    iban: str | None
+    customer_id: str | None
+    kind: int | None
+    currency: str | None
+    owners: tuple[str, ...]
+    product: str | None
+    operations: tuple[str, ...]
+    limit: bool  # ein Kontolimit (der Betrag bleibt draußen)
+    extension: bool
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class ProbeSepaAccount:
+    """Ein Konto laut HKSPA, roh."""
+
+    number: str | None
+    iban: str | None
+    bic: str | None
+    sepa: bool
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class ProbeHoldings:
+    """Die Depotaufstellung eines Depots: der rohe Text aller Teile; ``empty``: „keine
+    Einträge“ (3010); ``error``: Fehlercode der Bank oder Typ der Ausnahme."""
+
+    number: str
+    text: str
+    parts: int
+    empty: bool
+    error: str | None
+
+
+@dataclass(frozen=True, slots=True, repr=False)
+class ProbeBalance:
+    """Ob der Saldo eines Girokontos kam und in welcher Währung; den Betrag hält der Spike nie."""
+
+    number: str
+    delivered: bool
+    currency: str | None
+    error: str | None
+
+
+@dataclass(repr=False)
+class ProbeResult:
+    """Was der Spike gesammelt hat. Roh: Nur das Werkzeug liest es und anonymisiert es, bevor
+    etwas geschrieben wird. ``failure``: warum der Spike endete (``None``: vollständig)."""
+
+    bank: str | None = None
+    bpd_version: int | None = None
+    upd_version: int | None = None
+    parameters: list[str] = field(default_factory=list)  # Bankparameter (HIBPA, HIxxxS)
+    mechanisms: list[ProbeMechanism] = field(default_factory=list)
+    chosen: str | None = None
+    tan_required: dict[str, bool] = field(default_factory=dict)  # HIPINS
+    accounts: list[ProbeAccount] = field(default_factory=list)
+    sepa_accounts: list[ProbeSepaAccount] | None = None
+    sepa_error: str | None = None
+    holdings: list[ProbeHoldings] = field(default_factory=list)
+    balances: list[ProbeBalance] = field(default_factory=list)
+    steps: list[ProbeStep] = field(default_factory=list)
+    failure: FailReason | None = None
+    failure_text: str = ""
+    failure_type: str | None = None
+
+
+# Was den Spike als Ganzes beendet: Anmeldung, Freigabe, Verbindung, verbotenes Segment, Abbruch
+_PROBE_FATAL: Final = (*_BALANCE_FATAL, _Cancelled, _Exhausted, _BankRejected)
+
+
+def _segment_text(segment: Any) -> str:
+    return SegmentSequence([segment]).render_bytes().decode("iso-8859-1")
+
+
+def _optional_int(value: Any) -> int | None:
+    return value if isinstance(value, int) else None
+
+
+def _optional_bool(value: Any) -> bool | None:
+    return value if isinstance(value, bool) else None
+
+
+def _mechanism(function: str, parameters: Any) -> ProbeMechanism:
+    return ProbeMechanism(
+        function=str(function),
+        name=str(getattr(parameters, "name", "") or ""),
+        technique=str(
+            getattr(parameters, "tech_id", "") or getattr(parameters, "zka_id", "") or ""
+        ),
+        decoupled=getattr(parameters, "decoupled_max_poll_number", None) is not None,
+        usable=function != "999" and _usable(parameters),
+        first_poll=_optional_int(getattr(parameters, "wait_before_first_poll", None)),
+        next_poll=_optional_int(getattr(parameters, "wait_before_next_poll", None)),
+        max_polls=_optional_int(getattr(parameters, "decoupled_max_poll_number", None)),
+        automated=_optional_bool(getattr(parameters, "automated_polling_allowed", None)),
+        manual=_optional_bool(getattr(parameters, "manual_confirmation_allowed", None)),
+    )
+
+
+def _account(upd: Any) -> ProbeAccount:
+    info = getattr(upd, "account_information", None)
+    owners = (
+        getattr(upd, "name_account_owner_1", None),
+        getattr(upd, "name_account_owner_2", None),
+    )
+    allowed = getattr(upd, "allowed_transactions", None) or ()
+    return ProbeAccount(
+        number=str(getattr(info, "account_number", None) or ""),
+        subaccount=getattr(info, "subaccount_number", None) or None,
+        iban=getattr(upd, "iban", None) or None,
+        customer_id=getattr(upd, "customer_id", None) or None,
+        kind=_optional_int(getattr(upd, "account_type", None)),
+        currency=getattr(upd, "account_currency", None) or None,
+        owners=tuple(str(owner) for owner in owners if owner),
+        product=getattr(upd, "account_product_name", None) or None,
+        operations=tuple(str(t.transaction) for t in allowed if getattr(t, "transaction", None)),
+        # python-fints legt ein leeres Limit an, wenn die Bank keines nennt
+        limit=getattr(getattr(upd, "account_limit", None), "limit_type", None) is not None,
+        extension=bool(getattr(upd, "extension", None)),
+    )
+
+
+class _Probe:
+    """Ein Spike: ein Dialog wie der Abruf, Schritt für Schritt."""
+
+    def __init__(
+        self,
+        client: FinTS3PinTanClient,
+        connection: GuardedConnection,
+        approve: Callable[[Challenge], ChallengeAnswer | None],
+        clock: Callable[[], float],
+        sleep: Callable[[float], None],
+    ) -> None:
+        self.client = client
+        self.connection = connection
+        self.approve = approve
+        self.clock = clock
+        self.sleep = sleep
+        self.result = ProbeResult()
+        self.current = "Vorgespräch"
+        self.entered = False
+        self.approvals = 0
+
+    def step(self, name: str) -> list[ProbeAnswer]:
+        """Die Rückmeldungen seit dem letzten Schritt als Schritt ``name``."""
+        answers = self.connection.take_answers()
+        self.connection.take_codes()
+        if answers:
+            self.result.steps.append(ProbeStep(name, tuple(answers)))
+        return answers
+
+    @staticmethod
+    def _stop_on_auth(answers: list[ProbeAnswer], *, login: bool = False) -> None:
+        errors = [
+            a.code
+            for a in answers
+            if a.code in AUTH_CODES
+            or (login and a.code.startswith("9") and a.segment in LOGIN_SEGMENTS)
+        ]
+        if errors:
+            raise _BankRejected(errors)
+
+    @classmethod
+    def _checked(cls, answers: list[ProbeAnswer]) -> None:
+        """Anmeldung oder Freigabe abgelehnt oder ein anderer Fehler: Der Spike endet."""
+        cls._stop_on_auth(answers)
+        if (code := cls._error(answers)) is not None:
+            raise _BankRejected([code])
+
+    @staticmethod
+    def _error(answers: list[ProbeAnswer]) -> str | None:
+        """Der Fehlercode eines Schritts: zuerst einer zu einem Segment, sonst der Nachricht."""
+        errors = [a for a in answers if a.code.startswith("9")]
+        specific = [a.code for a in errors if a.segment is not None]
+        return (specific or [a.code for a in errors] or [None])[0]
+
+    def run(self, balances: bool) -> None:
+        client = self.client
+        client.fetch_tan_mechanisms()
+        self._stop_on_auth(self.step("Vorgespräch"), login=True)
+        mechanisms = client.get_tan_mechanisms()
+        self.result.mechanisms = [_mechanism(key, value) for key, value in mechanisms.items()]
+        self.result.chosen = _choose_mechanism(mechanisms)
+        if self.result.chosen is None:
+            raise _Unsupported(TEXTS["no_method"])
+        client.set_tan_mechanism(self.result.chosen)
+        self.current = "Dialog"
+        client.__enter__()
+        self.entered = True
+        self._checked(self.step("Dialog"))  # wie der Abruf: erst prüfen, dann freigeben
+        if client.init_tan_response is not None:
+            pending, client.init_tan_response = client.init_tan_response, None
+            self.current = "Freigabe"
+            self.approved(pending)
+            self._checked(self.step("Freigabe"))
+        self._parameters()
+        self._sepa()
+        for number, depot in enumerate(FintsDepotSource._depots(client), start=1):
+            self._holdings(number, depot)
+        if balances:
+            self._balances()
+
+    def _parameters(self) -> None:
+        client, result = self.client, self.result
+        result.bank = getattr(client.bpa, "bank_name", None)
+        result.bpd_version = _optional_int(client.bpd_version)
+        result.upd_version = _optional_int(client.upd_version)
+        parameters = [client.bpa] if client.bpa is not None else []
+        result.parameters = [_segment_text(s) for s in [*parameters, *client.bpd.segments]]
+        hipins = client.bpd.find_segment_first(HIPINS1)
+        required = getattr(getattr(hipins, "parameter", None), "transaction_tans_required", None)
+        result.tan_required = {
+            str(t.transaction): bool(t.tan_required) for t in required or () if t.transaction
+        }
+        result.accounts = [_account(upd) for upd in client.upd.find_segments("HIUPD")]
+
+    def _attempt(self, name: str, call: Callable[[], Any]) -> tuple[Any, str | None]:
+        """Ein Geschäftsvorfall mit Freigabe; ein Fehler kostet nur ihn (außer Anmeldung,
+        Freigabe, Verbindung und Abbruch)."""
+        self.current = name
+        self.connection.mark()
+        value, error = None, None
+        try:
+            value = self.approved(call())
+        except _PROBE_FATAL:
+            raise
+        except Exception as caught:
+            if isinstance(caught.__cause__, ForbiddenSegment):
+                raise
+            error = type(caught).__name__
+        answers = self.step(name)
+        self._stop_on_auth(answers)
+        return value, self._error(answers) or error
+
+    def _sepa(self) -> None:
+        _, error = self._attempt("Konten (HKSPA)", self.client.get_sepa_accounts)
+        self.result.sepa_error = error
+        if error is None:
+            self.result.sepa_accounts = [
+                ProbeSepaAccount(
+                    number=getattr(a, "account_number", None) or None,
+                    iban=getattr(a, "iban", None) or None,
+                    bic=getattr(a, "bic", None) or None,
+                    sepa=bool(getattr(a, "is_sepa", False)),
+                )
+                for a in getattr(self.client, "accounts", None) or ()
+            ]
+
+    def _holdings(self, number: int, depot: _Depot) -> None:
+        name = f"Depot {number} (HKWPD)"
+        responses, error = self._attempt(
+            name, lambda: FintsDepotSource._holdings(self.client, depot)
+        )
+        responses = responses if isinstance(responses, list) else []
+        text = "".join(_holdings_text(response) for response in responses)
+        empty = not text.strip() and EMPTY_DEPOT in self.connection.since_mark()
+        self.result.holdings.append(
+            ProbeHoldings(depot.number, text, len(responses), empty, None if empty else error)
+        )
+
+    def _balances(self) -> None:
+        cash = FintsDepotSource._cash(self.client)
+        hksal = FintsDepotSource._balance_command(self.client) if cash else None
+        for number, account in enumerate(cash, start=1):
+            if hksal is None or not account.balance:
+                self.result.balances.append(
+                    ProbeBalance(account.number, False, None, "nicht angeboten")
+                )
+                continue
+            segments, error = self._attempt(
+                f"Saldo {number} (HKSAL)",
+                lambda account=account: FintsDepotSource._balance(self.client, hksal, account),
+            )
+            segment = next(iter(segments), None) if isinstance(segments, list) else None
+            booked = getattr(segment, "balance_booked", None)
+            currency = None
+            if booked is not None:
+                raw = getattr(booked, "amount", None)
+                currency = getattr(raw, "currency", None) or getattr(booked, "currency", None)
+                currency = currency or getattr(segment, "currency", None)
+            self.result.balances.append(
+                ProbeBalance(
+                    account.number,
+                    booked is not None and error is None,
+                    str(currency) if currency else None,
+                    error,
+                )
+            )
+
+    def approved(self, result: Any) -> Any:
+        """Jede Freigabe, die die Bank verlangt: in der App im Takt der Bank (höchstens so viele
+        Nachfragen, wie sie erlaubt), sonst mit der TAN des Users."""
+        previous: NeedTANResponse | None = None
+        sent = 0
+        since = last = self.clock()
+        while isinstance(result, NeedTANResponse):
+            if previous is None or result.command_seg is not previous.command_seg:
+                self.approvals += 1
+                sent = 0
+                since = self.clock()
+            found = self._pace()
+            limit = found.limit if found is not None else None
+            if result.decoupled and limit is not None and sent >= limit:
+                raise _Exhausted
+            wait = None
+            # wie der Abruf (``FintsDepotSource._poll``): die letzte Nachfrage bestätigt der User
+            last_one = limit is not None and limit - sent <= 1
+            if result.decoupled and found is not None and found.every is not None and not last_one:
+                wait = found.first if sent == 0 else found.every
+            answer = self.approve(_challenge(result, self.approvals, wait))
+            if result.decoupled:
+                if wait is not None:
+                    remaining = (since if sent == 0 else last) + wait.total_seconds() - self.clock()
+                    if remaining > 0:
+                        self.sleep(remaining)
+                tan = ""
+            elif answer is None or answer.tan is None:
+                raise _Cancelled
+            else:
+                tan = answer.tan.reveal()
+            previous = result
+            result = self.client.send_tan(result, tan)
+            self.client._pending_tan = None
+            sent += 1
+            last = self.clock()
+        return result
+
+    def _pace(self) -> Pace | None:
+        try:
+            current = self.client.get_current_tan_mechanism()
+            return pace(self.client.get_tan_mechanisms().get(current))
+        except Exception as error:  # ohne Takt bestätigt der User
+            _log.info("Takt der Nachfragen nicht lesbar: %s", type(error).__name__)
+            return None
+
+    def close(self) -> None:
+        """Den Dialog beenden, falls offen (HKEND); Fehler dabei zählen nicht mehr."""
+        self.client._pending_tan = None
+        if self.entered:
+            self.entered = False
+            with contextlib.suppress(Exception):
+                self.client.__exit__(None, None, None)
+            self.step("Dialogende")
+            return
+        # Strg+C, während die Eröffnung unterwegs war: python-fints hält den Dialog für offen
+        dialog = getattr(self.client, "_standing_dialog", None)
+        if dialog is not None and getattr(dialog, "open", False):
+            with contextlib.suppress(Exception):
+                dialog.end()
+            self.client._standing_dialog = None
+            self.step("Dialogende")
+
+
+def probe(
+    bank: FintsBank,
+    *,
+    login: str,
+    pin: Secret,
+    product_id: str,
+    approve: Callable[[Challenge], ChallengeAnswer | None],
+    session: requests.Session,
+    balances: bool = False,
+    clock: Callable[[], float] = time.monotonic,
+    sleep: Callable[[float], None] = time.sleep,
+) -> ProbeResult:
+    """Der Spike (D9.5a): ein Dialog mit der Bank, nur lesend, ohne gespeicherten Zustand.
+    ``approve`` beantwortet jede Freigabe (entkoppelt: ``None`` heißt „nachfragen“; TAN:
+    ``None`` bricht ab). Wirft nur ``KeyboardInterrupt`` weiter, nach dem Dialogende."""
+    _quiet_fints()
+    connection = GuardedConnection(bank.url, session, keep_texts=True)
+    client = fints_client(
+        bank, login=login, pin=pin.reveal(), product_id=product_id, state=None, session=session
+    )
+    client.connection = connection
+    run = _Probe(client, connection, approve, clock, sleep)
+    try:
+        run.run(balances)
+    except Exception as error:
+        run.step(run.current)
+        seen = [a.code for s in run.result.steps for a in s.answers]
+        if not isinstance(error, _BankRejected) and AUTH_CODES.intersection(seen):
+            error = _BankRejected(seen)
+        run.result.failure, run.result.failure_text = _failure(error)
+        run.result.failure_type = type(error).__name__
+        _log.warning("Spike gescheitert: %s", type(error).__name__)
+    finally:
+        run.close()
+    return run.result

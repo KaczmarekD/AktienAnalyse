@@ -24,7 +24,9 @@
 > Verrechnungskonto (D9.3c, ohne Migration; beide [unten](#datenmodell-schema-bank)), die Seite
 > „Bankverbindungen“ mit dem Abruf im UI und E2E mit der Testbank (D9.4a,
 > [unten](#stand-d94a-bankverbindungen-und-abruf-im-ui)), Verknüpfen und Abruf im Depot mit dem
-> Abgleich (D9.4b, [unten](#stand-d94b-verknüpfen-und-abruf-im-depot)).
+> Abgleich (D9.4b, [unten](#stand-d94b-verknüpfen-und-abruf-im-depot)), das Spike-Werkzeug mit
+> Anonymisierung ohne Bank (D9.5a, [unten](#stand-d95a-spike-werkzeug)). Der Lauf an der DKB und
+> die Abnahme (D9.5b) warten auf die Produktnummer.
 >
 > **Schnitt vom 06.12.2026 (D9):** fünf Pakete
 > ([Implementierungsplan](../implementierungsplan.md#stufe-d9--dkb-über-fints-)). Verbindungen,
@@ -194,7 +196,8 @@ erteilen. Deshalb setzt das System die Grenze selbst, in mehreren Schichten:
 
 **Erster Schritt von D9 ist ein Spike** mit dem Konto des Users: Bankparameter auf HIWPDS und
 HIWDUS prüfen, eine MT535-Antwort anonymisiert als Testdaten sichern. Dafür muss der User am
-Gerät sein (PIN, Freigabe).
+Gerät sein (PIN, Freigabe). Das Werkzeug dafür gibt es seit D9.5a
+([unten](#stand-d95a-spike-werkzeug)), der Lauf kommt mit der Produktnummer (D9.5b).
 
 ## Dienst `depot-gateway`
 
@@ -548,6 +551,77 @@ D9.3c) und den Verlauf des Depots.
 - **E2E** (`frontend/e2e/bank.spec.ts`): Verbindung und erster Abruf über die API, Verknüpfen mit
   Kasse im Browser, Abruf im Depot, Depotstand 1 „von der Bank“ mit SAP und Allianz und dem Saldo
   des Girokontos als Kasse; axe hell und dunkel im Dialog und im Depot; die PIN nirgends.
+
+### Stand D9.5a: Spike-Werkzeug
+
+Ohne Migration und ohne Änderung an API, Events oder `nats.conf`. Das Werkzeug läuft im Terminal
+des Users, nicht im Dienst, und speichert keinen Zustand. Getestet ist es gegen die nachgebildete
+Bank aus D9.2; an der DKB lief es noch nicht (D9.5b).
+
+**Aufruf** aus dem Repo, mit der `.venv` (depot-gateway steht in der Gruppe `dev`):
+
+```powershell
+.venv\Scripts\python -m va_depot_gateway.spike --out $HOME\dkb-spike
+```
+
+- `--out`: ein Verzeichnis, das es noch nicht gibt (sonst `~/dkb-spike-<Zeitpunkt>`). Es liegt
+  bewusst außerhalb des Repos, damit nichts aus Versehen in einen Commit gerät. Das Werkzeug legt
+  es vor dem Dialog an (lässt es sich nicht anlegen, geht nichts an die Bank) und entfernt es
+  wieder, wenn es nichts schreibt.
+- `--saldo`: auch prüfen, ob die Bank den Saldo der Girokonten liefert (HKSAL). Der Bericht nennt
+  nur „geliefert“ und die Währung, nie den Betrag.
+- Es fragt die Produktnummer verdeckt (oder nimmt `DEPOT_GATEWAY_FINTS_PRODUCT_ID`, leer zählt
+  als nicht gesetzt), den
+  Anmeldenamen und verdeckt die PIN. Eine Freigabe in der App bestätigt der User mit Enter, danach
+  fragt das Werkzeug im Takt der Bank nach. Bei chipTAN legt es das Bild als temporäre Datei ab
+  und löscht sie nach der TAN.
+- Exit: 0 vollständig, 1 an der Bank gescheitert (Bericht geschrieben), 2 Eingabe oder
+  Verzeichnis, 3 ein Original stünde in der Ausgabe (nichts geschrieben), 130 Strg+C (Dialog
+  beendet, nichts geschrieben).
+- Beträge in Texten der Bank kennt die Prüfung vor dem Schreiben nicht (sie stehen nirgends als
+  Original); die Maske für Texte nimmt sie deshalb grob heraus.
+
+**Ablauf** (`adapters.fints.probe`): derselbe Dialog wie ein Abruf, über dieselbe
+`GuardedConnection` mit der Erlaubnisliste. Vorgespräch (Verfahren laut 3920), Dialog, erst nach
+dessen Prüfung die Freigabe, Konten (HKSPA), je Depot aus den Kontodaten die Depotaufstellung
+(HKWPD mit allen Teilen), auf Wunsch je Girokonto der Saldo, dann HKEND (auch nach Strg+C, selbst
+während der Eröffnung). Die Nachfragen bei der Freigabe in der App folgen dem Takt der Bank wie im
+Abruf, die letzte erlaubte bestätigt der User. Lehnt die Bank Anmeldung oder Freigabe ab oder
+meldet sie bei der Eröffnung einen Fehler, endet der Spike; ein Fehler bei Konten, Depot oder
+Saldo kostet nur diesen Schritt. Kein Retry.
+
+**Ausgabe:**
+
+| Datei | Inhalt |
+|---|---|
+| `bericht.md` | Ergebnis, Freigabeverfahren mit Takt der Nachfragen (HITANS) und ob der Adapter sie nutzen kann, TAN je Geschäftsvorfall (HIPINS), Konten laut Kontodaten und HKSPA, je Depot was der Parser aus D9.2 aus der echten Aufstellung liest (nur Anzahlen und Gründe) und welche Felder maskiert sind, der Saldo mit `--saldo`, die Rückmeldungen der Bank je Schritt |
+| `bankparameter.txt` | die Bankparameter (HIBPA und alle HIxxxS), FinTS-Text in ISO-8859-1. Sie sind für alle Kunden der Bank gleich und bleiben unverändert. |
+| `depot-<n>.mt535` | die Depotaufstellung als Probe für die Tests des Parsers, ISO-8859-1 mit den Zeilenenden der Bank |
+
+**Anonymisierung** (`domain.anonymize`, fail-closed):
+
+| Original | Platzhalter |
+|---|---|
+| Konto- und Depotnummer | laufende Nummer mit derselben Länge, je Konto dieselbe, auch mit oder ohne führende Nullen |
+| IBAN | mit der BLZ und dem Platzhalter des Kontos, gültige Prüfsumme |
+| ISIN | Ländercode, `ANON`, laufende Nummer, gültige Prüfziffer (eine ungültige bleibt ungültig) |
+| WKN und andere Kennungen | `A` und laufende Nummer, dieselbe Länge |
+| Namen von Wertpapieren, Inhabern, Kunden-ID | `WERTPAPIER n`, `NAME n`, `KUNDE n` |
+| Mengen, Kurse, Beträge | Zufallszahl, gleiches Vorzeichen, gleiche Zahl an Nachkommastellen, null bleibt null |
+| Texte der Bank | Namen, Kunden-ID und Anmeldename `#` (auch einzelne Teile, gleich welche Schreibweise), Wertpapiere, ISIN und WKN als ihre Platzhalter, Beträge (mit Trennzeichen, Nachkommastellen oder vor einer Währung) und Zahlen ab vier Ziffern `#`; kurze Zahlen für sich (Codes, Verfahren, Sekunden) bleiben |
+| alles andere in der Depotaufstellung | Buchstaben `X`, Ziffern `9`, Zeichen und Länge bleiben, im Bericht gezählt |
+
+Unverändert bleiben Daten, Währungen, Codes und Qualifier, die Struktur der Felder, Leerzeichen
+am Rand und die Zeilenenden, damit der Parser die Probe liest wie das Original
+(`tests/test_anonymize.py` prüft das). Wie der Parser liest die Anonymisierung jede Zeile ohne
+Leerzeichen am Ende (`:35B:` auch ohne die am Anfang). Vor dem Schreiben sucht das Werkzeug jedes Original (Konten, IBAN, Namen,
+Kunden-ID, ISIN, WKN, Anmeldename), die PIN und die Produktnummer in allen Dateien; findet es
+eines, schreibt es nichts und nennt nur die Art.
+
+**D9.5b:** Der User liest die Ausgabe, bevor er sie weitergibt. Der Bericht kommt nach
+`docs/research/`, die Depotaufstellungen als Proben zu den Tests des Parsers. Was der Spike über
+Verfahren, Kontoarten oder Felder zeigt, ändert den Adapter; danach die Abnahme mit einem Abruf
+in der App.
 
 ### Datenmodell (Schema `bank`)
 

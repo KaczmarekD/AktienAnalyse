@@ -5,6 +5,7 @@ seit D9.3a der Schalter der Testbank."""
 from __future__ import annotations
 
 from pydantic import Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from va_depot_gateway.adapters.state import valid_state_key
 from va_platform.service import RpcServiceSettings
@@ -40,6 +41,15 @@ class DepotGatewaySettings(RpcServiceSettings):
             msg = "DEPOT_GATEWAY_STATE_KEY ist kein Fernet-Schluessel (32 Byte Base64)"
             raise ValueError(msg)
         return value
+
+
+class SpikeSettings(BaseSettings):
+    """D9.5a: Das Spike-Werkzeug (``python -m va_depot_gateway.spike``) braucht nur die
+    Produktnummer. Fehlt ``DEPOT_GATEWAY_FINTS_PRODUCT_ID``, fragt es verdeckt danach."""
+
+    model_config = SettingsConfigDict(env_ignore_empty=True)  # leer heißt „nicht gesetzt“
+
+    depot_gateway_fints_product_id: str | None = Field(default=None, pattern=PRODUCT_ID_PATTERN)
 
 
 def load_settings() -> DepotGatewaySettings:

@@ -5682,5 +5682,41 @@ Geschnitten am 06.12.2026 in fünf Pakete. Jedes Paket bekommt `/code-review hig
   aus D9.2, Bericht unter `docs/research/`. Danach die Abnahme: Ein Abruf mit Freigabe in der
   DKB-App erzeugt einen Depotstand mit Herkunft `bank`, auf der NAS oder lokal.
 - **Review:** `/code-review high`, `/security-review`.
+- **Schnitt (09.12.2026):** Die Produktnummer ist noch nicht da. Deshalb zuerst das Werkzeug
+  ohne Bank, der Lauf an der DKB und die Abnahme danach.
+  - **D9.5a Spike-Werkzeug mit Anonymisierung** (ohne Bank, ohne Migration): Werkzeug,
+    Anonymisierung und Bericht, getestet gegen die nachgebildete Bank aus D9.2.
+  - **D9.5b Spike und Abnahme an der DKB** (Produktnummer, User am Gerät): Der User startet das
+    Werkzeug in seinem Terminal und liest die Ausgabe, bevor er sie weitergibt. Der Bericht kommt
+    nach `docs/research/`, die Depotaufstellungen als Proben zu den Tests des Parsers; was der
+    Spike über Verfahren, Kontoarten oder Felder zeigt, ändert den Adapter. Danach die Abnahme
+    wie oben.
+- **Umgesetzt D9.5a (09.12.2026):** ohne Migration und ohne Änderung an API, Events oder
+  `nats.conf` ([Stand](depot/bankanbindung.md#stand-d95a-spike-werkzeug)):
+  - `adapters.fints.probe`: derselbe Dialog wie der Abruf über dieselbe `GuardedConnection` und
+    Erlaubnisliste, synchron im Terminal, ohne Zustand. Er sammelt Freigabeverfahren mit Takt
+    (HITANS), TAN je Geschäftsvorfall (HIPINS), Bankparameter, Kontodaten (UPD), Konten laut
+    HKSPA, die rohe Depotaufstellung je Depot, mit `--saldo` ob der Saldo kommt (nie der Betrag)
+    und die Rückmeldungen der Bank mit Text (`GuardedConnection(keep_texts=True)`, nur hier).
+    Anmeldung oder Freigabe abgelehnt beendet ihn, ein Fehler bei Konten, Depot oder Saldo kostet
+    nur den Schritt (kein Retry), Strg+C beendet den Dialog mit HKEND.
+  - `domain.anonymize`: Platzhalter je Original (Konto mit gleicher Länge, IBAN mit gültiger
+    Prüfsumme und BLZ, ISIN mit Ländercode und gültiger Prüfziffer, WKN, Namen, Kunden-ID),
+    Mengen und Beträge als Zufallszahlen mit gleicher Zahl an Nachkommastellen, Freitext maskiert.
+    In der Depotaufstellung bleiben nur bekannte Felder (Daten, Codes, Währungen), unbekannte
+    werden maskiert und im Bericht gezählt; Zeilen und Zeilenenden bleiben, der Parser liest die
+    Probe wie das Original.
+  - `entrypoints.spike` (`python -m va_depot_gateway.spike`): Produktnummer aus
+    `DEPOT_GATEWAY_FINTS_PRODUCT_ID` oder verdeckt gefragt, PIN und TAN nur über `getpass`, das Bild
+    einer chipTAN-Freigabe als Datei, die nach der Antwort weg ist. Ausgabe nur in ein neues
+    Verzeichnis: `bericht.md`, `bankparameter.txt`, `depot-<n>.mt535`. Vor dem Schreiben sucht es
+    jedes Original, die PIN und die Produktnummer in der Ausgabe und schreibt bei einem Fund
+    nichts (Exit 3). Der Parser aus D9.2 läuft auf der echten Aufstellung, in den Bericht kommen
+    nur Anzahlen.
+  - Review: Leerzeichen am Rand wie im Parser, Beträge, gruppierte Zahlen, Namensteile, ISIN,
+    WKN und Wertpapiere auch in Texten der Bank, HKEND auch nach Strg+C während der Eröffnung,
+    erst die Eröffnung prüfen, dann freigeben, die letzte erlaubte Nachfrage beim User, das
+    Verzeichnis vor dem Dialog anlegen, eine leere Produktnummer in der Umgebung gilt als nicht
+    gesetzt. `/security-review` ohne Befund.
 
 **Fertig, wenn:** ein Abruf mit Freigabe in der DKB-App einen Depotstand erzeugt (D9.5).
