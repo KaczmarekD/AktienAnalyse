@@ -53,8 +53,9 @@
     <tr>
       <th>#</th><th class="text">Unternehmen</th><th>Index</th><th class="text">Sektor</th>
       <th>Score</th><th>Value</th><th>Quality</th><th>Abdeckung</th>
-      <th>EV/EBIT</th><th>P/B</th><th>P/FCF</th><th>Div.-Yld</th>
-      <th>ROIC</th><th>FCF-Marge</th><th>NetDebt/EBITDA</th>
+      {%- for f in factors.all %}
+      <th>{{ f.label }}</th>
+      {%- endfor %}
     </tr>
   </thead>
   <tbody>
@@ -70,13 +71,9 @@
       <td>{{ "%.2f" | format(r.value_score) if r.value_score == r.value_score else "-" }}</td>
       <td>{{ "%.2f" | format(r.quality_score) if r.quality_score == r.quality_score else "-" }}</td>
       <td>{{ r.factors_present }}/{{ r.factors_active }}</td>
-      <td>{{ fmt_num(r.ev_ebit) }}</td>
-      <td>{{ fmt_num(r.pb_ratio) }}</td>
-      <td>{{ fmt_num(r.p_fcf) }}</td>
-      <td>{{ fmt_pct(r.dividend_yield) }}</td>
-      <td>{{ fmt_pct(r.roic) }}</td>
-      <td>{{ fmt_pct(r.fcf_margin) }}</td>
-      <td>{{ fmt_num(r.net_debt_ebitda) }}</td>
+      {%- for f in factors.all %}
+      <td>{{ fmt_factor(r.get(f.column), f.fmt) }}</td>
+      {%- endfor %}
     </tr>
   {% endfor %}
   </tbody>
@@ -137,10 +134,10 @@
 
 {% endif %}<h2>Methodik (kurz)</h2>
 <p style="font-size:13px">
-Composite Value Score: Perzentilrang ueber EV/EBIT, P/B, P/FCF und Shareholder Yield (Cross-Sektional auf das gefilterte Universum). Niedrige Bewertungs-Multiples und hohe Yields ergeben hohe Ranks.
-<br>Quality Score: Perzentilrang ueber ROIC, FCF-Marge, operative Marge, Net Debt / EBITDA (invertiert) und Earnings-Stabilitaet.
+Value Score: Perzentilraenge ueber {{ methodology.value }}, cross-sektional auf das gefilterte Universum. In Klammern steht, welche Richtung besser ist.
+<br>Quality Score: Perzentilraenge ueber {{ methodology.quality }}.
 <br>Composite = {{ "%.0f" | format(weights.value*100) }} % Value + {{ "%.0f" | format(weights.quality*100) }} % Quality. Negative Bewertungs-Multiples (Verluste) werden aus dem Value-Ranking ausgeschlossen, nicht mit 0 bestraft.
-<br>"Value-Trap"-Flag: oberes Value-Quartil + unteres Quality-Quartil.
+<br>"Value-Trap"-Flag: oberes Value-Quartil + unteres Quality-Quartil{% if methodology.momentum %}, oder oberes Value-Quartil + schwaches Momentum (12-1) + niedriger F-Score{% endif %}.
 </p>
 
 <div class="footer">

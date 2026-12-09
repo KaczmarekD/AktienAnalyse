@@ -42,8 +42,14 @@
     <tr>
       <th>#</th><th class="text">Unternehmen</th><th>Index</th><th class="text">Sektor</th>
       <th>Score</th><th>Value</th><th>Quality</th><th>Abdeckung</th>
-      <th>EV/EBIT</th><th>P/B</th><th>P/FCF</th><th>Div.-Yld</th>
-      <th>ROIC</th><th>FCF-Marge</th><th>NetDebt/EBITDA</th>
+      <th>EV/EBIT</th>
+      <th>P/FCF</th>
+      <th>Netto-Emission</th>
+      <th>ROIC</th>
+      <th>FCF-Marge</th>
+      <th>F-Score</th>
+      <th>Accruals</th>
+      <th>CFO/Bilanzsumme</th>
     </tr>
   </thead>
   <tbody>
@@ -60,12 +66,13 @@
       <td>0.80</td>
       <td>8/8</td>
       <td>8.00</td>
-      <td>1.20</td>
       <td>9.00</td>
-      <td>4.0 %</td>
+      <td>-2.0 %</td>
       <td>18.0 %</td>
       <td>15.0 %</td>
-      <td>1.20</td>
+      <td>7</td>
+      <td>-3.0 %</td>
+      <td>10.0 %</td>
     </tr>
   
     <tr>
@@ -80,12 +87,13 @@
       <td>0.30</td>
       <td>8/8</td>
       <td>5.00</td>
-      <td>0.40</td>
       <td>4.00</td>
-      <td>8.0 %</td>
+      <td>0.0 %</td>
       <td>2.0 %</td>
       <td>2.0 %</td>
-      <td>5.50</td>
+      <td>2</td>
+      <td>5.0 %</td>
+      <td>3.0 %</td>
     </tr>
   
     <tr>
@@ -100,12 +108,13 @@
       <td>0.97</td>
       <td>8/8</td>
       <td>35.00</td>
-      <td>8.00</td>
       <td>40.00</td>
-      <td>1.0 %</td>
+      <td>-0.5 %</td>
       <td>32.0 %</td>
       <td>28.0 %</td>
-      <td>-0.50</td>
+      <td>8</td>
+      <td>-5.0 %</td>
+      <td>16.0 %</td>
     </tr>
   
     <tr>
@@ -120,12 +129,13 @@
       <td>0.57</td>
       <td>8/8</td>
       <td>11.00</td>
-      <td>1.50</td>
       <td>12.00</td>
-      <td>5.0 %</td>
+      <td>0.0 %</td>
       <td>10.0 %</td>
       <td>10.0 %</td>
-      <td>2.50</td>
+      <td>6</td>
+      <td>0.0 %</td>
+      <td>6.0 %</td>
     </tr>
   
     <tr>
@@ -140,12 +150,13 @@
       <td>0.53</td>
       <td>8/8</td>
       <td>14.00</td>
-      <td>2.00</td>
       <td>15.00</td>
-      <td>2.5 %</td>
+      <td>1.0 %</td>
       <td>12.0 %</td>
       <td>8.0 %</td>
-      <td>2.00</td>
+      <td>5</td>
+      <td>1.0 %</td>
+      <td>7.0 %</td>
     </tr>
   
   </tbody>
@@ -234,10 +245,10 @@
 
 <h2>Methodik (kurz)</h2>
 <p style="font-size:13px">
-Composite Value Score: Perzentilrang ueber EV/EBIT, P/B, P/FCF und Shareholder Yield (Cross-Sektional auf das gefilterte Universum). Niedrige Bewertungs-Multiples und hohe Yields ergeben hohe Ranks.
-<br>Quality Score: Perzentilrang ueber ROIC, FCF-Marge, operative Marge, Net Debt / EBITDA (invertiert) und Earnings-Stabilitaet.
+Value Score: Perzentilraenge ueber EV/EBIT (niedrig), P/FCF (niedrig) und Netto-Emission (niedrig), cross-sektional auf das gefilterte Universum. In Klammern steht, welche Richtung besser ist.
+<br>Quality Score: Perzentilraenge ueber ROIC (hoch), FCF-Marge (hoch), F-Score (hoch), Accruals (niedrig) und CFO/Bilanzsumme (hoch).
 <br>Composite = 60 % Value + 40 % Quality. Negative Bewertungs-Multiples (Verluste) werden aus dem Value-Ranking ausgeschlossen, nicht mit 0 bestraft.
-<br>"Value-Trap"-Flag: oberes Value-Quartil + unteres Quality-Quartil.
+<br>"Value-Trap"-Flag: oberes Value-Quartil + unteres Quality-Quartil, oder oberes Value-Quartil + schwaches Momentum (12-1) + niedriger F-Score.
 </p>
 
 <div class="footer">

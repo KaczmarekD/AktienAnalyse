@@ -22,6 +22,8 @@ from jinja2 import Template
 
 from va_contracts.profile import ProfileParamsV1
 
+from .factors import MailFactor, active_factors
+
 # Name der Fallback-Quelle wie in market-data (Import verboten, ein Test vergleicht beide)
 FALLBACK_SOURCE = "Fallback-CSV"
 
@@ -96,16 +98,30 @@ def _with_coverage(scored: pd.DataFrame, factors: Sequence[str] | None) -> pd.Da
     Ohne ``factors`` gelten die Rang-Spalten aus ``score()`` als aktiv. Ein aktiver Faktor ohne
     Spalte, etwa der F-Score auf einem aelteren Abruf, zaehlt als fehlend.
     """
-    if factors is None:
-        factors = [
-            c.removeprefix("rank_")
-            for c in scored.columns
-            if c.startswith("rank_") and c != "rank_overall"
-        ]
+    factors = _factor_keys(scored, factors)
     present = pd.Series(0, index=scored.index, dtype=int)
     for key in factors:
         present += _numbers(scored, f"rank_{key}").notna().astype(int)
     return scored.assign(factors_present=present, factors_active=len(factors))
+
+
+def _factor_keys(scored: pd.DataFrame, factors: Sequence[str] | None) -> list[str]:
+    """Die aktiven Faktoren des Laufs; ohne Angabe die mit Rang-Spalte aus ``score()``."""
+    if factors is not None:
+        return list(factors)
+    return [
+        c.removeprefix("rank_")
+        for c in scored.columns
+        if c.startswith("rank_") and c != "rank_overall"
+    ]
+
+
+def _factor_list(factors: Sequence[MailFactor]) -> str:
+    """Faktoren fuer den Methodik-Text, etwa "EV/EBIT (niedrig) und P/FCF (niedrig)"."""
+    names = [f"{f.label} ({f.better})" for f in factors]
+    if not names:
+        return "-"
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} und {names[-1]}"
 
 
 def _fmt_num(v: Any) -> str:
@@ -118,6 +134,17 @@ def _fmt_pct(v: Any) -> str:
     if v is None or pd.isna(v):
         return "-"
     return f"{v * 100:.1f} %"
+
+
+def _fmt_int(v: Any) -> str:
+    if v is None or pd.isna(v):
+        return "-"
+    return str(round(v))
+
+
+def _fmt_factor(v: Any, fmt: str) -> str:
+    """Kennzahl eines Faktors im Format des Katalogs (``va_notification.domain.factors``)."""
+    return {"pct": _fmt_pct, "int": _fmt_int}.get(fmt, _fmt_num)(v)
 
 
 @dataclass
@@ -166,8 +193,11 @@ def build_report(
     # ohne sie die Standardwerte des Contracts
     cost_of_capital: float | None = None,
     terminal_growth: float | None = None,
-    # F2.5: die aktiven Faktoren des Laufs fuer die Spalte "Abdeckung"; ohne sie die Rang-Spalten
+    # F2.5: die aktiven Faktoren des Laufs fuer die Spalte "Abdeckung"; ohne sie die Rang-Spalten.
+    # Seit F2.5b auch fuer die Spalten der Top-Tabelle und den Methodik-Text.
     factors: Sequence[str] | None = None,
+    # F2.5b: die zweite Regel des Value-Trap-Flags (Momentum und F-Score) im Methodik-Text
+    trap_momentum_rule: bool = False,
 ) -> ReportArtifacts:
     # Injizierbar, damit Tests (Golden-Master) deterministisch sind. Lokale Zeit:
     # Dockerfile und Compose setzen TZ=Europe/Berlin.
@@ -175,6 +205,7 @@ def build_report(
         now = datetime.now()
 
     scored = _with_coverage(scored, factors)
+    active = active_factors(_factor_keys(scored, factors))
     valid = scored[scored["composite_score"].notna()].copy()
     top_rows = _template_rows(valid.head(top_n))
     bottom_rows = _template_rows(valid.tail(bottom_n).iloc[::-1])
@@ -206,6 +237,13 @@ def build_report(
         universe_removed=list(universe_removed),
         fmt_num=_fmt_num,
         fmt_pct=_fmt_pct,
+        fmt_factor=_fmt_factor,
+        factors=active,
+        methodology={
+            "value": _factor_list(active.value),
+            "quality": _factor_list(active.quality),
+            "momentum": trap_momentum_rule,
+        },
         stats={
             "universe_size": universe,
             "scored": scored_count,

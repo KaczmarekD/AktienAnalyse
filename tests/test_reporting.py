@@ -3,11 +3,15 @@
 from __future__ import annotations
 
 from datetime import date
+from typing import get_args
 
 import pandas as pd
 import pytest
 
+from src.regression.replay import standard_v2_config
+from va_contracts.profile import QualityFactorKey, ValueFactorKey
 from va_market_data.domain.universe import FALLBACK_SOURCE
+from va_notification.domain.factors import QUALITY_FACTORS, VALUE_FACTORS, active_factors
 from va_notification.domain.report import _build_subject, _fmt_num, _fmt_pct, build_report
 from va_scoring.domain.scoring import ScoringConfig, score
 
@@ -101,6 +105,68 @@ class TestBuildReportIntegration:
         report = build_report(score(df, ScoringConfig()), top_n=8, bottom_n=8, universe_size=8)
         assert ">nan<" not in report.html
         assert '<td class="text">-</td>' in report.html
+
+
+class TestFactorsOfTheProfile:
+    """F2.5b: Top-Tabelle und Methodik zeigen die Faktoren des Laufs, nicht fest die von v1."""
+
+    V2 = (
+        "ev_ebit",
+        "net_share_issuance",
+        "p_fcf",
+        "cfo_assets",
+        "f_score",
+        "fcf_margin",
+        "operating_accruals",
+        "roic",
+    )
+
+    def _v2_html(self, mock_universe_df) -> str:
+        df = mock_universe_df.assign(
+            net_share_issuance=-0.01, f_score=7, operating_accruals=-0.02, cfo_assets=0.08
+        )
+        cfg = standard_v2_config(ScoringConfig())
+        report = build_report(
+            score(df, cfg), universe_size=8, factors=self.V2, trap_momentum_rule=True
+        )
+        return report.html
+
+    def test_methodology_names_the_factors_of_the_run(self, mock_universe_df):
+        methodology = self._v2_html(mock_universe_df).split("Methodik (kurz)")[1]
+        assert "EV/EBIT (niedrig), P/FCF (niedrig) und Netto-Emission (niedrig)" in methodology
+        assert (
+            "ROIC (hoch), FCF-Marge (hoch), F-Score (hoch), Accruals (niedrig) und "
+            "CFO/Bilanzsumme (hoch)" in methodology
+        )
+        assert "Shareholder Yield" not in methodology
+        assert "Momentum" in methodology
+
+    def test_top_table_shows_the_factors_of_the_run(self, mock_universe_df):
+        top = self._v2_html(mock_universe_df).split("Watchlist")[0]
+        assert "<th>Netto-Emission</th>" in top
+        assert "<th>F-Score</th>" in top
+        assert "<th>P/B</th>" not in top
+        assert "<td>7</td>" in top  # der F-Score als ganze Zahl
+        assert "<td>-1.0 %</td>" in top  # die Netto-Emission in Prozent
+
+    def test_without_profile_the_rank_columns_count(self, mock_universe_df):
+        # Ohne Parameter im Event: die Faktoren mit Rang-Spalte, wie bei der Abdeckung
+        html = build_report(score(mock_universe_df, ScoringConfig()), universe_size=8).html
+        methodology = html.split("Methodik (kurz)")[1]
+        assert (
+            "EV/EBIT (niedrig), P/B (niedrig), P/FCF (niedrig) und Shareholder Yield (hoch)"
+            in methodology
+        )
+        assert "Momentum" not in methodology
+
+    def test_catalog_covers_every_factor_of_the_contract(self):
+        assert sorted(f.key for f in VALUE_FACTORS) == sorted(get_args(ValueFactorKey))
+        assert sorted(f.key for f in QUALITY_FACTORS) == sorted(get_args(QualityFactorKey))
+
+    def test_order_is_the_catalog_not_the_input(self):
+        active = active_factors(["roic", "p_fcf", "f_score", "ev_ebit"])
+        assert [f.key for f in active.value] == ["ev_ebit", "p_fcf"]
+        assert [f.key for f in active.quality] == ["roic", "f_score"]
 
 
 class TestAnchorsInTheCsv:

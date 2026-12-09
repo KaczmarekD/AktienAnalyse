@@ -2999,6 +2999,13 @@ Aus dem Gesamt-Review am 19.10.2026 entstanden.
     Accruals, CFO/Bilanzsumme und Momentum. LEV.DE steht als Immobilienwert unter der
     Branchenregel im Abschnitt „Finanzwerte“, LOSS.DE hat ohne positive Multiples keinen
     Value-Score. Bewertet werden 5 statt 7 Titel.
+  - **Mail nach dem Profil des Laufs:** Die Top-Tabelle zeigt die aktiven Faktoren statt fest
+    der von v1, „Methodik (kurz)“ nennt sie mit ihrer Richtung und die Regel mit Momentum, wenn sie
+    an ist. Vorher hätte eine Mail mit v2 die Methodik von v1 beschrieben. Namen und Formate
+    stehen in `va_notification.domain.factors` (Reihenfolge der Kataloge von scoring, ein Test
+    hält ihn vollständig), die Faktoren kommen aus `event.params`. Das ändert auch die Mail mit v1:
+    Ihre Top-Tabelle zeigt dann Shareholder Yield, operative Marge und Gewinnstabilität statt der
+    Dividendenrendite. Die Bottom-Tabelle bleibt.
   - **CSV:** Nach `earnings_stability` kommen `net_share_issuance`, `f_score`,
     `operating_accruals`, `cfo_assets` und `momentum_12_1`. Sonst wären die Faktoren von v2 in der
     CSV nicht nachvollziehbar. Neue Spalten sind für die Replay-Regression keine Abweichung.

@@ -73,6 +73,9 @@ def _report(scored: pd.DataFrame, case: str) -> ReportArtifacts:
         bottom_n=3,
         version="0.0.0-golden",
         profile="Standard v2",  # P2b.3: der Footer nennt das Profil
+        # F2.5b: Faktoren und Regel des Profils wie im Handler von notification
+        factors=[*CONFIG.value_factors, *CONFIG.quality_factors],
+        trap_momentum_rule=CONFIG.trap_momentum_rule,
         universe_size=8,
         now=FIXED_NOW,
         **CASES[case],  # type: ignore[arg-type]

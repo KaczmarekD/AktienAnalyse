@@ -183,6 +183,7 @@ class NotificationHandler:
             factors=[*event.params.value_factors, *event.params.quality_factors]
             if event.params
             else None,
+            trap_momentum_rule=event.params.trap_momentum_rule if event.params else False,
         )
 
     def _send_report(self, run_id: int | None, report_id: int, report: ReportArtifacts) -> None:
