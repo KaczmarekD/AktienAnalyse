@@ -706,6 +706,11 @@ aktuellen, teils nachträglich korrigierten Stand und maximal 4 Geschäftsjahre.
   Wertpapiere). Seit D6.6 GDELT als Ersatzquelle (`GdeltNews`, `fallback`): nur Aktien ohne
   Treffer bei yfinance, Zuordnung über den Namen in der Schlagzeile (`name_matches`,
   `matched_by = name`), ein 429 beendet den Abruf; `NEWS_GDELT=false` schaltet sie ab.
+  Seit D6.7 die Mail-Alarme von EQS aus einem eigenen Postfach (`EqsNews`, zwischen yfinance und
+  GDELT, nur mit `EQS_IMAP_HOST`, `…_USER`, `…_PASSWORD` und `EQS_AUTHSERV_ID`): IMAP über TLS
+  nur lesend (`ReadOnlyImap`, nur `EXAMINE` und `BODY.PEEK[]`), nur Mails, die der oberste Kopf
+  `Authentication-Results` des eigenen Anbieters als EQS bestätigt, Art aus dem Präfix, ISIN aus
+  dem Text (`matched_by = disclosure`, Konfidenz 1,0); im Log nur Anzahlen und Typen.
 - Neu-Berechnungen erzeugen neue Zeilen (z.B. neuer `scoring_run` auf alten
   Abruf), nie Überschreibungen. Abschlusswerte sind versioniert
   (`statement_value`: neue Zeile nur bei geändertem Wert → Restatements sichtbar,
@@ -911,6 +916,10 @@ Es landet im Versandprotokoll. Eine Mail an eine andere Adresse geht schon heute
 - **GDELT DOC 2.0** (seit D6.6): Ersatzquelle der News, frei mit Quellenangabe, höchstens eine
   Anfrage je 5 s und streng gedrosselt (HTTP 429 mit Text). URL, Felder und Parameter nur am Kopf
   von `va_market_data/adapters/gdelt.py`.
+- **EQS News, Mail-Alarme** (seit D6.7): Watchlist auf eqs-news.com (kostenlos), Alarme in ein
+  eigenes Postfach. Der Aufbau der Mails ist nicht dokumentiert; Präfixe, Domains und der
+  Aufbau von Text und Links nur am Kopf von `va_market_data/adapters/eqs.py`. Das Impressum von eqs.com untersagt Text- und
+  Data-Mining ohne Zustimmung: gespeichert werden nur Schlagzeile, Link, Art und Zeitpunkt.
 - Keine dieser Quellen erlaubt automatisierten Abruf ausdrücklich; robots.txt
   sperrt die genutzten Pfade nicht. Private Nutzung, 1× pro Woche.
 - **Gmail SMTP**: kostenlos bis ~500 Mails/Tag; App-Passwort erforderlich.

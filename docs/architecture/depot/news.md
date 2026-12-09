@@ -11,7 +11,10 @@
 > `news_view`, `news_read_marker`, Migration 0036, HIN-N01/N02, Event `portfolio.news.matched`,
 > RPCs `portfolio.depots.news` und `…news.read`); Endpunkte und Bereich „News“ im Depot (D6.5,
 > `NewsPanel`, RPC `portfolio.securities.news`); GDELT als Ersatzquelle (D6.6,
-> `adapters.gdelt.GdeltNews`, `name_matches`, `NEWS_GDELT`). Das EQS-Postfach folgt mit D6.7.
+> `adapters.gdelt.GdeltNews`, `name_matches`, `NEWS_GDELT`); die Mail-Alarme von EQS aus einem
+> eigenen Postfach (D6.7, `adapters.eqs.EqsNews`, `EQS_IMAP_*`, `EQS_AUTHSERV_ID`). Offen: die
+> Abnahme mit echten Mails von EQS und die Anzeige der Unternehmen, die in der Watchlist bei EQS
+> fehlen.
 
 ## Ziel
 
@@ -66,6 +69,63 @@ geschrieben („SAP“, nicht „sap“) oder über die ISIN; ein Bindestrich da
 Die Live-Prüfung zeigte eine strenge Drosselung (HTTP 429 mit Text, auch nach 20 s Pause noch):
 Ein 429 beendet den Abruf, die übrigen Aktien stehen als Fehler im Abruflauf, der nächste Termin
 versucht es wieder. `NEWS_GDELT=false` schaltet die Quelle ab.
+
+**Umgesetzt (09.12.2026, D6.7):** Die Mail-Alarme von EQS News (`EqsNews`, Quelle `eqs`, Herkunft
+„EQS News“) stehen zwischen yfinance und GDELT, nur mit Zugang: `EQS_IMAP_HOST`,
+`EQS_IMAP_USER`, `EQS_IMAP_PASSWORD` und `EQS_AUTHSERV_ID`, alle vier oder keiner (sonst startet
+market-data nicht), dazu `EQS_IMAP_PORT` (993) und `EQS_IMAP_FOLDER` (`INBOX`). Einrichten:
+[betrieb-synology.md](../betrieb-synology.md#erstinstallation).
+
+- **Nur lesen:** IMAP über TLS mit Prüfung von Zertifikat und Namen. `ReadOnlyImap` schickt nur
+  CAPABILITY, LOGIN, EXAMINE, SEARCH, FETCH (nur `RFC822.SIZE` und `BODY.PEEK[]`), NOOP und
+  LOGOUT, alles andere endet vor dem Senden mit `ForbiddenCommand`. Kein Flag, kein Verschieben,
+  kein Löschen. Gelesen werden die Mails ab einem Tag vor `since`, höchstens die 500 jüngsten,
+  keine über 1 MB.
+- **Nur echte Mails von EQS:** Es zählt nur der oberste Kopf `Authentication-Results` und nur,
+  wenn er vom eigenen Mail-Anbieter stammt (`EQS_AUTHSERV_ID`); tiefere Köpfe kann jeder
+  Absender mitschicken. Er muss DMARC `pass` für genau die Absender-Domain oder DKIM `pass` für
+  eine Domain von EQS melden (`eqs-news.com`, `eqs.com`, mit Subdomains), und der Absender (genau
+  einer) hat eine Domain von EQS. Gelesen werden die Köpfe wie empfangen: `policy.default`
+  dekodierte Wörter nach RFC 2047 auch in Werten, die der Anbieter vom Absender übernimmt
+  (`smtp.mailfrom`), und machte daraus ein `dkim=pass` (Security-Review). Ein `=?` verwirft den
+  Kopf. Nach RFC 8601 zählen Methode und Ergebnis nur als erstes Wort eines Teils, Eigenschaften
+  (`header.d` …) nur in ihrem Teil und je einmal; Kommentare fallen weg, ein Wert in
+  Anführungszeichen bleibt ein Wort. Ein anderes `x=y` als `reason` und `action` oder ein Kopf,
+  der nicht sauber endet, gilt als nicht geprüft. Absender, Sender, Betreff und Datum gibt es
+  höchstens einmal (DKIM prüft bei doppelten Köpfen den letzten, `email` liest den ersten).
+- **Mitteilung:** Die Art kommt aus dem Präfix im Betreff oder im Kopf des Texts (`EQS-Adhoc`
+  und `EQS-Ad-hoc` → `adhoc`, `EQS-DD` → `directors_dealings`, `EQS-PVR` und „EQS
+  Stimmrechtsmitteilung“ → `voting_rights`, `EQS-News`, `-AFR`, `-HV`, `-CMS` und `-WpÜG` →
+  `company`). Ohne Präfix im Betreff gilt der Kopf einer Mitteilung: die Zeile mit Präfix,
+  darunter die Schlagzeile. Die ISIN steht hinter „ISIN“ (Fuß von Ad-hoc und News, Tabelle der
+  Eigengeschäfte); Stimmrechtsmitteilungen nennen sie nur als Spalte, dort zählt jede ISIN im
+  Text. Nur ISINs mit gültiger Prüfziffer, höchstens fünf. Der Link geht nur per https auf
+  `/news/<Art>/<Name>/<Kennung>` einer Domain von EQS und wird aus Host und Pfad neu gebaut (ohne
+  Port, Nutzer, Anfrage und Anker); ein Host mit Backslash zählt nicht, ein Browser läse ihn als
+  `/` und öffnete einen anderen Host. Abmelde-, Konto- und Watchlist-Links haben einen anderen
+  Pfad; die Schlagzeile im Pfad prüft er nicht („annual-accounts“). Die Sprache kommt aus dem
+  Fuß, sonst aus dem Link (`_de`, `_en`); die Kennung ist die EQS News ID, sonst das Ende des
+  Links. Ohne Art, Schlagzeile, ISIN, Link oder Datum keine Meldung.
+- **Zuordnung** nur zu den gefragten ISINs: `matched_by = disclosure`, Hauptthema, Konfidenz 1,0.
+  Gespeichert werden Schlagzeile, Link, Art, Zeitpunkt (Kopf `Date`) und Sprache, kein Auszug.
+  Duplikate über den Link oder, statt der Schlagzeile, die Kennung: Jede Stimmrechtsmitteilung
+  einer Gesellschaft hat dieselbe Schlagzeile.
+- **Im Log** nur Anzahlen (Mails, ohne Prüfung als EQS, nicht erkannt, zu groß, Zuordnungen).
+  Ist das Postfach nicht lesbar, steht im Abruflauf nur der Typ der Ausnahme („Postfach nicht
+  lesbar (…)“), nie Nutzer, Passwort oder Antwort des Servers; der Abruf der Quelle ist dann
+  `failed`, die anderen liefern.
+- **Grenzen:** Wie EQS die Alarm-Mails baut, ist nicht dokumentiert (Recherche 09.12.2026):
+  Absender (laut Datenschutzhinweis versendet EQS über HubSpot), Betreff, Volltext oder nur
+  Schlagzeile und Link, Links direkt oder über einen Zähldienst. Die Tests nutzen ausgedachte
+  Mails nach dem Aufbau der veröffentlichten Mitteilungen. Läuft der Link über einen Zähldienst,
+  erkennt der Adapter keine Meldung (Log: „nicht erkannt“); dann `_link` anpassen. Nur der
+  oberste Kopf `Authentication-Results` zählt: Ein Anbieter, der je Prüfung einen eigenen Kopf
+  schreibt (SPF oben, DKIM darunter), oder Microsoft 365 (ohne authserv-id) bestätigt so keine
+  Mail (Log: „ohne Prüfung als EQS“). Weitere Köpfe derselben Kennung zu lesen, ginge nur,
+  wenn der Anbieter fremde Köpfe mit seiner Kennung entfernt (RFC 8601 erlaubt es, verlangt es
+  nicht). Das Impressum
+  von eqs.com untersagt Text- und Data-Mining ohne Zustimmung; der Adapter liest nur die eigenen
+  Alarme und speichert keinen Text der Mitteilung.
 
 ```python
 class NewsProvider(Protocol):
@@ -136,10 +196,11 @@ an den Besitzer, ohne Schlagzeilen oder ISINs. Danach rechnen alle aktiven Depot
 wenn eine neue Meldung einen Hinweis ändern kann (Ad-hoc oder Eigengeschäfte als Hauptthema).
 HIN-N01 und HIN-N02 geben je Meldung der Art im Zeitraum (`n01_days`, `n02_days`) einen Hinweis,
 Gegenstand `<ISIN>@<news_id>`: Eine neue Meldung ist ein neuer Hinweis, auch wenn zugleich eine
-alte aus dem Zeitraum fällt, und jede wird einzeln zur Kenntnis genommen. Heute liefert yfinance
-nur `company` und `press`, die beiden Regeln greifen erst mit Pflichtmitteilungen (D6.7). Links
+alte aus dem Zeitraum fällt, und jede wird einzeln zur Kenntnis genommen. yfinance liefert nur
+`company` und `press`; Ad-hoc und Eigengeschäfte kommen seit D6.7 aus den Alarmen von EQS. Links
 gelten nur mit `http` oder `https` (market-data verwirft andere, portfolio auch, der Contract
-`DepotNewsItemV1` prüft es). „Neu seit dem letzten Besuch“ misst den Eingang in portfolio,
+`DepotNewsItemV1` prüft es), seit D6.7 in market-data nur mit Host und ohne Backslash, Leer- oder
+Steuerzeichen (`domain.news.web_url`). „Neu seit dem letzten Besuch“ misst den Eingang in portfolio,
 nicht die Veröffentlichung; die Marke liegt nie in der Zukunft und gilt auch für archivierte
 Depots.
 
@@ -165,7 +226,8 @@ Meldung (`lang`).
 
 ## Tests und Abnahme
 
-- Normieren: Fixtures je Quelle (gespeicherte Antworten von yfinance, GDELT, eine EQS-Mail),
+- Normieren: Fixtures je Quelle (gespeicherte Antworten von yfinance, GDELT; für EQS
+  ausgedachte Mails nach dem Aufbau der Mitteilungen, `test_news_eqs.py`),
   Auszug auf 300 Zeichen gekürzt, Art richtig erkannt.
 - Duplikate: dieselbe Meldung aus zwei Quellen ergibt eine Zeile mit zwei Zuordnungen.
 - Namensabgleich: „SAP“ trifft nicht „SAPPI“, Titel mit kurzen oder allgemeinen Namen brauchen

@@ -148,6 +148,13 @@ services:
       DEFAULT_TAX_RATE: ${DEFAULT_TAX_RATE:-}
       # D6.6: GDELT als Ersatzquelle der News; false schaltet sie ab
       NEWS_GDELT: ${NEWS_GDELT:-}
+      # D6.7: Postfach der EQS-Alarme (IMAP, nur lesen); ohne alle vier Werte aus
+      EQS_IMAP_HOST: ${EQS_IMAP_HOST:-}
+      EQS_IMAP_PORT: ${EQS_IMAP_PORT:-}
+      EQS_IMAP_USER: ${EQS_IMAP_USER:-}
+      EQS_IMAP_PASSWORD: ${EQS_IMAP_PASSWORD:-}
+      EQS_IMAP_FOLDER: ${EQS_IMAP_FOLDER:-}
+      EQS_AUTHSERV_ID: ${EQS_AUTHSERV_ID:-}
     volumes:
       # Fallback-CSV wie beim Batch aus ./data (von Hand gepflegt)
       - ./data:/app/data:ro

@@ -6,7 +6,8 @@ Reine Funktionen ohne Ein- und Ausgabe:
   mit ihren Zuordnungen. **Kein Volltext:** Auszug hoechstens ``MAX_SNIPPET`` Zeichen, ohne HTML
   (§ 87g UrhG, siehe Recherche 11/2026).
 - Duplikate (NEWS-04): gleiche kanonische URL (``url_hash``) oder gleiche Schlagzeile, Quelle und
-  Tag (``dedupe_key``); ``merge`` fasst sie zusammen, die Zuordnungen beider bleiben.
+  Tag (``dedupe_key``, bei Pflichtmitteilungen ihre Kennung statt der Schlagzeile); ``merge``
+  fasst sie zusammen, die Zuordnungen beider bleiben.
 - Zuordnung (NEWS-05) ueber alle bekannten Symbole der Wertpapiere: das gefragte Wertpapier und
   jedes andere der Abdeckung, das die Quelle nennt (``source_symbol``). Hat die Quelle das gefragte
   Wertpapier nicht genannt, zaehlt die Zuordnung weniger (``confidence``).
@@ -161,6 +162,16 @@ class NewsEntry:
     links: tuple[NewsLink, ...]
 
 
+def web_url(url: str) -> bool:
+    """Ein Link ins Web: http oder https mit Host, ohne Backslash, Leer- oder Steuerzeichen. Einen
+    Backslash liest ein Browser als ``/`` und oeffnet dann einen anderen Host als ``urlsplit``
+    hier sieht (``https://evil.example\\www.example.com/``)."""
+    if any(char == "\\" or char.isspace() or not char.isprintable() for char in url):
+        return False
+    parts = urlsplit(url)
+    return parts.scheme.lower() in WEB_SCHEMES and bool(parts.hostname)
+
+
 def canonical_url(url: str) -> str:
     """Schema und Host klein, ohne Fragment, Tracking-Parameter und Schluss-Schraegstrich."""
     parts = urlsplit(url.strip())
@@ -286,7 +297,7 @@ def normalize(
     """Eine Meldung mit ihren Zuordnungen; ohne Schlagzeile oder Link ins Web (http, https) keine."""
     title = _plain(raw.title)[:MAX_TITLE]
     url = raw.url.strip()
-    if not title or urlsplit(url).scheme.lower() not in WEB_SCHEMES:
+    if not title or not web_url(url):
         return None
     source = _plain(raw.source or "") or provider
     item = NewsItem(
@@ -294,7 +305,13 @@ def normalize(
         provider_id=raw.provider_id,
         url=canonical_url(url),
         url_hash=url_hash(url),
-        dedupe_key=dedupe_key(title, source, raw.published_at),
+        # D6.7: Pflichtmitteilungen tragen oft dieselbe Schlagzeile (jede Stimmrechtsmitteilung
+        # einer Gesellschaft); sie unterscheidet nur ihre Kennung bei der Quelle
+        dedupe_key=dedupe_key(
+            f"{provider}:{raw.provider_id}" if raw.matched_by == "disclosure" else title,
+            source,
+            raw.published_at,
+        ),
         title=title,
         snippet=snippet(raw.summary),
         published_at=raw.published_at,
@@ -315,7 +332,8 @@ def normalize(
                 isin=ref.isin,
                 matched_by="source_symbol" if tagged else raw.matched_by,
                 relevance=_relevance(ref, title, tickers),
-                confidence=1.0 if tagged else UNTAGGED_CONFIDENCE,
+                # D6.7: Eine Pflichtmitteilung nennt die ISIN selbst
+                confidence=1.0 if tagged or raw.matched_by == "disclosure" else UNTAGGED_CONFIDENCE,
             ),
         )
     return NewsEntry(item, tuple(links.values()))

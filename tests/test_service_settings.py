@@ -14,7 +14,7 @@ from pydantic import ValidationError
 from src.config import Settings
 from va_market_data.entrypoints.settings import MarketDataSettings
 from va_notification.entrypoints.settings import NotificationSettings
-from va_platform.service import ServiceSettings
+from va_platform.service import ServiceSettings, config_error
 from va_scoring.entrypoints.settings import ScoringSettings
 
 DB = "postgresql+psycopg://va_app:x@db:5432/value_analyzer"
@@ -26,6 +26,9 @@ def _clean_env(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)
     for name in ("DATABASE_URL", "NATS_URL", "SMTP_USER", "SMTP_PASSWORD", "MAIL_TO"):
         monkeypatch.delenv(name, raising=False)
+    for name in ("HOST", "PORT", "USER", "PASSWORD", "FOLDER"):
+        monkeypatch.delenv(f"EQS_IMAP_{name}", raising=False)
+    monkeypatch.delenv("EQS_AUTHSERV_ID", raising=False)
 
 
 class TestShared:
@@ -52,7 +55,40 @@ class TestMarketData:
         assert settings.replay_source is None
         assert settings.fallback_csv == Path("data/dax_mdax_fallback.csv")
         assert settings.news_gdelt is True  # D6.6
+        assert settings.eqs_access() is None  # D6.7: ohne Postfach keine EQS-Alarme
         assert not hasattr(settings, "smtp_user")
+
+    def test_the_eqs_mailbox_needs_all_four_values(self, monkeypatch):
+        """D6.7: Host, Nutzer, Passwort und authserv-id nur zusammen; der Fehler nennt keinen
+        Wert (``config_error``)."""
+        monkeypatch.setenv("DATABASE_URL", DB)
+        monkeypatch.setenv("EQS_IMAP_HOST", "imap.example.net")
+        monkeypatch.setenv("EQS_IMAP_PASSWORD", "geheim-1234")
+        with pytest.raises(ValidationError) as caught:
+            MarketDataSettings()  # type: ignore[call-arg]
+        message = config_error(caught.value)
+        assert "EQS_IMAP_USER" in message
+        assert "geheim-1234" not in message and "imap.example.net" not in message
+
+    def test_the_eqs_mailbox_from_the_environment(self, monkeypatch):
+        monkeypatch.setenv("DATABASE_URL", DB)
+        monkeypatch.setenv("EQS_IMAP_HOST", "imap.example.net")
+        monkeypatch.setenv("EQS_IMAP_USER", "eqs-alarme@example.net")
+        monkeypatch.setenv("EQS_IMAP_PASSWORD", "geheim-1234")
+        monkeypatch.setenv("EQS_AUTHSERV_ID", "mx.example.net")
+        monkeypatch.setenv("EQS_IMAP_PORT", "")  # leer heisst Standard
+        settings = MarketDataSettings()  # type: ignore[call-arg]
+        access = settings.eqs_access()
+        assert access is not None
+        assert (access.host, access.port, access.user, access.folder) == (
+            "imap.example.net",
+            993,
+            "eqs-alarme@example.net",
+            "INBOX",
+        )
+        assert access.authserv_id == "mx.example.net"
+        assert access.password.get_secret_value() == "geheim-1234"
+        assert "geheim-1234" not in repr(settings) and "geheim-1234" not in repr(access)
 
 
 class TestScoring:

@@ -21,6 +21,7 @@ from va_platform.service import service_main
 from ..adapters.bundesbank import BundesbankPrices
 from ..adapters.csv_universe import load_fallback
 from ..adapters.deka import DekaSource
+from ..adapters.eqs import EqsNews, ImapAccess
 from ..adapters.firds import FirdsSource
 from ..adapters.gdelt import GdeltNews
 from ..adapters.ishares import IsharesFunds, IsharesSource
@@ -195,17 +196,31 @@ def build_adapters(
         follow_coverage=portfolio_coverage(store, engine) if live else None,
         refresh_items=refresh_items(engine) if live else None,
         fetch_added=partial(fetch_added, store=store, fetch=fetch) if live else None,
-        news=news_collection(engine, gdelt=settings.news_gdelt) if live else None,
+        news=(
+            news_collection(engine, gdelt=settings.news_gdelt, eqs=settings.eqs_access())
+            if live
+            else None
+        ),
     )
 
 
-def news_collection(engine: Engine, *, gdelt: bool = True) -> Callable[[], NewsCollection]:
-    """D6.3: alle Quellen der News ueber die Abdeckung, die letzten 7 Tage: yfinance, seit D6.6
-    GDELT als Ersatzquelle fuer Aktien ohne Treffer (``NEWS_GDELT``)."""
-    store = PostgresNewsStore(engine)
+def news_providers(*, gdelt: bool = True, eqs: ImapAccess | None = None) -> list[NewsProvider]:
+    """Die Quellen der News in ihrer Reihenfolge: yfinance, seit D6.7 die EQS-Alarme im eigenen
+    Postfach (nur mit Zugang, ``EQS_IMAP_*``), zuletzt GDELT als Ersatzquelle (D6.6)."""
     providers: list[NewsProvider] = [YahooNews()]
+    if eqs is not None:
+        providers.append(EqsNews(eqs))
     if gdelt:
         providers.append(GdeltNews())
+    return providers
+
+
+def news_collection(
+    engine: Engine, *, gdelt: bool = True, eqs: ImapAccess | None = None
+) -> Callable[[], NewsCollection]:
+    """D6.3: alle Quellen der News ueber die Abdeckung, die letzten 7 Tage (``news_providers``)."""
+    store = PostgresNewsStore(engine)
+    providers = news_providers(gdelt=gdelt, eqs=eqs)
 
     def collect() -> NewsCollection:
         now = datetime.now(UTC)

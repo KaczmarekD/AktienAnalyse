@@ -4713,6 +4713,38 @@ Spezifikation: [depot/news.md](depot/news.md), Quellen:
 - **Test:** Adapter, der ein eigenes Postfach per IMAP nur liest; Mails von EQS ergeben Ad-hoc,
   Eigengeschäfte und Stimmrechte (`matched_by = disclosure`); Zugang aus Settings, nie im Log.
 - **Review:** `/code-review high`, `/security-review` (Zugangsdaten, fremde Mails).
+- **Umgesetzt (09.12.2026):** ohne Postfach des Users (Entscheidung 09.12.: Adapter mit
+  ausgedachten Mails nach Recherche, Zugang trägt der User später in die `.env` ein):
+  - `adapters.eqs` (`EqsNews`, `ReadOnlyImap`, `authenticated`, `parse_alert`), Reihenfolge
+    yfinance, EQS, GDELT (`entrypoints.service.news_providers`), Settings `EQS_IMAP_*` und
+    `EQS_AUTHSERV_ID` (alle vier oder keiner), docker-compose nur für market-data,
+    `.env.example`. Keine Migration (`provider` und `matched_by = disclosure` kennt die
+    Datenbank seit 0034).
+  - `normalize`: eine Zuordnung über die Mitteilung (`disclosure`) hat Konfidenz 1,0.
+  - Recherche 09.12.2026 (Präfixe, Fuß, ISIN bei Eigengeschäften und Stimmrechten, Links
+    `/news/<Art>/<Name>/<uuid>_<Sprache>`); offen sind Absender, Betreff und Links der
+    Alarm-Mails selbst, siehe [news.md](depot/news.md#quellen).
+  - Tests: `services/market-data/tests/test_news_eqs.py` (Mitteilungen je Art, Prüfung des
+    Absenders mit gefälschten und tieferen Köpfen, nur lesende Befehle, TLS, Postfach als
+    Fake, nichts Geheimes im Log), `tests/test_service_settings.py`, `tests/test_compose.py`.
+  - **Review (`/security-review`):** behoben, dass `policy.default` ein Wort nach RFC 2047 im
+    Absender des Umschlags (`smtp.mailfrom`, vom eigenen Anbieter übernommen) zu `dkim=pass
+    header.d=eqs-news.com` dekodierte und `_results` es dem Ergebnis von SPF zuschlug: Jeder
+    hätte eine Ad-hoc-Mitteilung fälschen können. Jetzt Köpfe wie empfangen (`raw_items`), `=?`
+    verworfen, Teile nach RFC 8601 mit Anführungszeichen und Kommentaren, Eigenschaften nur im
+    eigenen Teil, Unbekanntes verwirft den Kopf, doppelte Absender, Sender, Betreff und Datum
+    abgelehnt. Ebenso behoben: ein Link `https://evil.example\www.eqs-news.com/news/…` galt als
+    Link zu EQS (`urlsplit` sieht einen Host bei EQS, ein Browser `evil.example`); der Link wird
+    jetzt aus geprüftem Host und Pfad neu gebaut, `normalize` verwirft Links mit Backslash, Leer-
+    oder Steuerzeichen für alle Quellen.
+  - **Review (`/code-review high`):** behoben, dass Sperrwörter („account“, „profil“, „login“
+    …) auch die Schlagzeile im Link trafen, dass Stimmrechtsmitteilungen mit derselben
+    Schlagzeile am selben Tag zu einer zusammenfielen (`dedupe_key` nimmt bei `disclosure` die
+    Kennung), dass Leerzeilen eines HTML-Layouts die Kopfzeile aus den ersten 40 Zeilen
+    schoben, dass ein Satzzeichen am Link hing, dass „EQS News:“ als Präfix `EQS-News` galt und
+    dass eine unbekannte Sprache im Fuß die Sprache aus dem Link verdrängte. Bewusst nicht:
+    weitere Köpfe `Authentication-Results` unter dem obersten (siehe news.md).
+  - Offen: Abnahme mit echten Mails, Anzeige der in der Watchlist fehlenden Unternehmen.
 
 **Fertig, wenn:** ein Depot die News seiner Positionen zeigt (mit D6.5).
 

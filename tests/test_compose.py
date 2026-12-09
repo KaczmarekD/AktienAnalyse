@@ -551,6 +551,36 @@ class TestNasDefinition:
         assert env["DEPOT_GATEWAY_FINTS_PRODUCT_ID"] == ""
         assert env["DEPOT_GATEWAY_STATE_KEY"] == ""
 
+    def test_the_eqs_mailbox_only_for_market_data(self, tmp_path):
+        """D6.7: Das Postfach der EQS-Alarme liest nur market-data; ohne Werte in der .env bleibt
+        es aus (leer heisst Standard, also keins)."""
+        password = "eqs-postfach-passwort-1234"
+        env = (
+            (ROOT / ".env.example").read_text(encoding="utf-8")
+            + REAL_LOOKING_ENV
+            + "EQS_IMAP_HOST=imap.example.net\nEQS_IMAP_USER=eqs@example.net\n"
+            + f"EQS_IMAP_PASSWORD={password}\nEQS_AUTHSERV_ID=mx.example.net\n"
+        )
+        nas = _config(tmp_path, NAS, env=env)
+        market = nas["services"]["market-data"]["environment"]
+        assert market["EQS_IMAP_PASSWORD"] == password
+        assert (market["EQS_IMAP_HOST"], market["EQS_AUTHSERV_ID"]) == (
+            "imap.example.net",
+            "mx.example.net",
+        )
+        holders = {
+            name
+            for name, service in nas["services"].items()
+            for value in (service.get("environment") or {}).values()
+            if password in str(value) and "run" not in service.get("profiles", [])
+        }
+        assert holders == {"market-data"}
+
+    def test_the_eqs_mailbox_is_off_by_default(self, nas):
+        env = nas["services"]["market-data"]["environment"]
+        for name in ("EQS_IMAP_HOST", "EQS_IMAP_USER", "EQS_IMAP_PASSWORD", "EQS_AUTHSERV_ID"):
+            assert env[name] == "", name
+
     def test_the_fake_bank_never_on_the_nas(self, nas):
         """D9.3a: Die Testbank (``DEPOT_GATEWAY_FAKE_BANK``) gibt es nur in Tests, nie auf der
         NAS und nie im lokalen Stack: Ihre PIN steht im Code, ihre Bestaende sind erfunden."""

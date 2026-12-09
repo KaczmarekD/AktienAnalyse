@@ -154,6 +154,47 @@ class TestNormalize:
         [link] = entry.links
         assert link.confidence < 1.0
 
+    def test_a_disclosure_names_its_security_itself(self):
+        """D6.7: Eine Pflichtmitteilung nennt die ISIN selbst; die Zuordnung ist sicher, die
+        Meldung Hauptthema, auch wenn die Schlagzeile das Unternehmen anders nennt."""
+        raw = _raw(
+            title="Walldorfer Softwarehaus: Beispiel",
+            tickers=(),
+            kind="adhoc",
+            matched_by="disclosure",
+        )
+        entry = normalize(raw, provider="eqs", query=SAP, refs=REFS, fetched_at=FETCHED)
+        assert entry is not None
+        [link] = entry.links
+        assert (link.isin, link.matched_by, link.relevance, link.confidence) == (
+            SAP.isin,
+            "disclosure",
+            "main",
+            1.0,
+        )
+
+    def test_disclosures_with_the_same_headline_stay_apart(self):
+        """D6.7: Jede Stimmrechtsmitteilung einer Gesellschaft heisst gleich."""
+        first, second = (
+            normalize(
+                _raw(
+                    provider_id=pid,
+                    url=f"https://www.example.com/{pid}",
+                    tickers=(),
+                    kind="voting_rights",
+                    matched_by="disclosure",
+                ),
+                provider="eqs",
+                query=SAP,
+                refs=REFS,
+                fetched_at=FETCHED,
+            )
+            for pid in ("eqs:a", "eqs:b")
+        )
+        assert first is not None and second is not None
+        assert first.item.dedupe_key != second.item.dedupe_key
+        assert len(merge([first, second])) == 2
+
     def test_without_title_or_url_nothing(self):
         assert (
             normalize(_raw(title=" "), provider="yahoo", query=SAP, refs=REFS, fetched_at=FETCHED)
@@ -165,7 +206,18 @@ class TestNormalize:
         )
 
     @pytest.mark.parametrize(
-        "url", ["javascript:alert(1)", "data:text/html,x", "ftp://example.com/a", "//example.com"]
+        "url",
+        [
+            "javascript:alert(1)",
+            "data:text/html,x",
+            "ftp://example.com/a",
+            "//example.com",
+            # D6.7: Ein Browser liest den Backslash als „/“ und oeffnet evil.example
+            "https://evil.example\\www.example.com/a",
+            "https://www.exa mple.com/a",
+            "https://www.example.com/a\x00b",
+            "https:///nur-pfad",
+        ],
     )
     def test_only_links_into_the_web(self, url):
         """D6.4: ``javascript:`` oder ``data:`` aus einer Quelle kaemen sonst bis ins UI."""

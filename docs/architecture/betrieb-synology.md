@@ -192,6 +192,25 @@ Passwort, bricht Compose mit einem Hinweis wie „VA_WEB_PASSWORD in .env setzen
 Angaben für die Mail, startet `notification` nicht und nennt das Feld in
 `docker compose logs notification`.
 
+**Postfach der EQS-Alarme (optional, seit D6.7):** Ad-hoc-Mitteilungen, Eigengeschäfte und
+Stimmrechte kommen aus den Mail-Alarmen von EQS News. market-data liest dafür ein eigenes
+Postfach per IMAP über TLS und ändert darin nichts. Ohne die vier Werte bleibt die Quelle aus.
+1. Ein Postfach nur für die Alarme anlegen (IMAP mit TLS, Port 993; bei Gmail mit App-Passwort).
+2. Bei eqs-news.com ein kostenloses Konto anlegen, eine Watchlist mit den Aktien der Depots
+   pflegen und die Mail-Alarme an dieses Postfach einschalten.
+3. In der ersten Mail von EQS den Quelltext öffnen und den obersten Kopf
+   `Authentication-Results` lesen: Was vor dem ersten Semikolon steht, ist `EQS_AUTHSERV_ID`
+   (bei Gmail `mx.google.com`). Steht dort für die Domain von EQS weder `dkim=pass` noch
+   `dmarc=pass`, verwirft market-data die Mails. Der Anbieter muss beides in diesen obersten
+   Kopf schreiben; Microsoft 365 tut das nicht.
+4. In die `.env`: `EQS_IMAP_HOST`, `EQS_IMAP_USER`, `EQS_IMAP_PASSWORD`, `EQS_AUTHSERV_ID`, bei
+   Bedarf `EQS_IMAP_PORT` und `EQS_IMAP_FOLDER`. Nur market-data bekommt sie. Fehlt einer der
+   vier, startet market-data nicht und nennt die Felder. Dann `docker compose up -d market-data`.
+5. Nach dem nächsten News-Termin steht in `docker compose logs market-data` eine Zeile
+   „EQS-Alarme: … Mails, … ohne Prüfung als EQS, … nicht erkannt“. Sind alle „ohne Prüfung“,
+   stimmt `EQS_AUTHSERV_ID` nicht; sind alle „nicht erkannt“, passt der Aufbau der Mails nicht
+   zum Adapter (Abnahme von D6.7 offen, siehe [news.md](depot/news.md#quellen)).
+
 Sind die Pakete in GHCR privat, braucht die NAS einmalig `docker login ghcr.io` mit einem Token,
 das nur `read:packages` darf.
 
