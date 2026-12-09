@@ -247,6 +247,12 @@ def build_report(
         "net_debt_ebitda",
         "debt_to_equity",
         "earnings_stability",
+        # F2.5b: die Kennzahlen von "Standard" v2 (ADR-0011), Momentum nur fuer das Value-Trap-Flag
+        "net_share_issuance",
+        "f_score",
+        "operating_accruals",
+        "cfo_assets",
+        "momentum_12_1",
         "revenue_growth_5y",
         "eps_growth_5y",
         # F3.1: fundamentale Anker, nicht im Composite

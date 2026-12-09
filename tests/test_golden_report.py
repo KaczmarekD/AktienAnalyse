@@ -1,7 +1,8 @@
 """Golden-Master fuer die Samstags-Mail (Arbeitspaket P0.1).
 
 Eingefrorener Datensatz (``golden/input_fundamentals.json``) -> ``score()`` -> seit F3.1
-``add_anchors()`` wie im Handler -> ``build_report()``. HTML je Indexquelle und die Metadaten muessen byte-gleich
+``add_anchors()`` wie im Handler -> ``build_report()``. Seit F2.5b mit "Standard" v2 (ADR-0011),
+mit dem eine neue Installation rechnet. HTML je Indexquelle und die Metadaten muessen byte-gleich
 mit ``tests/golden/`` sein, die CSV inhaltlich gleich (Gleitkommazahlen mit
 Toleranz fuer die letzte Stelle) und im selben Format. Das ist das
 Sicherungsnetz fuer alle spaeteren Umbauten: Aendert sich die Mail ungewollt,
@@ -21,6 +22,7 @@ from datetime import date, datetime
 import pandas as pd
 import pytest
 
+from src.regression.replay import standard_v2_config
 from tests.conftest import GOLDEN_DIR
 from va_market_data.domain.universe import FALLBACK_SOURCE
 from va_notification.domain.report import ReportArtifacts, build_report
@@ -29,6 +31,8 @@ from va_scoring.domain.scoring import ScoringConfig, score
 
 GOLDEN_INPUT = GOLDEN_DIR / "input_fundamentals.json"
 FIXED_NOW = datetime(2026, 10, 3, 7, 30)
+# F2.5b: "Standard" v2 aus den Startwerten, wie bei einer neuen Installation
+CONFIG = standard_v2_config(ScoringConfig())
 
 # Jeder Zweig des Templates rund um die Indexquelle
 CASES: dict[str, dict[str, object]] = {
@@ -59,7 +63,7 @@ CASES: dict[str, dict[str, object]] = {
 def scored() -> pd.DataFrame:
     records = json.loads(GOLDEN_INPUT.read_text(encoding="utf-8"))
     # F3.1: Anker wie im Handler von scoring, damit die CSV der echten Mail entspricht
-    return add_anchors(score(pd.DataFrame(records), ScoringConfig()), ScoringConfig())
+    return add_anchors(score(pd.DataFrame(records), CONFIG), CONFIG)
 
 
 def _report(scored: pd.DataFrame, case: str) -> ReportArtifacts:
@@ -68,7 +72,7 @@ def _report(scored: pd.DataFrame, case: str) -> ReportArtifacts:
         top_n=5,
         bottom_n=3,
         version="0.0.0-golden",
-        profile="Standard v1",  # P2b.3: der Footer nennt das Profil
+        profile="Standard v2",  # P2b.3: der Footer nennt das Profil
         universe_size=8,
         now=FIXED_NOW,
         **CASES[case],  # type: ignore[arg-type]

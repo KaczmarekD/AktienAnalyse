@@ -1,9 +1,9 @@
 {
-  "subject": "[partial 7/8] DAX/MDAX Value-Screening 2026-10-03 - Top: Value Co",
+  "subject": "[partial 5/8] DAX/MDAX Value-Screening 2026-10-03 - Top: Value Co",
   "csv_filename": "value_ranking_20261003.csv",
   "top_count": 5,
   "bottom_count": 3,
-  "scored": 7,
-  "failed": 1,
+  "scored": 5,
+  "failed": 3,
   "universe_size": 8
 }
