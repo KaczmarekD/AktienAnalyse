@@ -24,6 +24,9 @@ MAX_TAX_RATE = 0.6
 ISSUANCE_LAG_DAYS = 365
 ISSUANCE_WINDOW_DAYS = 30
 ISSUANCE_MAX_AGE_DAYS = 120
+# Rueckfall auf die Bilanz (F2.5b): So weit duerfen die beiden Geschaeftsjahresenden
+# auseinanderliegen, damit es zwoelf Monate sind (kein Rumpfgeschaeftsjahr)
+ISSUANCE_FISCAL_GAP_DAYS = (330, 400)
 
 
 @dataclass(frozen=True)
@@ -394,6 +397,31 @@ def net_share_issuance(history: ShareHistory | None) -> float | None:
     return None if change is None else change - 1
 
 
+def net_share_issuance_from_years(
+    years: Sequence[FiscalYear], splits: Mapping[date, float]
+) -> float | None:
+    """Netto-Emission aus der Bilanz: Aktienanzahl am Geschaeftsjahresende gegen das Vorjahr.
+
+    Rueckfall, wenn die Reihe von Yahoo veraltet ist (F2.5b; am 09.12.2026 bei 61 von 90
+    Titeln). Die beiden Stichtage muessen zwoelf Monate auseinanderliegen
+    (``ISSUANCE_FISCAL_GAP_DAYS``). Liegt ein Split dazwischen, gibt es keinen Wert: Ob Yahoo
+    das Vorjahr schon angepasst hat, ist nicht zu erkennen.
+    """
+    if len(years) < 2:
+        return None
+    now, before = years[0], years[1]
+    if now.period_end is None or before.period_end is None:
+        return None
+    low, high = ISSUANCE_FISCAL_GAP_DAYS
+    if not low <= (now.period_end - before.period_end).days <= high:
+        return None
+    start, end = before.period_end, now.period_end
+    if any(start < day <= end for day, ratio in splits.items() if ratio > 0):
+        return None
+    change = safe_div(now.shares, before.shares)
+    return None if change is None else change - 1
+
+
 def _growth(history: Sequence[float | None]) -> float | None:
     values = _recent(history)
     return None if values is None else cagr(values)
@@ -415,7 +443,8 @@ def compute_metrics(
 ) -> Metrics:
     """Alle Kennzahlen eines Titels.
 
-    ``shares`` ist die Historie der Aktienanzahl fuer die Netto-Emission (F2.2).
+    ``shares`` ist die Historie der Aktienanzahl fuer die Netto-Emission (F2.2). Ist sie
+    veraltet oder fehlt, kommt die Netto-Emission aus der Bilanz (F2.5b).
 
     ``fx`` rechnet Berichts- in Handelswaehrung um (1.0 = gleich, ``None`` = unbekannt).
     Marktdaten sind in Handelswaehrung, Abschluesse in Berichtswaehrung (z. B. Qiagen:
@@ -456,6 +485,9 @@ def compute_metrics(
     buyback_yield = safe_div(abs(buybacks_t), mcap) if buybacks_t is not None else None
     # 0 % ist ein echter Wert (keine Dividende, keine Rueckkaeufe) - nur None, wenn beides fehlt
     yields = [v for v in (div_yield, buyback_yield) if v is not None]
+    issuance = net_share_issuance(shares)
+    if issuance is None:
+        issuance = net_share_issuance_from_years(s.years, shares.splits if shares else {})
 
     return Metrics(
         enterprise_value=enterprise_value,
@@ -466,7 +498,7 @@ def compute_metrics(
         dividend_yield=div_yield,
         buyback_yield=buyback_yield,
         shareholder_yield=sum(yields) if yields else None,
-        net_share_issuance=net_share_issuance(shares),
+        net_share_issuance=issuance,
         nopat_normalized=nopat_normalized(
             s.ebit_history,
             pretax=s.pretax_income,

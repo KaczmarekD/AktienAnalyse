@@ -24,6 +24,7 @@ from va_market_data.domain.metrics import (
     f_score,
     f_score_signals,
     net_share_issuance,
+    net_share_issuance_from_years,
     nopat_normalized,
     operating_accruals,
     roic,
@@ -457,6 +458,86 @@ class TestNetShareIssuance:
         )
         assert m.net_share_issuance == pytest.approx(-0.05)
         assert _metrics(StatementFigures()).net_share_issuance is None
+
+
+# F2.5b: Rueckfall auf die Bilanz, wenn die Reihe von Yahoo veraltet ist (am 09.12.2026 bei 61
+# von 90 Titeln, docs/research/f2-5-vergleich/bericht.md)
+_FY = date(2025, 12, 31)
+_FY_BEFORE = date(2024, 12, 31)
+
+
+def _balance(now: float | None, before: float | None, *, end=_FY, end_before=_FY_BEFORE):
+    return (
+        FiscalYear(shares=now, period_end=end),
+        FiscalYear(shares=before, period_end=end_before),
+    )
+
+
+class TestNetShareIssuanceFromBalanceSheet:
+    def test_year_end_against_prior_year(self):
+        assert net_share_issuance_from_years(_balance(95.0, 100.0), {}) == pytest.approx(-0.05)
+        assert net_share_issuance_from_years(_balance(110.0, 100.0), {}) == pytest.approx(0.10)
+
+    def test_needs_both_years_with_shares_and_date(self):
+        assert net_share_issuance_from_years(_balance(95.0, None), {}) is None
+        assert net_share_issuance_from_years(_balance(None, 100.0), {}) is None
+        assert net_share_issuance_from_years(_balance(95.0, 100.0)[:1], {}) is None
+        no_date = (FiscalYear(shares=95.0), FiscalYear(shares=100.0))
+        assert net_share_issuance_from_years(no_date, {}) is None
+
+    def test_short_fiscal_year_gives_none(self):
+        # Rumpfgeschaeftsjahr nach einer Umstellung: keine zwoelf Monate
+        years = _balance(95.0, 100.0, end_before=date(2025, 6, 30))
+        assert net_share_issuance_from_years(years, {}) is None
+
+    def test_split_between_the_year_ends_gives_none(self):
+        # Ob Yahoo das Vorjahr schon angepasst hat, ist nicht zu erkennen
+        assert (
+            net_share_issuance_from_years(_balance(200.0, 100.0), {date(2025, 6, 2): 2.0}) is None
+        )
+
+    def test_split_outside_the_year_does_not_matter(self):
+        splits = {date(2024, 6, 3): 2.0, date(2026, 3, 2): 2.0}
+        assert net_share_issuance_from_years(_balance(95.0, 100.0), splits) == pytest.approx(-0.05)
+
+    def test_fresh_series_wins(self):
+        shares = ShareHistory(counts={_YEAR_AGO: 100.0, _DAY: 95.0}, splits={}, as_of=_DAY)
+        m = compute_metrics(
+            StatementFigures(years=_balance(110.0, 100.0)),
+            MarketFigures(),
+            fx=1.0,
+            default_tax_rate=TAX,
+            shares=shares,
+        )
+        assert m.net_share_issuance == pytest.approx(-0.05)
+
+    def test_stale_series_falls_back_to_the_balance_sheet(self):
+        stale = ShareHistory(
+            counts={_YEAR_AGO: 100.0, _DAY: 95.0}, splits={}, as_of=_DAY + timedelta(days=200)
+        )
+        m = compute_metrics(
+            StatementFigures(years=_balance(110.0, 100.0)),
+            MarketFigures(),
+            fx=1.0,
+            default_tax_rate=TAX,
+            shares=stale,
+        )
+        assert m.net_share_issuance == pytest.approx(0.10)
+
+    def test_no_series_at_all_falls_back_too(self):
+        m = _metrics(StatementFigures(years=_balance(110.0, 100.0)))
+        assert m.net_share_issuance == pytest.approx(0.10)
+
+    def test_fallback_respects_splits_from_the_price_history(self):
+        stale = ShareHistory(counts={}, splits={date(2025, 6, 2): 2.0}, as_of=_DAY)
+        m = compute_metrics(
+            StatementFigures(years=_balance(200.0, 100.0)),
+            MarketFigures(),
+            fx=1.0,
+            default_tax_rate=TAX,
+            shares=stale,
+        )
+        assert m.net_share_issuance is None
 
 
 # --- F3.1 (ADR-0011, Punkt 6): Grundlage des Ertragskraftwerts ----------------------------------
