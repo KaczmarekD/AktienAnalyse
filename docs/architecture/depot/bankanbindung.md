@@ -544,7 +544,7 @@ D9.3c) und den Verlauf des Depots.
   20 Sekunden (`SYNC_ENVIRONMENT.takeoverMs`), nach einem neueren Stand von der Bank und zeigt
   dessen Abgleich zum vorigen (neu, geändert, entfallen, gleich). Kommt keiner, sagt er es:
   portfolio übernimmt einen Bestand nur, wenn es jede Zeile erkennt, und schreibt den Grund nur
-  ins Log (offen aus D9.3b). Antwortet der Verlauf nie (oder hängt eine Anfrage über die Frist
+  ins Log (offen aus D9.3b, vermerkt als D9.6). Antwortet der Verlauf nie (oder hängt eine Anfrage über die Frist
   hinaus), sagt er, dass die Depots nicht erreichbar sind. Nennt die Bank das verknüpfte
   Depotkonto nicht, wartet er nicht. Solange er wartet, schließt er nicht; danach lädt die Seite
   das Depot neu.

@@ -554,7 +554,7 @@ Verrechnungskonten, die kein anderes Depot als Kasse hat; bei einer Verknüpfung
 `SyncDialog` mit `depot`. Der liest vor dem Abruf den letzten Depotstand aus dem Verlauf, wartet
 danach im Takt bis `takeoverMs` (20 s) auf einen neueren von der Bank (schließt so lange nicht)
 und zeigt den Abgleich (neu, geändert, entfallen, gleich), dass keiner kam oder dass die Depots
-nicht erreichbar waren.
+nicht erreichbar waren. Warum kein neuer Stand kam, sagt er noch nicht (offen als D9.6).
 
 **Gestaltung des UI nach dem Styleguide** ([docs/architecture/styleguide.md](docs/architecture/styleguide.md)):
 Farben nur aus `--mat-sys-*`, ihre Werte stehen allein in der Papier-Palette

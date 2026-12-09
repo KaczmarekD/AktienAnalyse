@@ -5719,4 +5719,16 @@ Geschnitten am 06.12.2026 in fünf Pakete. Jedes Paket bekommt `/code-review hig
     Verzeichnis vor dem Dialog anlegen, eine leere Produktnummer in der Umgebung gilt als nicht
     gesetzt. `/security-review` ohne Befund.
 
+**D9.6 Grund bei abgelehnten Zeilen eines Bankabrufs** (offen, vermerkt am 09.12.2026, noch
+nicht geschnitten)
+- **Ausgangslage:** portfolio übernimmt einen Bestand aus dem Abruf nur, wenn es jede Zeile
+  erkennt (D9.3b), und schreibt den Grund nur ins Log. Der `SyncDialog` sagt dann nur, dass kein
+  neuer Depotstand kam (D9.4b); der Nutzer erfährt nicht, welche Zeile warum fehlt.
+- **Ziel:** Je Abruf sieht der Nutzer, welche Zeilen warum nicht übernommen wurden, im Dialog und
+  im Bereich „Bank“ des Depots; im Log weiter nur IDs und Zahlen. Hilft bei der Abnahme an der
+  DKB (D9.5b), wenn die echte Aufstellung Zeilen enthält, die portfolio nicht erkennt.
+- **Vor dem Start schneiden:** wo die Rückmeldung entsteht und gespeichert wird (Event an
+  `user:<id>`, Ergebnis je Abruf in portfolio), ob dafür eine Migration nötig ist (dann mit
+  Track F abstimmen) und wie lange sie gilt.
+
 **Fertig, wenn:** ein Abruf mit Freigabe in der DKB-App einen Depotstand erzeugt (D9.5).

@@ -352,6 +352,7 @@ Spezifikation: [depot/README.md](depot/README.md). Details:
   - [ ] D9.5 Spike und Abnahme an der DKB (Produktnummer, User am Gerät)
     - [x] D9.5a Spike-Werkzeug mit Anonymisierung (`3aee88e`; `python -m va_depot_gateway.spike` im Terminal des Users, getestet gegen die nachgebildete Bank; keine Migration, keine Änderung an API, Events oder `nats.conf`; NAS: nichts zu tun)
     - [ ] D9.5b Spike und Abnahme an der DKB (Produktnummer, User am Gerät)
+  - [ ] D9.6 Grund bei abgelehnten Zeilen eines Bankabrufs (offen aus D9.3b, vermerkt am 09.12.2026, noch nicht geschnitten: portfolio übernimmt einen Bestand nur, wenn es jede Zeile erkennt, und schreibt den Grund nur ins Log; der Dialog sagt nur, dass kein neuer Depotstand kam. Danach sieht der Nutzer, welche Zeilen warum fehlen; hilft bei der Abnahme an der DKB)
 - [ ] NAS (du): HTTPS einrichten (mit D1), neue Passwörter der Rollen in die `.env` (je Stufe)
 
 **Fertig, wenn:** Nutzer ihre Depots angelegt haben, Analyse, Hinweise, News und Berichte darauf
