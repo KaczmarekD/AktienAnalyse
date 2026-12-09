@@ -2917,11 +2917,11 @@ Aus dem Gesamt-Review am 19.10.2026 entstanden.
 
 #### F2.5 Standardprofil v2 aktivieren
 
-- **Voraussetzung:** F2.1 bis F2.4. Dazu ein echter Abruf mit dem Code ab F2.3 von der NAS
-  (entschieden am 26.11.2026): Die gespeicherten Wochen haben weder F-Score, Accruals,
-  Netto-Emission noch Momentum. Nach der Umstellung exportiert `make regression-export` den
-  ersten Lauf ([Runbook, Schritt 10](betrieb-synology.md#umstellung-vom-batch-mit-cron-einmalig)),
-  die Datei kommt unter `tests/fixtures/replay/`.
+- **Voraussetzung:** F2.1 bis F2.4. Dazu ein echter Abruf mit dem Code ab F2.3: Die
+  gespeicherten Wochen haben weder F-Score, Accruals, Netto-Emission noch Momentum. Geplant war
+  ein Abruf auf der NAS (26.11.2026). Seit 09.12.2026 reicht ein Abruf auf dem Entwicklungsrechner
+  (`make local-up`/`local-run`, Export mit `python -m src.regression --export`), denn Code und
+  Quellen sind dieselben. Die Datei kommt unter `tests/fixtures/replay/`.
 - **Test:**
   - Die Version 2 des Profils „Standard“ enthält die Werte aus ADR-0011.
   - Ein Rescore mit v1 reproduziert das alte Ranking.
@@ -2938,8 +2938,8 @@ Aus dem Gesamt-Review am 19.10.2026 entstanden.
   Vergleich auf dem NAS-Export und deiner Abnahme.
   - **F2.5a, ohne Daten von der NAS:** die Parameter von v2, die Seed-Migration, die Replay-Regression
     mit der Konfiguration des Laufs und die Spalte „Abdeckung“.
-  - **F2.5b, mit dem NAS-Export:** Fixture, E2E-Test, Golden-Mail mit v2, frische Datenbanken mit v2,
-    der Vergleich v1/v2 und CLAUDE.md. Auf den gespeicherten Wochen gäbe v2 keinem Titel einen
+  - **F2.5b, mit einem echten Abruf:** Fixture, E2E-Test, Golden-Mail mit v2, frische Datenbanken
+    mit v2, der Vergleich v1/v2 und CLAUDE.md. Auf den gespeicherten Wochen gäbe v2 keinem Titel einen
     Composite: Es fehlen F-Score, Accruals und CFO/Bilanzsumme, damit liegen höchstens 2 von 5
     Quality-Faktoren vor, nötig sind 3.
 - **F2.5a vorgezogen gemergt (07.12.2026, Entscheidung des Users):** F2.5a kommt vor F2.5b auf
@@ -2974,15 +2974,38 @@ Aus dem Gesamt-Review am 19.10.2026 entstanden.
     Top und Flop die Spalte „Abdeckung“ (etwa „7/9“). Die CSV bekommt nach `quality_score` zwei
     Zahlenspalten `factors_present` und `factors_active`, denn Excel liest „7/9“ als Datum. Die
     Golden-Files werden dafür bewusst erneuert, noch mit v1.
-- **Offen für F2.5b:**
-  - v2 auf der NAS aktivieren: nach dem Vergleich und deiner Abnahme im UI, nicht per Migration.
-  - Fixture des NAS-Laufs unter `tests/fixtures/replay/`, `E2E_FIXTURE` darauf umstellen.
-  - Frische Datenbanken (E2E, neue Installation): Der erste Lauf legt v1 aus den ENV-Werten an,
-    dazu v2, und aktiviert v2. Sonst rechnete eine neue Installation still mit der alten
-    Methodik. Der E2E-Test rechnet seine Erwartung dann mit den Parametern des aktiven Profils aus
-    der Fixture nach.
-  - Golden-Mail mit v2: Die Eingabe bekommt die neuen Kennzahlen der acht Titel aus dem NAS-Export.
-  - Vergleich der Top- und Flop-Listen v1/v2, Abnahme, Methodik-Abschnitt in CLAUDE.md.
+- **Festgelegt für F2.5b (09.12.2026):**
+  - **Abruf:** lokal am 09.12.2026, Fixture `tests/fixtures/replay/2026-12-09_scoring-run-1.json`.
+    Er fand zwei Fehler in den Daten, beide in F2.5b behoben:
+    - Yahoo liefert „Total Revenue“ nicht mehr, nur „Operating Revenue“. Ohne Fix fehlten
+      Umsatz, Margen und F-Score bei allen 90 Titeln, auch mit v1. `FIELD_MAP["revenue"]` kennt
+      die neue Zeile, „Total Revenue“ behält den Vorrang. Einzeln auch auf
+      `feat/fix-umsatz-operating-revenue`.
+    - Die Aktienzahlen von Yahoo sind bei 61 von 90 Titeln älter als 120 Tage. Die
+      Netto-Emission fehlte deshalb meist, v2 hätte nur 65 Titel bewertet. Entscheidung des Users:
+      Rückfall auf die Bilanz (`net_share_issuance_from_years`), Aktienzahl am letzten
+      Geschäftsjahresende gegen das Vorjahr, Stichtage 330 bis 400 Tage auseinander, kein Wert
+      bei einem Split dazwischen. Danach 89 von 90 Titeln, ohne Migration.
+  - **Neue Installation:** `ScoringRepository.ensure_profile(successors=)` legt nach v1 aus den
+    ENV-Werten v2 an (`standard_v2()` auf v1, `parent_version` 1, Kommentar wie die Migration)
+    und aktiviert die neueste. `PostgresScoringStore.ensure_default_profile` übergibt v2. Eine
+    bestehende Installation bekommt v2 weiter über `0037` und schaltet es im UI ein.
+  - **Tests:** Erwartungen mit v2 rechnet `standard_v2_config()` (`src.regression.replay`) aus,
+    für den E2E-Test (`E2E_FIXTURE` auf der neuen Fixture, Mail „Standard v2“), den DB-Test einer
+    neuen Installation, den Golden-Master und den Vergleich. Tests, die Profil-Befehle auf v1
+    prüfen, legen eine Installation von vorher an (`seed_standard_v1`). Die NATS-Tests laufen
+    mit der neuen Fixture.
+  - **Golden-Mail:** Die acht ausgedachten Titel bekommen Branche, Netto-Emission, F-Score,
+    Accruals, CFO/Bilanzsumme und Momentum. LEV.DE steht als Immobilienwert unter der
+    Branchenregel im Abschnitt „Finanzwerte“, LOSS.DE hat ohne positive Multiples keinen
+    Value-Score. Bewertet werden 5 statt 7 Titel.
+  - **CSV:** Nach `earnings_stability` kommen `net_share_issuance`, `f_score`,
+    `operating_accruals`, `cfo_assets` und `momentum_12_1`. Sonst wären die Faktoren von v2 in der
+    CSV nicht nachvollziehbar. Neue Spalten sind für die Replay-Regression keine Abweichung.
+  - **Vergleich:** [Bericht](../research/f2-5-vergleich/bericht.md) mit Skript. 72 statt 88 Titel
+    mit Composite, 9 gemeinsame in den Top 20, Rangkorrelation 0,67, kein Value-Trap-Flag in v2.
+- **Offen für F2.5b:** deine Abnahme des Vergleichs, danach Merge. Auf der NAS schaltest du v2
+  nach dem Merge im UI ein, nicht per Migration.
 
 #### F3.1 Ertragskraftwert und implizites Wachstum
 

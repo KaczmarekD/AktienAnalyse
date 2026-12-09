@@ -367,21 +367,26 @@ App-Image enthält außerdem Migration, Regression und Altdaten-Import. Einen Cr
 
 ## Methodik-Entscheidungen
 
-> **Stand der Entscheidungen (06.11.2026):**
+> **Stand der Entscheidungen (09.12.2026):**
 > - ADR-0010 (`docs/adr/`) beschließt, zusätzlich Konsensschätzungen, Quartalsabschlüsse,
 >   Aktienanzahl und Kurse zu speichern (Track F1). Das ist ohne Einfluss auf das Ranking.
-> - ADR-0011 ist seit 06.11.2026 angenommen: neue Faktoren, Momentum im Value-Trap-Flag,
->   Branchenregeln für Banken, Versicherer, „Capital Markets“ und Immobilien
->   ([Vorprüfung](docs/research/adr-0011-vorpruefung/bericht.md)). Umgesetzt wird in Track
->   F2/F3, alles zunächst abgeschaltet.
+> - ADR-0011 ist seit 06.11.2026 angenommen und mit F2.1 bis F2.5 umgesetzt: neue Faktoren,
+>   Momentum im Value-Trap-Flag, Branchenregeln für Banken, Versicherer, „Capital Markets“ und
+>   Immobilien ([Vorprüfung](docs/research/adr-0011-vorpruefung/bericht.md),
+>   [Vergleich v1/v2](docs/research/f2-5-vergleich/bericht.md)). Das ist das Profil „Standard“ v2.
 >
-> Bis F2.5 das Profil v2 aktiviert, gilt die Methodik unten unverändert. Grundlage ist
-> die Recherche unter `docs/research/fundamentalanalyse-sota/`.
+> Grundlage ist die Recherche unter `docs/research/fundamentalanalyse-sota/`.
 
-**Scoring-Profile (ADR-0009, seit P2b.3):** Gewichte und Schwellen kommen aus dem aktiven Profil
-in der Datenbank (`ScoringProfileParams` in `va_scoring.domain.profile`). Die Werte unten sind
-dessen Standardwerte und die des Profils „Standard“ v1, das der erste Lauf aus den ENV-Werten
-anlegt. Jeder Bewertungslauf speichert seine Profil-Version, die Mail nennt sie im Footer.
+**Scoring-Profile (ADR-0009, seit P2b.3):** Faktoren, Gewichte und Schwellen kommen aus dem
+aktiven Profil in der Datenbank (`ScoringProfileParams` in `va_scoring.domain.profile`). Jeder
+Bewertungslauf speichert seine Profil-Version, die Mail nennt sie im Footer.
+- „Standard“ v1 hat die Startwerte aus ENV und die Methodik vor ADR-0011. Das sind auch die
+  Standardwerte von `ScoringProfileParams`.
+- „Standard“ v2 (F2.5, `standard_v2()`) übernimmt Gewichte und Schwellen von v1 und setzt
+  Faktoren und Regeln aus ADR-0011.
+- Eine neue Installation legt beim ersten Lauf v1 und v2 an und rechnet mit v2 (seit F2.5b).
+  Eine bestehende bekommt v2 über die Migration `0037` und schaltet es im UI ein. Zurück heißt:
+  v1 aktivieren.
 
 **Composite = 0.6 × Value + 0.4 × Quality** – die Quality-Komponente
 existiert primär, um klassische *Value Traps* zu unterdrücken (vgl.
@@ -389,25 +394,39 @@ Asness/Frazzini/Pedersen, "Quality Minus Junk"). Reines Value-Investing
 kauft die billigsten Aktien – die sind meistens berechtigt billig.
 Deshalb gibt es einen Composite **nur mit beiden Teilscores** (M1, 30.10.2026). Fehlt einer,
 bleibt der Titel ohne Composite am Ende der CSV und fehlt in Top- und Flop-Liste. Sonst stünde
-ein Titel ohne Quality-Daten besser da als einer mit mittelmäßiger Quality. Heute betrifft das
-Banken wie Deutsche Bank und Commerzbank, denen ROIC, operative Marge und Net Debt/EBITDA fehlen.
-Bei gleichem oder fehlendem Composite entscheidet das Symbol über die Reihenfolge, damit der Rang
-nicht von der Reihenfolge der Eingabe abhängt.
+ein Titel ohne Quality-Daten besser da als einer mit mittelmäßiger Quality. Ein Teilscore
+braucht mindestens die Hälfte seiner Faktoren (`min_value_factor_share`,
+`min_quality_factor_share`), mindestens zwei. In v2 sind das 2 von 3 Value- und 3 von 5
+Quality-Faktoren. Bei gleichem oder fehlendem Composite entscheidet das Symbol über die
+Reihenfolge, damit der Rang nicht von der Reihenfolge der Eingabe abhängt.
 
-**Value-Faktoren** (alle als Perzentilrang, niedriger Multiple = besser):
-EV/EBIT (kapitalstruktur-neutral, Greenblatt-Logik), P/B, P/FCF (FCF ist
-schwerer zu manipulieren als E), Shareholder Yield = Div + Buybacks (hoch
-= besser). PE bewusst nicht im Composite, weil zu volatil und durch
-Einmaleffekte verzerrt.
+**Value-Faktoren in v2** (Perzentilrang, niedriger = besser): EV/EBIT (kapitalstruktur-neutral,
+Greenblatt-Logik), P/FCF (FCF ist schwerer zu manipulieren als E) und die Netto-Aktienemission
+(Veränderung der Aktienzahl über ein Jahr, negativ heißt zurückgekauft). Die Netto-Emission
+kommt aus der Aktienreihe von Yahoo, wenn deren jüngster Wert höchstens 120 Tage alt ist. Sonst
+kommt sie aus der Bilanz: Aktienzahl am letzten Geschäftsjahresende gegen das Vorjahr, ohne
+Wert bei einem Split dazwischen (F2.5b, Yahoo-Reihen sind oft Monate alt). PE bewusst nicht im
+Composite, weil zu volatil und durch Einmaleffekte verzerrt. v1 rechnete mit EV/EBIT, P/B, P/FCF
+und Shareholder Yield (Div + Buybacks, hoch = besser).
 
-**Quality-Faktoren**: ROIC, FCF-Marge, Operating Margin, Net Debt/EBITDA
-(invertiert), Earnings Stability (1 − min(σ/μ, 1) des Net Income über die letzten
+**Quality-Faktoren in v2**: ROIC, FCF-Marge, Piotroski-F-Score (0 bis 9), Operating Accruals
+((Jahresüberschuss − operativer Cashflow) / durchschnittliche Bilanzsumme, niedriger = besser)
+und CFO/Bilanzsumme. v1 rechnete mit ROIC, FCF-Marge, Operating Margin, Net Debt/EBITDA
+(invertiert) und Earnings Stability (1 − min(σ/μ, 1) des Net Income über die letzten
 5 Geschäftsjahre, davon mindestens 4 gültige; σ ist die Standardabweichung der
-Grundgesamtheit, μ der Mittelwert der *Beträge*).
+Grundgesamtheit, μ der Mittelwert der *Beträge*). Alle Kennzahlen beider Profile stehen weiter in
+der CSV.
 ROIC nutzt die *effektive* Steuerquote pro Unternehmen, wenn Pretax und
 Tax Expense vorhanden sind – Fallback ist `DEFAULT_TAX_RATE=0.27`
 (deutsche Durchschnittssteuerlast). Begrenzt auf [0, 0.6], um Ausreißer
 durch Verlust-Quartale zu kappen.
+
+**Branchenregel** (F2.4, in v2 an): Für Titel, deren Yahoo-Branche mit `Banks`, `Insurance`,
+`Capital Markets`, `Real Estate` oder `REIT` beginnt, zählen EV/EBIT, P/FCF, Margen, ROIC,
+Net Debt/EBITDA und die Bilanzqualität nicht (`INDUSTRY_RULE_EXCLUDED`). Sie bekommen in v2 keinen
+Composite und stehen im Abschnitt
+„Finanzwerte“ der Mail mit ROE (KBV / KGV) und gerechtfertigtem KBV ((ROE − g) / (r − g)). Ein Rang
+innerhalb der Branche wird nicht berechnet.
 
 **Negative Bewertungs-Multiples werden aus dem Value-Ranking
 ausgeschlossen**, nicht mit 0 bestraft. Sonst sähen Pleitekandidaten mit
@@ -422,7 +441,7 @@ Liquidität für einen Privatanleger ohnehin grenzwertig ist.
 **Value-Trap-Flag** bei oberem Value-Quartil (≥0.70) und unterem
 Quality-Quartil (≤0.30). Die Werte sind bewusst weicher als die exakten
 0.75/0.25-Quartil-Grenzen, damit auch borderline-Fälle gefangen werden.
-Seit F2.3 gibt es eine zweite Regel (`trap_momentum_rule`, im Profil v1 aus): billig,
+Seit F2.3 gibt es eine zweite Regel (`trap_momentum_rule`, in v1 aus, in v2 an): billig,
 Momentum-Rang ≤ 0,30 und F-Score ≤ 3, also ein fallendes Messer ohne fundamentale Stütze.
 `value_trap_reason` hält fest, welche Regel das Flag gesetzt hat („quality“ hat Vorrang vor
 „momentum“). Das 12-1-Momentum (`MarketData.momentum_12_1`) rechnet market-data aus `close`
@@ -693,8 +712,9 @@ aktuellen, teils nachträglich korrigierten Stand und maximal 4 Geschäftsjahre.
   Abfrage „Stand zu Datum X“ über `get_statements_as_of`).
 - Scoring-Profile (ADR-0009, seit P2b.1) liegen in `scoring.profile`, `profile_version` und
   `profile_activation`, alle nur zum Anfügen. Aktiv ist die jüngste Aktivierung. Der Handler
-  von scoring legt beim ersten Bewertungslauf „Standard“ aus den ENV-Werten an
-  (`StoredProfile`) und rechnet seit P2b.3 immer mit der aktiven Version.
+  von scoring legt beim ersten Bewertungslauf „Standard“ v1 aus den ENV-Werten an, seit F2.5b
+  dazu v2, und aktiviert v2 (`StoredProfile`). Er rechnet seit P2b.3 immer mit der aktiven
+  Version.
   `scoring_run.profile_id`/`profile_version` halten fest, welche das war.
 - Outbox und Inbox (P4.2, Migration `0009`): Jedes Schema hat `outbox` und `inbox`. Die Modelle
   legt der Besitzer mit `OutboxMixin`/`InboxMixin` an (`ScoringOutbox` usw.), die Logik steht in

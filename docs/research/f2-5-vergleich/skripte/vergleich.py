@@ -18,12 +18,7 @@ from typing import TYPE_CHECKING
 sys.path.insert(0, str(Path(__file__).resolve().parents[4]))
 
 from src.regression.case import ReplayCase
-from src.regression.replay import replay, run_config
-from va_scoring.domain.profile import (
-    ScoringProfileParams,
-    profile_params,
-    standard_v2,
-)
+from src.regression.replay import replay, run_config, standard_v2_config
 from va_scoring.domain.scoring import ScoringConfig
 
 if TYPE_CHECKING:
@@ -66,7 +61,7 @@ def main(path: Path) -> None:
         sys.stdout.reconfigure(encoding="utf-8")
     case = ReplayCase.from_json(path.read_text(encoding="utf-8"))
     cfg_v1 = run_config(case, ScoringConfig())
-    cfg_v2 = ScoringProfileParams.model_validate(standard_v2(profile_params(cfg_v1))).to_config()
+    cfg_v2 = standard_v2_config(cfg_v1)
     v1, v2 = (_ranked(replay(case, cfg).scores) for cfg in (cfg_v1, cfg_v2))
     names = case.snapshots.set_index("symbol")["name"]
     snaps = case.snapshots.set_index("symbol")
@@ -115,8 +110,8 @@ def main(path: Path) -> None:
         )
     print(_table(["Rang", "v1", "v2"], rows))
 
-    print(f"\n## Flop {FLOP_N}\n")
-    tail1, tail2 = list(v1.index[-FLOP_N:]), list(v2.index[-FLOP_N:])
+    print(f"\n## Flop {FLOP_N} (Platz 1 ist der schlechteste)\n")
+    tail1, tail2 = list(v1.index[::-1][:FLOP_N]), list(v2.index[::-1][:FLOP_N])
     print(
         _table(
             ["", "v1", "v2"],
