@@ -36,6 +36,13 @@ export const routes: Routes = [
     loadComponent: () => import('./reports/reports-page').then((m) => m.ReportsPage),
   },
   {
+    // D9.4a: Bankverbindungen, nur mit echter Sitzung wie die Depots
+    path: 'bank',
+    title: 'Bankverbindungen · Value-Analyzer',
+    canActivate: [ownerGuard],
+    loadComponent: () => import('./bank/bank-page').then((m) => m.BankPage),
+  },
+  {
     path: 'ranking',
     title: 'Ranking · Value-Analyzer',
     canActivate: [authGuard],

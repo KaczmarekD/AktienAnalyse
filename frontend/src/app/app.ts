@@ -52,6 +52,15 @@ const REPORTS: NavItem = {
   also: [],
 };
 
+/** D9.4a: nur mit echter Sitzung; Bankverbindungen gehören einer Person */
+const BANK: NavItem = {
+  path: '/bank',
+  label: 'Banken',
+  icon: 'account_balance',
+  tip: CONTROLS['nav.bank'],
+  also: [],
+};
+
 /** D1.4: nur für Admins mit echter Sitzung */
 const USERS: NavItem = {
   path: '/admin/users',
@@ -98,7 +107,7 @@ export class App {
     if (!auth.ready() || (auth.required() && !auth.user())) {
       return [];
     }
-    const items = auth.user() ? [DEPOTS, REPORTS, ...NAV] : [...NAV];
+    const items = auth.user() ? [DEPOTS, REPORTS, BANK, ...NAV] : [...NAV];
     return auth.canManageUsers() ? [...items, USERS] : items;
   });
 
@@ -116,7 +125,7 @@ export class App {
   /** Der Bereich der aktuellen Route; er ist in der Navigation markiert. */
   protected readonly section = computed(() => {
     const url = this.url();
-    return [DEPOTS, REPORTS, ...NAV, USERS].find((item) =>
+    return [DEPOTS, REPORTS, BANK, ...NAV, USERS].find((item) =>
       [item.path, ...item.also].some((path) => belongsTo(url, path)),
     )?.path;
   });

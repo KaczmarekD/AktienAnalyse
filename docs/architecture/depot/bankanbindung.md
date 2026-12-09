@@ -21,7 +21,9 @@
 > [unten](#stand-d92-fints-adapter-ohne-bank)), der Abruf in depot-gateway und web-api mit der
 > Testbank (D9.3a, Migration 0042, [unten](#stand-d93a-abruf-in-depot-gateway-und-web-api)), das
 > Verknüpfen mit Depotständen aus dem Abruf (D9.3b, Migration 0043) und die Kasse vom
-> Verrechnungskonto (D9.3c, ohne Migration; beide [unten](#datenmodell-schema-bank)).
+> Verrechnungskonto (D9.3c, ohne Migration; beide [unten](#datenmodell-schema-bank)), die Seite
+> „Bankverbindungen“ mit dem Abruf im UI und E2E mit der Testbank (D9.4a,
+> [unten](#stand-d94a-bankverbindungen-und-abruf-im-ui)).
 >
 > **Schnitt vom 06.12.2026 (D9):** fünf Pakete
 > ([Implementierungsplan](../implementierungsplan.md#stufe-d9--dkb-über-fints-)). Verbindungen,
@@ -471,8 +473,9 @@ UI ─ POST /depots/{id}/import (If-Match, dieselbe Datei) ─► … ─ …sta
   das Sitzungs-Cookie nur über HTTPS. Ohne den Schalter startet ein Abruf nur bei der Testbank,
   bei einer anderen Bank ist er 403.
 - **Testbank:** `va_depot_gateway.adapters.fake.FakeBankSource`, Quelle `fake-bank`, nur mit
-  `DEPOT_GATEWAY_FAKE_BANK=true` und Schlüssel. Keine Compose-Datei setzt den Schalter, ein Test
-  prüft das. PIN und TAN stehen im Code. Die Endung des Anmeldenamens wählt den Weg: `-tan` ist
+  `DEPOT_GATEWAY_FAKE_BANK=true` und Schlüssel. Den Schalter setzt seit D9.4a nur der
+  Wegwerf-Stack (`docker-compose.e2e.yml`, Schlüssel `BANK_STATE_KEY` in `docker/e2e.env`), nie
+  `docker-compose.yml` oder der lokale Stack; ein Test prüft das. PIN und TAN stehen im Code. Die Endung des Anmeldenamens wählt den Weg: `-tan` ist
   chipTAN mit TAN, `-manual` die App ohne Nachfragen, sonst die App mit Nachfragen. Sie liefert
   zwei Depots mit drei Positionen.
 - **Löschen:** `bank.erase_user` (von Migration 0042 neu angelegt) löscht auch `sync_event` und
@@ -481,6 +484,36 @@ UI ─ POST /depots/{id}/import (If-Match, dieselbe Datei) ─► … ─ …sta
   echten Dienst, über NATS und Postgres. Danach sucht der Test PIN, TAN und Depotnummer in
   Datenbank, Stream, Fortschritt, Antworten und Log, den Anmeldenamen im Log. Spans tragen nur
   Typ und ID eines Events, keine Inhalte.
+
+### Stand D9.4a: Bankverbindungen und Abruf im UI
+
+- **Seite** `/bank` („Banken“ in der Leiste, nur mit echter Sitzung, `ownerGuard`,
+  `frontend/src/app/bank/`): je Verbindung eine Karte mit Name, Bank, Anmeldename, Status und den
+  Konten (`BankAccounts`, `GET …/{id}/accounts`, nur maskiert, Art Depotkonto oder
+  Verrechnungskonto). Anlegen und Umbenennen im `ConnectionDialog` (nur Quellen mit `kind`
+  `bank`), Beenden mit Rückfrage. Ohne angebotene Bank ist „Neue Verbindung“ aus. Auf der Seite,
+  in jeder Karte und im Abruf steht „Nur lesender Zugriff. Dieses System kann keine Aufträge
+  erteilen.“
+- **Abruf** im `SyncDialog` je Verbindung. Die PIN steht in einem Passwortfeld mit
+  `autocomplete="off"`, nur in einem sicheren Kontext (HTTPS oder localhost). Der Dialog liest
+  sie beim Abschicken aus dem Feld, leert es sofort und hält sie in keinem Signal. Danach zeigt
+  er den Stand: verbinden, Freigabe in der App mit Countdown (die Frist der Bank, höchstens fünf
+  Minuten ab der ersten Anzeige, `SCA_TIMEOUT`), ohne Nachfragen der Knopf „Freigegeben“, bei
+  chipTAN Text, Bild und TAN-Feld (ebenso geleert); auf dieselbe Freigabe antwortet er nur
+  einmal. Am Ende stehen die Konten des Abrufs oder der Grund. Solange der Abruf läuft, schließt
+  nur „Abbrechen“ den Dialog, antwortet der Server nicht, auch „Schließen“; Escape und ein Klick
+  daneben geben danach den Stand zurück wie „Schließen“. Verschwindet der Dialog mitten im Abruf
+  (Navigation), bricht er ihn ab; endet die Sitzung (401), schließt er sich. Den Stand holt er
+  alle zwei Sekunden (`GET /bank/syncs/{id}`); meldet der WebSocket `bank.sync.progressed`,
+  sofort.
+- **WebSocket:** Der `AuthStore` gibt dem `RealtimeService` mit Sitzung das Topic `user:<id>`
+  (ändert es sich, verbindet er neu), nur mit Sitzungspflicht: Ohne sie ist der WebSocket
+  `LAN_USER`, ein `user:<id>` wäre fremd und der Server lehnte das ganze Abo ab. Der `LiveStore` merkt sich je Abruf Zustand und Zeitpunkt
+  (`bankSyncs`).
+- **E2E** (`frontend/e2e/bank.spec.ts`): Verbindung zur Testbank anlegen, mit PIN abrufen,
+  Freigabe abwarten, die drei Konten maskiert sehen; axe hell und dunkel auf der Seite und im
+  Dialog; die PIN steht in keiner Antwort der API, keiner Nachricht des WebSockets und keiner
+  Meldung der Konsole.
 
 ### Datenmodell (Schema `bank`)
 

@@ -1,0 +1,32 @@
+// Bankverbindungen (D9.4a): nur Einmaliges, der Rest kommt aus den Mustern
+
+.notice,
+.hint[data-no-bank] {
+  margin: 0 0 var(--va-space-md);
+}
+
+app-notice {
+  display: block;
+  margin-bottom: var(--va-space-md);
+}
+
+.badges {
+  margin: 0 0 var(--va-space-sm);
+
+  .badge {
+    margin-left: 0;
+  }
+}
+
+.accounts-heading {
+  margin: var(--va-space-md) 0 var(--va-space-xs);
+  font: var(--mat-sys-title-small);
+}
+
+.read-only {
+  margin: var(--va-space-md) 0 0;
+}
+
+.actions {
+  margin-top: var(--va-space-md);
+}

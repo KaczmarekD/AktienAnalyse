@@ -338,7 +338,8 @@ Seit D9.3a der Abruf (Migration 0042, `sync_run` und `sync_event` ohne Geheimnis
 - RPCs `bank.sync.start`, `.answer`, `.cancel`, `.status` (`SyncRpc`); jeder Zustand als
   `live.va.bank.sync.progressed`. NATS-Nutzer `depot-gateway` sendet nur diese beiden.
 - Testbank `adapters.fake.FakeBankSource` (`fake-bank`, nur mit `DEPOT_GATEWAY_FAKE_BANK=true`
-  und Schlüssel, nie in einer Compose-Datei).
+  und Schlüssel; seit D9.4a nur im Wegwerf-Stack `docker-compose.e2e.yml`, nie auf der NAS oder
+  im lokalen Stack).
 
 Seit D9.3b macht portfolio aus dem Abruf Depotstände (siehe web-api). Seit D9.3c speichert
 `BankSyncs` die Girokonten als Konten der Art `cash` (ein bekanntes Konto behält seine Art) und
@@ -498,13 +499,23 @@ Depots im UI (D3.6) unter `frontend/src/app/depots/`:
   Übernehmen, Stand laut Datei und Anmerkungen; ohne depot-gateway nur das eigene Format.
 - Texte in `depots/controls.ts`, Begriffe in der Glossar-Gruppe „Depots“, Beträge über die
   Pipes `eur` und `dec`.
-- Live-Aktualisierung über `user:<id>` fehlt noch.
+- Live-Aktualisierung über `user:<id>` fehlt noch (das Topic abonniert der WebSocket seit
+  D9.4a, die Depot-Seiten laden darüber noch nicht neu).
 
 Berichte im UI (D7.6b) unter `frontend/src/app/reports/`: `/reports` nur mit echter Sitzung
 (`ownerGuard`), je Abo eine Karte, Dialog `SubscriptionDialog` (Termin, Bausteine, Depots,
 seit D7.7 Sofortmeldung, `If-Match`), Vorschau und Archiv im `DigestViewDialog` (Mail im `iframe` mit leerem `sandbox`,
 Muster-Klasse `.mail-frame`). Texte in `reports/controls.ts`, Begriffe in der Glossar-Gruppe
 „Berichte“.
+
+Bankverbindungen im UI (D9.4a) unter `frontend/src/app/bank/`: `/bank` („Banken“, nur mit echter
+Sitzung, `ownerGuard`), je Verbindung eine Karte mit den Konten (`BankAccounts`, nur maskiert),
+`ConnectionDialog` (anlegen nur mit einer Quelle der Art `bank`, umbenennen), Beenden mit
+Rückfrage und der Abruf im `SyncDialog`: PIN nur in einem sicheren Kontext, aus dem Feld gelesen
+und sofort geleert, nie in einem Signal; Stand im Takt (`SYNC_ENVIRONMENT`) und sofort über
+`bank.sync.progressed` (`LiveStore.bankSyncs`, der `AuthStore` abonniert dafür `user:<id>`).
+Überall `READ_ONLY`. Texte in `bank/controls.ts`, Begriffe in der Glossar-Gruppe „Bank“. Die
+Testbank gibt es nur im Wegwerf-Stack (`docker-compose.e2e.yml`, `frontend/e2e/bank.spec.ts`).
 
 **Gestaltung des UI nach dem Styleguide** ([docs/architecture/styleguide.md](docs/architecture/styleguide.md)):
 Farben nur aus `--mat-sys-*`, ihre Werte stehen allein in der Papier-Palette

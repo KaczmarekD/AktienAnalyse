@@ -154,4 +154,30 @@ describe('RealtimeService', () => {
     service.start();
     expect(FakeWebSocket.instances.length).toBe(1);
   });
+
+  it('adds the topics of the session (D9.4a: user:<id>)', () => {
+    TestBed.configureTestingModule({ providers: realtimeTestingProviders() });
+    const service = TestBed.inject(RealtimeService);
+    service.start(['user:2']);
+    FakeWebSocket.latest().open();
+    expect(FakeWebSocket.latest().sent).toEqual([
+      { op: 'subscribe', topics: [...TOPICS, 'user:2'] },
+    ]);
+    service.start(['user:2']);
+    expect(FakeWebSocket.instances.length).toBe(1);
+  });
+
+  it('connects anew when the topics of the session change', () => {
+    TestBed.configureTestingModule({ providers: realtimeTestingProviders() });
+    const service = TestBed.inject(RealtimeService);
+    service.start(['user:2']);
+    FakeWebSocket.latest().open();
+    service.start(['user:3']);
+    expect(FakeWebSocket.instances.length).toBe(2);
+    expect(FakeWebSocket.instances[0].readyState).toBe(3);
+    FakeWebSocket.latest().open();
+    expect(FakeWebSocket.latest().sent).toEqual([
+      { op: 'subscribe', topics: [...TOPICS, 'user:3'] },
+    ]);
+  });
 });

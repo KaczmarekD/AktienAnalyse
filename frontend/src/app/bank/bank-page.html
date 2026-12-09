@@ -1,0 +1,114 @@
+<app-page-header>
+  Bankverbindungen
+  <button
+    pageAction
+    matButton="filled"
+    type="button"
+    data-action="create"
+    [disabled]="banks().length === 0"
+    [matTooltip]="controls.create"
+    (click)="create()"
+  >
+    <app-icon name="add" />
+    Neue Verbindung
+  </button>
+</app-page-header>
+<p class="page-intro">
+  Den Bestand eines Depots direkt bei der Bank abrufen: mit deiner PIN und der Freigabe in der App
+  der Bank. Die PIN wird nie gespeichert. Die Konten erscheinen mit dem ersten Abruf.
+</p>
+<p class="notice" data-read-only="page">
+  <app-icon name="info" />
+  {{ readOnly }}
+</p>
+@if (noBank()) {
+  <p class="hint" data-no-bank>
+    Gerade ist keine Bank angeboten. Der Server braucht dafür eine Produktnummer und einen Schlüssel
+    (Betrieb).
+  </p>
+}
+<app-notice [notice]="notice()" />
+
+@if (connections(); as connections) {
+  @if (connections.length === 0) {
+    <app-state
+      empty="Noch keine Bankverbindung. Lege mit „Neue Verbindung“ die erste an."
+      emptyIcon="account_balance"
+    />
+  } @else {
+    <div class="card-grid">
+      @for (connection of connections; track connection.id) {
+        <app-section [heading]="connection.label" [attr.data-connection]="connection.id">
+          <p class="badges">
+            <span
+              class="badge"
+              [class.badge--muted]="connection.status !== 'active'"
+              data-status
+              tabindex="0"
+              [matTooltip]="statusTip[connection.status]"
+              >{{ status[connection.status] }}</span
+            >
+          </p>
+          <dl class="kv-list">
+            <dt><app-term key="bank" /></dt>
+            <dd data-bank>{{ bankName(connection) }}</dd>
+            <dt><app-term key="login_name" /></dt>
+            <dd data-login-name>{{ connection.login_name }}</dd>
+            @if (connection.status === 'ended') {
+              <dt><app-term key="bank_status" /></dt>
+              <dd>beendet am {{ connection.status_at | day }}</dd>
+            } @else {
+              <dt><app-term key="bank_status" /></dt>
+              <dd>verbunden seit {{ connection.created_at | day }}</dd>
+            }
+          </dl>
+          <h3 class="accounts-heading"><app-term key="bank_accounts" /></h3>
+          <app-bank-accounts
+            [connectionId]="connection.id"
+            [version]="syncs()[connection.id] ?? 0"
+            [active]="connection.status === 'active'"
+          />
+          <p class="hint read-only" data-read-only="card">{{ readOnly }}</p>
+          @if (connection.status === 'active') {
+            <div class="cluster actions">
+              <button
+                matButton="outlined"
+                type="button"
+                data-action="sync"
+                [disabled]="busy() === connection.id"
+                [matTooltip]="controls.sync"
+                (click)="sync(connection)"
+              >
+                <app-icon name="download" />
+                Bestand abrufen
+              </button>
+              <button
+                matButton
+                type="button"
+                data-action="rename"
+                [disabled]="busy() === connection.id"
+                [matTooltip]="controls.rename"
+                (click)="rename(connection)"
+              >
+                <app-icon name="edit" />
+                Umbenennen
+              </button>
+              <button
+                matButton
+                type="button"
+                data-action="end"
+                [disabled]="busy() === connection.id"
+                [matTooltip]="controls.end"
+                (click)="end(connection)"
+              >
+                Beenden
+              </button>
+            </div>
+          }
+        </app-section>
+      }
+    </div>
+  }
+} @else {
+  <app-state [error]="connectionsError()" loading="Lade die Bankverbindungen …" />
+}

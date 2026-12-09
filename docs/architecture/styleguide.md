@@ -150,8 +150,8 @@ Tabellen sind tabellarisch, das setzt `_patterns.scss` für jede Tabelle, `.num`
   `progress_activity`, `play_arrow`, `download`, `content_copy`, `search`, `view_column`,
   `arrow_back`, `arrow_upward`, `arrow_downward`, `cloud_off`, `close`, `expand_more`, `edit`,
   seit D1.4 `person`, `logout`, `login`, `group`, seit D3.6 `account_balance_wallet`, `add`,
-  `delete`, `upload`, `archive`, `unarchive`, seit D7.6b `mail`, `send`, `pause`, `refresh`. Ein
-  neues Icon kommt zuerst in diese Liste.
+  `delete`, `upload`, `archive`, `unarchive`, seit D7.6b `mail`, `send`, `pause`, `refresh`,
+  seit D9.4a `account_balance`. Ein neues Icon kommt zuerst in diese Liste.
 - Icons sind Schmuck (`aria-hidden`). Steht eins allein in einem Icon-Button, braucht der Button
   `aria-label` und Tooltip mit demselben Text.
 
@@ -458,6 +458,7 @@ Braucht die Box eine eigene Schaltfläche (Konflikt mit „Neu laden“), wird s
 | `.term` | Begriff mit Tooltip, gepunktet unterstrichen (setzt `app-term`) | EV/EBIT im Spaltenkopf |
 | `.message` | Lade-, Leer- und Fehlertext anstelle von Inhalt (bis zum Wechsel auf `app-state`) | „Lade die Läufe …“ |
 | `.hint` | erklärender Nebentext oder Kürzel, klein und gedämpft | „Aktivieren wirkt ab dem nächsten Lauf.“, Symbol im Ranking |
+| `.page-intro` | Einleitungssatz unter dem Seitenkopf, gedämpft, höchstens 70 Zeichen breit (seit D9.4a) | Depots, Berichte, Profile, Banken |
 | `.field-error` | Fehler direkt unter einem Formularfeld | „Wert zwischen 0 und 1“ |
 | `.num` | Zahl rechtsbündig mit tabellarischen Ziffern | Spalten mit Scores |
 | `.bar` | Balken in Tinte auf Vertiefung 4, innen ein `span` mit der Breite in Prozent | Composite, Perzentil eines Faktors |

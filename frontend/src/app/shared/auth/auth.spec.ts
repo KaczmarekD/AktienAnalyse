@@ -186,6 +186,29 @@ describe('AuthStore', () => {
       expect(FakeWebSocket.instances.length).toBe(1);
     });
 
+    it('subscribes the own topic of the user (D9.4a)', async () => {
+      await start({ user: me({ id: 7 }) });
+      FakeWebSocket.latest().open();
+      const [subscribe] = FakeWebSocket.latest().sent as { topics: string[] }[];
+      expect(subscribe.topics).toContain('user:7');
+    });
+
+    it('subscribes no user topic without a login', async () => {
+      await start({ required: false });
+      FakeWebSocket.latest().open();
+      const [subscribe] = FakeWebSocket.latest().sent as { topics: string[] }[];
+      expect(subscribe.topics.some((topic) => topic.startsWith('user:'))).toBe(false);
+    });
+
+    it('subscribes no user topic without a login requirement, also when logged in', async () => {
+      // Ohne Sitzungspflicht ist der WebSocket LAN_USER; user:7 wäre fremd (forbidden)
+      await start({ required: false, user: me({ id: 7 }) });
+      FakeWebSocket.latest().open();
+      const [subscribe] = FakeWebSocket.latest().sent as { topics: string[] }[];
+      expect(subscribe.topics).toContain('runs');
+      expect(subscribe.topics.some((topic) => topic.startsWith('user:'))).toBe(false);
+    });
+
     it('connects without a login requirement, as before', async () => {
       await start({ required: false });
       expect(FakeWebSocket.instances.length).toBe(1);

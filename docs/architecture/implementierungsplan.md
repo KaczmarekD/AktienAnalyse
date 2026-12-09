@@ -5570,6 +5570,38 @@ Geschnitten am 06.12.2026 in fünf Pakete. Jedes Paket bekommt `/code-review hig
   Freigabe abwarten, Depotstand mit Herkunft `bank`; axe hell und dunkel; die PIN steht in keiner
   Antwort und keiner Konsole.
 - **Review:** `/code-review high`, `/security-review`.
+- **Geschnitten am 09.12.2026** in zwei Pakete, je mit eigenem Merge. Ein Depotkonto gibt es erst
+  nach dem ersten Abruf (die Konten kommen aus ihm), deshalb kommt der Abruf je Verbindung vor
+  dem Verknüpfen.
+  - **D9.4a Bankverbindungen und Abruf** (ohne Migration, ohne Änderung an der API):
+    - Seite „Bankverbindungen“ (`/bank`, `ownerGuard`, in der Leiste nach „Berichte“): je
+      Verbindung eine Karte mit Name, Bank, Anmeldename, Status und den Konten (maskiert, Art,
+      gesehen seit). Anlegen im Dialog (Bank aus `GET /bank/sources`, nur `kind` `bank`,
+      Anmeldename, Name), Umbenennen, Beenden mit Rückfrage. Ohne angebotene Bank ein Satz statt
+      „Neue Verbindung“.
+    - Dialog „Bestand abrufen“ je Verbindung (`SyncDialog`, BANK-06, BANK-07): PIN-Feld
+      (`type="password"`, `autocomplete="off"`, nur in einem sicheren Kontext, nach dem Senden
+      geleert), dann der Stand: verbinden, Freigabe in der App mit Frist und Countdown (mit
+      Nachfragen wartet der Dialog, sonst „Freigegeben“), bei chipTAN Text, Bild und TAN-Feld,
+      Abbrechen, am Ende die Konten des Abrufs oder der Grund. Den Stand holt `GET
+      /bank/syncs/{id}` im Takt; ein Event `bank.sync.progressed` an `user:<id>` holt ihn sofort.
+      403, 409, 422, 429, 502 und 503 mit Text.
+    - Der `RealtimeService` abonniert mit Sitzung auch `user:<id>` (`AuthStore`), der
+      `LiveStore` merkt sich je Abruf den letzten Zustand.
+    - Überall der Satz „Nur lesender Zugriff. Dieses System kann keine Aufträge erteilen.“
+      Texte in `bank/controls.ts`, Begriffe in der Glossar-Gruppe „Bank“.
+    - E2E: Der Wegwerf-Stack bietet `fake-bank` an (Schalter und Wegwerf-Schlüssel nur in
+      `docker-compose.e2e.yml`). Playwright legt eine Verbindung an, ruft ab, wartet die
+      Freigabe ab und sieht die Konten; axe hell und dunkel; die PIN steht in keiner Antwort
+      und keiner Konsole.
+  - **D9.4b Verknüpfen und Abgleich:**
+    - Je Depotkonto „Mit Depot verknüpfen“ (Dialog: Depot, Kasse vom Verrechnungskonto als
+      Schalter, standardmäßig aus) und „Lösen“; das verknüpfte Depot steht am Konto.
+    - Im Depot (nur verknüpft) der Bereich „Bank“ mit Verbindung, Konto und Kasse und „Bestand
+      von der Bank abrufen“ (derselbe Dialog); am Ende der Abgleich zum vorherigen Depotstand
+      (neu, geändert, entfallen). Kommt kein neuer Depotstand (abgelehnte Zeilen, offen aus
+      D9.3b), sagt der Dialog das.
+    - E2E: verknüpfen, abrufen, Depotstand mit Herkunft `bank`, Kasse vom Verrechnungskonto.
 
 **D9.5 Spike und Abnahme an der DKB** (BANK-10; braucht Produktnummer und den User am Gerät)
 - **Test:** Werkzeug `python -m va_depot_gateway.spike` (PIN per `getpass`, nichts gespeichert):

@@ -294,6 +294,14 @@ class TestLocalWebApi:
         assert env["WEB_API_COOKIE_SECURE"] == "false"
         assert env["WEB_API_IDENTITY_DATABASE_URL"].startswith("postgresql+psycopg://va_identity:")
 
+    def test_e2e_offers_the_fake_bank(self, e2e):
+        """D9.4a: Der Wegwerf-Stack ruft bei der Testbank ab (Schalter und ein Wegwerf-Schluessel
+        fuer den Zustand); nur er, nie die NAS oder der lokale Stack (siehe oben)."""
+        env = e2e["services"]["depot-gateway"]["environment"]
+        assert env["DEPOT_GATEWAY_FAKE_BANK"] == "true"
+        assert env["DEPOT_GATEWAY_STATE_KEY"]
+        assert env["DEPOT_GATEWAY_FINTS_PRODUCT_ID"] == ""  # keine echte Bank
+
     def test_e2e_with_login(self, e2e):
         """D1.4: Der E2E-Stack prueft die Anmeldung mit; der Test legt seinen Admin selbst an."""
         assert e2e["services"]["web-api"]["environment"]["WEB_API_AUTH_REQUIRED"] == "true"

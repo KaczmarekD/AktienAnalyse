@@ -10,6 +10,7 @@ export const CONTROLS = {
   'nav.depots': 'Deine Depots und Beobachtungslisten mit Wert und Positionen.',
   // D7.6b: nur mit Anmeldung
   'nav.reports': 'Depotberichte per Mail abonnieren, ansehen und das Archiv lesen.',
+  'nav.bank': 'Bankverbindungen anlegen und den Bestand bei der Bank abrufen, nur lesend.',
   'nav.ranking': 'Alle Titel nach Composite, mit Filtern und Kennzahlen.',
   'nav.runs': 'Verlauf aller Läufe, neuen Lauf starten, Mails ansehen.',
   'nav.profiles': 'Gewichte und Faktoren des Scorings ansehen und ändern.',

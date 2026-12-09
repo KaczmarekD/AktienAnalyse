@@ -80,20 +80,38 @@ export class AuthStore {
   /** Warum die Anmeldeseite erscheint, etwa nach Ablauf der Sitzung. */
   readonly notice = signal<string | undefined>(undefined);
 
-  private readonly live = computed(() => {
-    if (!this.ready()) {
-      return undefined;
-    }
-    const user = this.user();
-    return user ? !user.must_change_password : !this.required();
-  });
+  /**
+   * Die Topics der Sitzung für den WebSocket (D9.4a: ``user:<id>``), ``null`` ohne Verbindung,
+   * ``undefined`` vor den beiden Antworten beim Start. Ohne Sitzungspflicht verbindet sich der
+   * WebSocket als ``LAN_USER``: Ein ``user:<id>`` wäre fremd, und der Server lehnte das ganze
+   * Abo ab, auch ``runs`` und ``ranking``.
+   */
+  private readonly live = computed(
+    () => {
+      if (!this.ready()) {
+        return undefined;
+      }
+      const user = this.user();
+      if (user?.must_change_password) {
+        return null;
+      }
+      if (user && this.required()) {
+        return [`user:${user.id}`];
+      }
+      if (user) {
+        return [];
+      }
+      return this.required() ? null : [];
+    },
+    { equal: (a, b) => a?.join() === b?.join() && (a === null) === (b === null) },
+  );
 
   constructor() {
     this.started = this.load();
     effect(() => {
       const live = this.live();
       if (live !== undefined) {
-        untracked(() => (live ? this.realtime.start() : this.realtime.stop()));
+        untracked(() => (live ? this.realtime.start(live) : this.realtime.stop()));
       }
     });
     this.realtime.sessionEnded.pipe(takeUntilDestroyed()).subscribe(() => this.sessionEnded());

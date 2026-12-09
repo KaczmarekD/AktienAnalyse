@@ -40,6 +40,13 @@ a {
   font-size: var(--va-text-sm);
 }
 
+// Einleitungssatz unter dem Seitenkopf: gedämpft, Zeilenlänge für den Lesefluss
+.page-intro {
+  max-width: 70ch;
+  margin: 0 0 var(--va-space-md);
+  color: var(--mat-sys-on-surface-variant);
+}
+
 .field-error {
   margin: calc(-1 * var(--va-space-sm)) 0 var(--va-space-md);
   color: var(--mat-sys-error);

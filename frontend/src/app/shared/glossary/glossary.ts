@@ -14,6 +14,7 @@ export const GROUPS = [
   'Profile',
   'Depots',
   'Berichte',
+  'Bank',
 ] as const;
 
 export type GlossaryGroup = (typeof GROUPS)[number];
@@ -656,6 +657,57 @@ export const GLOSSARY = {
     group: 'Berichte',
     label: 'Zugestellt',
     tip: 'Ob der Mail-Server die Mail angenommen hat. Scheitert der Versand, versucht der Server es bis zu dreimal.',
+  },
+  // D9.4a: Bankverbindungen
+  bank_connection: {
+    group: 'Bank',
+    label: 'Bankverbindung',
+    tip: 'Ein Zugang zum Online-Banking einer Bank, nur zum Lesen. Die PIN wird nie gespeichert, sie kommt bei jedem Abruf neu.',
+  },
+  bank: {
+    group: 'Bank',
+    label: 'Bank',
+    tip: 'Die Bank der Verbindung. Angeboten sind nur Banken, die der Server lesen kann.',
+  },
+  login_name: {
+    group: 'Bank',
+    label: 'Anmeldename',
+    tip: 'Der Name, mit dem du dich im Online-Banking anmeldest. Je Bank lässt er sich einmal verbinden.',
+  },
+  bank_status: {
+    group: 'Bank',
+    label: 'Status',
+    tip: 'Aktiv ruft ab, beendet nicht mehr. Eine beendete Verbindung lässt sich nicht wieder aufnehmen.',
+  },
+  bank_accounts: {
+    group: 'Bank',
+    label: 'Konten',
+    tip: 'Depots und Girokonten, die der letzte Abruf gesehen hat, nur mit den letzten vier Ziffern.',
+  },
+  first_seen: {
+    group: 'Bank',
+    label: 'Gesehen seit',
+    tip: 'Seit welchem Abruf die Bank das Konto nennt.',
+  },
+  bank_sync: {
+    group: 'Bank',
+    label: 'Abruf',
+    tip: 'Eine Anmeldung bei der Bank, die den Bestand liest. Nur auf deinen Klick, mit PIN und Freigabe in der App der Bank.',
+  },
+  pin: {
+    group: 'Bank',
+    label: 'PIN',
+    tip: 'Die persönliche Geheimzahl des Online-Bankings. Sie geht nur an die Bank und wird nie gespeichert.',
+  },
+  approval: {
+    group: 'Bank',
+    label: 'Freigabe',
+    tip: 'Die Bank lässt jeden Abruf bestätigen, in ihrer App oder mit einer TAN. Ohne Freigabe endet der Abruf nach fünf Minuten.',
+  },
+  tan: {
+    group: 'Bank',
+    label: 'TAN',
+    tip: 'Transaktionsnummer: ein Einmal-Code der Bank für eine Freigabe, etwa vom TAN-Generator. Er wird nie gespeichert.',
   },
 } satisfies Record<string, GlossaryEntry>;
 

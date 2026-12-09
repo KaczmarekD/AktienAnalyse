@@ -1,8 +1,6 @@
-// Zeilenlänge des Einleitungssatzes, nur hier
-.intro {
-  max-width: 70ch;
-  margin: 0 0 var(--va-space-lg);
-  color: var(--mat-sys-on-surface-variant);
+// Mehr Abstand unter der Einleitung als das Muster, nur hier
+.page-intro {
+  margin-bottom: var(--va-space-lg);
 }
 
 .cards {

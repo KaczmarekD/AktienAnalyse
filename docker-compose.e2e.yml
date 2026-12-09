@@ -101,10 +101,14 @@ services:
     image: ${E2E_PORTFOLIO_IMAGE:-value-analyzer:local}
     profiles: !reset []
 
-  # D8.3: depot-gateway startet mit seinem NATS-Nutzer und dem Schluessel der Signaturen
+  # D8.3: depot-gateway startet mit seinem NATS-Nutzer und dem Schluessel der Signaturen.
+  # D9.4a: mit der Testbank (fake-bank, ohne echte Bank) fuer frontend/e2e/bank.spec.ts; den
+  # Schalter gibt es nur hier, nie in docker-compose.yml oder im lokalen Stack (tests/test_compose.py)
   depot-gateway:
     container_name: value-analyzer-e2e-depot-gateway
     image: ${E2E_DEPOT_GATEWAY_IMAGE:-va-depot-gateway:local}
+    environment:
+      DEPOT_GATEWAY_FAKE_BANK: "true"
 
   frontend:
     container_name: value-analyzer-e2e-frontend

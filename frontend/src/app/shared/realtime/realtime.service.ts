@@ -21,6 +21,8 @@ const CLOSE_SESSION_ENDED = 4401;
  *   einem Erfolg wieder ab der kurzen.
  * - Servernachrichten gehen als NgRx-Events an die Stores. pong und error bleiben still: Die
  *   Browser-Tests verlangen eine leere Konsole.
+ * - Seit D9.4a abonniert er zusätzlich die Topics der Sitzung (``user:<id>``, vom AuthStore);
+ *   ändern sie sich, verbindet er neu.
  */
 @Injectable({ providedIn: 'root' })
 export class RealtimeService {
@@ -40,16 +42,26 @@ export class RealtimeService {
   readonly sessionEnded = new Subject<void>();
 
   private started = false;
+  /** Topics der Sitzung zusätzlich zu ``config.topics``. */
+  private extra: readonly string[] = [];
   private attempt = 0;
   private lastSeq: number | null = null;
   private subscription: Subscription | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
 
-  /** Verbindet, falls noch nicht geschehen. */
-  start(): void {
-    if (this.started) {
+  /**
+   * Verbindet, falls noch nicht geschehen; ``extra`` sind die Topics der Sitzung. Andere als
+   * bisher: neu verbinden, damit der Server die alten nicht mehr schickt.
+   */
+  start(extra: readonly string[] = []): void {
+    const same = extra.length === this.extra.length && extra.every((t, i) => t === this.extra[i]);
+    if (this.started && same) {
       return;
     }
+    if (this.started) {
+      this.stop();
+    }
+    this.extra = [...extra];
     this.started = true;
     this.connect();
   }
@@ -90,7 +102,10 @@ export class RealtimeService {
   private opened(socket: WebSocketSubject<ServerMessage | ClientMessage>): void {
     this.attempt = 0;
     this.state.set('online');
-    const subscribe: SubscribeMessage = { op: 'subscribe', topics: [...this.config.topics] };
+    const subscribe: SubscribeMessage = {
+      op: 'subscribe',
+      topics: [...this.config.topics, ...this.extra],
+    };
     if (this.lastSeq !== null) {
       subscribe.resumeFrom = this.lastSeq;
     }

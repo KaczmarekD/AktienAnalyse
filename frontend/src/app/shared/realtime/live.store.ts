@@ -12,14 +12,23 @@ export interface Progress {
   symbol: string;
 }
 
+/** D9.4a: der letzte Stand eines Abrufs bei der Bank (bank.sync.progressed an user:<id>). */
+export interface BankSyncStamp {
+  state: string;
+  changedAt: string;
+}
+
 interface LiveState {
   /** Je Topic ein Zaehler: steigt bei jedem dauerhaften Event und bei resync. */
   versions: Record<string, number>;
   /** Je Run der letzte Fortschritt; mit dem Ende des Runs faellt er weg. */
   progress: Record<number, Progress>;
+  /** Je Abruf bei der Bank der letzte Stand; der Dialog holt dann den ganzen per REST. */
+  bankSyncs: Record<string, BankSyncStamp>;
 }
 
 const PROGRESS = 'marketdata.fetch.progressed';
+const BANK_SYNC = 'bank.sync.progressed';
 const RUN_ENDS = new Set(['notification.report.sent', 'screening.run.failed']);
 
 function bump(versions: Record<string, number>, topic: string): Record<string, number> {
@@ -30,6 +39,17 @@ function reduceEvent(state: LiveState, message: EventMessage): Partial<LiveState
   const update: Partial<LiveState> = {};
   if (message.seq !== null) {
     update.versions = bump(state.versions, message.topic);
+  }
+  const syncId = message.data['syncId'];
+  if (message.type === BANK_SYNC && typeof syncId === 'string') {
+    update.bankSyncs = {
+      ...state.bankSyncs,
+      [syncId]: {
+        state: String(message.data['state'] ?? ''),
+        changedAt: String(message.data['changedAt'] ?? ''),
+      },
+    };
+    return update;
   }
   const runId = message.data['runId'];
   if (typeof runId !== 'number') {
@@ -58,7 +78,7 @@ function reduceEvent(state: LiveState, message: EventMessage): Partial<LiveState
  */
 export const LiveStore = signalStore(
   { providedIn: 'root' },
-  withState<LiveState>({ versions: {}, progress: {} }),
+  withState<LiveState>({ versions: {}, progress: {}, bankSyncs: {} }),
   withReducer(
     on(serverEvents.event, ({ payload }, state) => reduceEvent(state, payload)),
     on(serverEvents.resync, ({ payload }, state) => ({

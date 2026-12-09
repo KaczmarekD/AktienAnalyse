@@ -1,0 +1,170 @@
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
+import { MatButtonModule } from '@angular/material/button';
+import { MatDialog } from '@angular/material/dialog';
+import { MatTooltipModule } from '@angular/material/tooltip';
+
+import { bankSourcesResource, listConnectionsResource } from '../api/@angular/common.gen';
+import { endConnection } from '../api/sdk.gen';
+import type { BankConnection, BankSync } from '../api/types.gen';
+import { detailOf } from '../depots/controls';
+import { DayPipe } from '../shared/format';
+import { loaded, loadError } from '../shared/resource';
+import { ConfirmData, ConfirmDialog } from '../shared/ui/confirm-dialog';
+import { AppIcon } from '../shared/ui/icon';
+import { Notice, NoticeBox } from '../shared/ui/notice';
+import { PageHeader } from '../shared/ui/page-header';
+import { AppSection } from '../shared/ui/section';
+import { AppState } from '../shared/ui/state';
+import { Term } from '../shared/ui/term';
+import { BankAccounts } from './bank-accounts';
+import { ConnectionDialog, ConnectionDialogData } from './connection-dialog';
+import {
+  BANK_CONTROLS,
+  CONNECTION_STATUS,
+  CONNECTION_STATUS_TIP,
+  READ_ONLY,
+  sentence,
+} from './controls';
+import { SyncDialog, SyncDialogData } from './sync-dialog';
+
+/** Antworten des web-api mit Grund in ``detail``. */
+const REASONED = new Set([404, 409, 422]);
+
+/**
+ * Bankverbindungen (/bank, D9.4a, BANK-06 bis 08): je Verbindung eine Karte mit Bank,
+ * Anmeldename, Status und den Konten, nur maskiert. Anlegen und Umbenennen im Dialog, Beenden
+ * mit Rückfrage, „Bestand abrufen“ öffnet den Abruf mit PIN und Freigabe. Das System liest nur;
+ * das steht auf der Seite und bei jeder Verbindung. Ohne angebotene Bank gibt es keine neue.
+ */
+@Component({
+  selector: 'app-bank-page',
+  imports: [
+    AppIcon,
+    AppSection,
+    AppState,
+    BankAccounts,
+    DayPipe,
+    MatButtonModule,
+    MatTooltipModule,
+    NoticeBox,
+    PageHeader,
+    Term,
+  ],
+  templateUrl: './bank-page.html',
+  styleUrl: './bank-page.scss',
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+export class BankPage {
+  private readonly dialog = inject(MatDialog);
+  protected readonly controls = BANK_CONTROLS;
+  protected readonly status = CONNECTION_STATUS;
+  protected readonly statusTip = CONNECTION_STATUS_TIP;
+  protected readonly readOnly = READ_ONLY;
+
+  private readonly connectionsResource = listConnectionsResource(() => ({}));
+  protected readonly connections = computed(() => loaded(this.connectionsResource));
+  protected readonly connectionsError = computed(() =>
+    loadError(this.connectionsResource, 'Keine Bankverbindungen gefunden.'),
+  );
+  private readonly sourcesResource = bankSourcesResource(() => ({}));
+  /** Nur Banken: Datei-Formate gehören zum Import im Depot. */
+  protected readonly banks = computed(() =>
+    (loaded(this.sourcesResource) ?? []).filter((source) => source.kind === 'bank'),
+  );
+  /** Name der Bank je Quelle; eine Quelle, die der Server nicht mehr anbietet, mit ihrer ID. */
+  private readonly names = computed(
+    () => new Map((loaded(this.sourcesResource) ?? []).map((source) => [source.id, source.name])),
+  );
+  protected readonly noBank = computed(
+    () => this.sourcesResource.hasValue() && this.banks().length === 0,
+  );
+
+  /** Je Verbindung die Zahl der Abrufe hier; die Konten laden danach neu. */
+  protected readonly syncs = signal<Record<number, number>>({});
+  /** Die ID der Verbindung, an der gerade eine Aktion läuft. */
+  protected readonly busy = signal<number | undefined>(undefined);
+  protected readonly notice = signal<Notice | undefined>(undefined);
+
+  protected bankName(connection: BankConnection): string {
+    return this.names().get(connection.source) ?? connection.source;
+  }
+
+  protected create(): void {
+    this.openConnection({ banks: this.banks() }, 'Bankverbindung angelegt.');
+  }
+
+  protected rename(connection: BankConnection): void {
+    this.openConnection({ banks: this.banks(), connection }, 'Bankverbindung umbenannt.');
+  }
+
+  private openConnection(data: ConnectionDialogData, done: string): void {
+    this.notice.set(undefined);
+    this.dialog
+      .open<ConnectionDialog, ConnectionDialogData, BankConnection>(ConnectionDialog, {
+        data,
+        autoFocus: 'first-tabbable',
+      })
+      .afterClosed()
+      .subscribe((saved) => {
+        if (saved) {
+          this.notice.set({ text: done });
+          this.connectionsResource.reload();
+        }
+      });
+  }
+
+  protected sync(connection: BankConnection): void {
+    this.notice.set(undefined);
+    this.dialog
+      .open<SyncDialog, SyncDialogData, BankSync | undefined>(SyncDialog, {
+        data: { connection, bank: this.bankName(connection) },
+        autoFocus: 'first-tabbable',
+      })
+      .afterClosed()
+      .subscribe((result) => {
+        if (result?.state === 'done') {
+          this.syncs.update((counts) => ({
+            ...counts,
+            [connection.id]: (counts[connection.id] ?? 0) + 1,
+          }));
+        }
+      });
+  }
+
+  protected end(connection: BankConnection): void {
+    const data: ConfirmData = {
+      title: 'Bankverbindung beenden?',
+      text: `„${connection.label}“ ruft danach nichts mehr ab. Eine beendete Verbindung lässt sich nicht wieder aufnehmen; Depots und ihre Depotstände bleiben.`,
+      confirm: 'Beenden',
+      confirmTip: BANK_CONTROLS.endConfirm,
+      cancelTip: BANK_CONTROLS.endCancel,
+    };
+    this.dialog
+      .open<ConfirmDialog, ConfirmData, boolean>(ConfirmDialog, { data })
+      .afterClosed()
+      .subscribe((yes) => {
+        if (yes) {
+          void this.endNow(connection);
+        }
+      });
+  }
+
+  private async endNow(connection: BankConnection): Promise<void> {
+    this.busy.set(connection.id);
+    this.notice.set(undefined);
+    const result = await endConnection({ path: { connection_id: connection.id } });
+    this.busy.set(undefined);
+    if (result.data) {
+      this.notice.set({ text: 'Bankverbindung beendet.' });
+      this.connectionsResource.reload();
+      return;
+    }
+    const status = result.response?.status;
+    const reason =
+      status !== undefined && REASONED.has(status) ? detailOf(result.error) : undefined;
+    this.notice.set({
+      text: `Das hat nicht geklappt. ${reason ? sentence(reason) : 'Ist der Server erreichbar?'}`,
+      error: true,
+    });
+  }
+}

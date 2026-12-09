@@ -312,6 +312,7 @@ describe('App', () => {
       expect(links(await render({ required: true, user: ADMIN }))).toEqual([
         '/depots',
         '/reports',
+        '/bank',
         '/ranking',
         '/runs',
         '/profiles',
@@ -319,10 +320,11 @@ describe('App', () => {
       ]);
     });
 
-    it('offers "Depots" and "Berichte" only with a login (D3.6, D7.6b)', async () => {
+    it('offers "Depots", "Berichte" and "Banken" only with a login (D3.6, D7.6b, D9.4a)', async () => {
       const fixture = await render({ required: false });
       expect(element(fixture).querySelector('nav a[href="/depots"]')).toBeNull();
       expect(element(fixture).querySelector('nav a[href="/reports"]')).toBeNull();
+      expect(element(fixture).querySelector('nav a[href="/bank"]')).toBeNull();
     });
 
     it('hides "Nutzer" from users', async () => {
