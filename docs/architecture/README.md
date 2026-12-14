@@ -11,11 +11,9 @@
 > - Phase 2, die Postgres-Persistenz (`261dc8f`)
 > - Track F1, die Stichtagsdaten aus ADR-0010 (F1.1–F1.6)
 >
-> Deployment und Altdaten-Import auf der NAS stehen noch aus. Es bleibt ein Container mit
-> einem Wochen-Batch: `src/` startet die Kette, die Module unter `packages/` und `services/`
-> arbeiten über einen Event-Bus im Prozess. [CLAUDE.md](../../CLAUDE.md) beschreibt diesen
-> Ist-Stand. Für neue Arbeit gilt die hier beschriebene Richtung. Bei Widersprüchen haben die
-> [ADRs](../adr/README.md) Vorrang.
+> Auf der NAS läuft das Projekt noch nicht, die
+> [Erstinstallation](betrieb-synology.md#erstinstallation) steht aus. [CLAUDE.md](../../CLAUDE.md)
+> beschreibt den Ist-Stand. Bei Widersprüchen haben die [ADRs](../adr/README.md) Vorrang.
 
 ## Kurzfassung
 

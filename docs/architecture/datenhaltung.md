@@ -127,9 +127,10 @@ Löschen ist deshalb weder nötig noch vorgesehen.
 ## Altdaten
 
 Phase 2 bringt einen einmaligen Import der alten Parquet-Caches und Ranking-CSVs mit
-(`batch.import_file` verhindert per SHA-256 den doppelten Import). Bis dieser Import auf der NAS
-gelaufen ist, muss `RETENTION_DAYS=0` gesetzt bleiben. Sonst löscht das alte Housekeeping genau die
-Dateien, die importiert werden sollen.
+(`make db-import`, `batch.import_file` verhindert per SHA-256 den doppelten Import). Gebraucht wird
+er nur, wo vorher der Batch ohne Datenbank lief; solange musste dort `RETENTION_DAYS=0` gesetzt
+bleiben, damit das alte Housekeeping die Dateien nicht löscht. Auf der NAS lief das Projekt noch
+nie, dort gibt es nichts zu importieren (14.12.2026).
 
 ## Betrieb
 

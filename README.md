@@ -112,7 +112,7 @@ echten CPU der NAS (kein AVX, ADR-0008). Ist ein Paket in GHCR privat, vorher ei
 `docker login ghcr.io` mit einem Token, das nur `read:packages` darf. Lokal baut `make build`
 das App-Image.
 
-Betrieb, Updates und die einmalige Umstellung vom Batch mit Cron beschreibt das Runbook
+Erstinstallation, Betrieb und Updates beschreibt das Runbook
 [betrieb-synology.md](docs/architecture/betrieb-synology.md).
 
 **Update** (nach einem Merge auf `main`):

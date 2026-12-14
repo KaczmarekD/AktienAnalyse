@@ -4,8 +4,8 @@
 > abgeglichen (Track D bis D9.5a, F2.5, F3.2, G9). Entscheidungen:
 > [ADR-0012](../adr/0012-mehrbenutzer-mit-lokalen-konten.md) (Konten, HTTPS über DSM; ersetzt
 > [ADR-0007](../adr/0007-lan-only-ohne-login.md)) und
-> [ADR-0008](../adr/0008-zielhardware-j4125.md) (Zielhardware). Die Umstellung in einem
-> Durchgang: [Umstellung vom Batch mit Cron](#umstellung-vom-batch-mit-cron-einmalig).
+> [ADR-0008](../adr/0008-zielhardware-j4125.md) (Zielhardware). Auf der NAS lief das Projekt
+> noch nie, der Einstieg ist die [Erstinstallation](#erstinstallation).
 
 ## Zielhardware
 
@@ -169,6 +169,19 @@ Compose setzt dann den Standard ein.
 
 ## Erstinstallation
 
+Auf der NAS lief das Projekt noch nie (Stand 14.12.2026). Die Erstinstallation erledigt alle
+offenen NAS-Punkte der Roadmap in einem Durchgang, Dauer etwa eine Stunde.
+
+**Bereitlegen:**
+- Den Namen des UI und den Weg zum Zertifikat (Let's Encrypt oder eigene CA, siehe
+  [HTTPS](#https-über-den-reverse-proxy-von-dsm)).
+- Das App-Passwort für SMTP, den Namen und die Mail-Adresse des ersten Admins.
+- Die Passwörter und `BANK_RPC_KEY` laut [Die `.env` auf einen Blick](#die-env-auf-einen-blick).
+- Optional: die URL von Healthchecks.io und das [Postfach der
+  EQS-Alarme](#postfach-der-eqs-alarme-optional-seit-d67). Die FinTS-Produktnummer kommt später
+  dazu (D9.5b): bis dahin `FINTS_PRODUCT_ID` leer lassen, `BANK_STATE_KEY` darf schon gesetzt
+  sein.
+
 ```bash
 cd /volume1/docker/
 git clone https://github.com/KaczmarekD/AktienAnalyse.git value-analyzer
@@ -184,6 +197,32 @@ docker compose ps  # migrate "exited (0)", alle anderen "running" bzw. "healthy"
 
 Sind die Pakete in GHCR privat, braucht die NAS einmalig `docker login ghcr.io` mit einem Token,
 das nur `read:packages` darf.
+
+### Nach dem ersten Start
+
+1. Den [Reverse-Proxy von DSM](#https-über-den-reverse-proxy-von-dsm) einrichten und das erste
+   Admin-Konto anlegen (`create-user --admin`, siehe [Konten](#konten-abdeckung-und-löschen)).
+2. Prüfen:
+   - `docker compose ps`: `migrate` „exited (0)“; `db`, `nats`, `market-data`, `scoring`,
+     `notification`, `portfolio`, `depot-gateway`, `web-api` und `frontend` laufen. Startet einer
+     immer wieder neu, nennt `docker compose logs <dienst>` das Feld (siehe [Störungen](#störungen)).
+   - `https://<name>` zeigt nach der Anmeldung das UI, `http://<nas-ip>:8080` aus dem LAN
+     antwortet nicht.
+   - „Meine Depots“ lädt ohne Meldung „… nicht erreichbar“, portfolio antwortet also.
+3. Auf der Seite „Läufe“ mit „Lauf starten“ einen Probelauf starten („Mail nur erstellen und
+   speichern“). Er läuft durch die drei Services und speichert die Mail, ohne sie zu senden. Der
+   erste Abruf dauert länger, weil er die Kurs- und Aktienhistorie erstmals füllt. Der erste
+   Bewertungslauf legt das Profil „Standard“ in v1 und v2 an und rechnet mit v2 (ADR-0011, seit
+   F2.5b). Unter „Profile“ (nur Admins) steht danach v2 als aktiv, v1 bleibt zum Vergleich.
+4. Die Sicherung einrichten wie unter [Backup](#backup) beschrieben.
+5. **Optional, eine echte Woche für die Tests:** Nach dem Probelauf `make regression-export`. Die
+   neueste Datei in `data/replay/` kann als Replay-Fixture ins Repo (`tests/fixtures/replay/`).
+   Für den Vergleich der Profile (F2.5) ist sie nicht mehr nötig, der lief am 09.12.2026 mit
+   einem lokalen Abruf.
+
+Altdaten gibt es bei einer Erstinstallation nicht. `make db-import` braucht nur, wer vorher den
+Batch ohne Datenbank betrieben hat (Parquet und CSV in `data/`, siehe
+[datenhaltung.md](datenhaltung.md#altdaten)).
 
 ### Die `.env` auf einen Blick
 
@@ -214,7 +253,6 @@ einem Hinweis wie „VA_WEB_PASSWORD in .env setzen“ ab.
 | `HEALTHCHECK_URL` | nein | – | URL des Checks bei Healthchecks.io | notification |
 | `CRON_SCHEDULE`, `PRICE_SCHEDULE`, `NEWS_SCHEDULE`, `NEWS_GDELT`, `WATCHDOG_FETCH_MINUTES` | nein | – | Standard siehe [Zeitpläne](#zeitpläne) | web-api, market-data |
 | `REG`, `VERSION` | nein | P0.6b | `latest` folgt `main`, `sha-<commit>` pinnt | alle Images |
-| `RETENTION_DAYS` | nur vor der Umstellung | – | `0`, danach entfernen | alter Batch |
 
 `BANK_STATE_KEY` erzeugen (nach `make pull`):
 
@@ -302,90 +340,6 @@ Ohne `--yes` löscht es nichts. Danach steht in `identity.erasure_log`, dass gel
 nicht wen oder was (Hash der Nutzer-ID, Admin, Zeilen je Tabelle). Backups enthalten die Daten, bis
 Hyper Backup sie nach seiner Aufbewahrungsfrist verwirft. Jeder kann seine Daten vorher unter
 „Konto“ als JSON herunterladen.
-
-## Umstellung vom Batch mit Cron (einmalig)
-
-Bis P5.4 lief auf der NAS der Batch-Container `value-analyzer` mit einem Cron. Seit P5.4 hat er das
-Profil `run`. `make up` startet ihn nicht mehr, ein laufender alter Container bliebe aber stehen und
-startete am Samstag einen zweiten Lauf. Läuft auf der NAS noch eine Fassung vor Phase 2 (ohne
-Datenbank), kommen die Altdateien dazu: Kennzahlen als `fundamentals_*.parquet` und Rankings als
-`value_ranking_*.csv` in `data/`. Dieser Abschnitt deckt beide Fälle ab und erledigt alle offenen
-NAS-Punkte der Roadmap in einem Durchgang. Dauer etwa eine Stunde; nicht am Samstagmorgen vor
-dem Wochenlauf um 07:30 und nicht, während der alte Batch läuft.
-
-**Bereitlegen:**
-- Den Namen des UI und den Weg zum Zertifikat (Let's Encrypt oder eigene CA, siehe
-  [HTTPS](#https-über-den-reverse-proxy-von-dsm)).
-- Das App-Passwort für SMTP, den Namen und die Mail-Adresse des ersten Admins.
-- Die Passwörter und `BANK_RPC_KEY` laut [Die `.env` auf einen Blick](#die-env-auf-einen-blick).
-- Optional: die URL von Healthchecks.io und das [Postfach der
-  EQS-Alarme](#postfach-der-eqs-alarme-optional-seit-d67). Die FinTS-Produktnummer kommt später
-  dazu (D9.5b): bis dahin `FINTS_PRODUCT_ID` leer lassen, `BANK_STATE_KEY` darf schon gesetzt
-  sein.
-
-**Vorab, solange der alte Batch läuft:** In der `.env` `RETENTION_DAYS=0` setzen und den
-Container mit `docker compose up -d` neu anlegen, damit er die Variable liest. Sonst löscht das alte
-Housekeeping beim nächsten Lauf Altdateien, die der Import braucht.
-
-1. Sicherung des Projektordners (Hyper Backup oder Kopie). Wichtig sind `data/` mit den
-   Altdateien, die `.env` und, falls es ihn schon gibt, `pgdata/`.
-2. `git pull`, dann die `.env` nach [Die `.env` auf einen Blick](#die-env-auf-einen-blick)
-   ergänzen: alle Zeilen mit „ja“, je nach Stand fehlen davon viele. Seit D1.5 gibt es das UI nur
-   über HTTPS mit Anmeldung: `UI_SERVER_NAMES` und `UI_ORIGINS` setzen wie unter
-   [HTTPS über den Reverse-Proxy von DSM](#https-über-den-reverse-proxy-von-dsm),
-   `UI_LAN_BIND` nicht setzen bzw. entfernen.
-3. `make pull` und die beiden Prüfungen auf der echten CPU aus Regel 2 (App-Image und
-   depot-gateway).
-4. Alles stoppen, auch den alten Batch-Container:
-   ```bash
-   docker compose --profile run down
-   ```
-   `down` entfernt nur Container. `./data`, `./pgdata` und `./natsdata` bleiben.
-5. Altdaten importieren:
-   ```bash
-   make db-import
-   ```
-   Das startet die Datenbank, migriert das Schema und liest die Parquet- und CSV-Dateien aus
-   `data/` ein. Je Datum entsteht ein Lauf vom Typ `import`. Jede Datei wird über ihren SHA-256
-   genau einmal importiert, ein zweiter Aufruf ändert nichts. Die Dateien bleiben liegen. Am Ende
-   steht „Fertig: N Dateien importiert, M bereits vorhanden“, ohne Altdateien mit N = 0.
-6. `make regression`: Die gespeicherten Wochen, auch die importierten, müssen mit dem neuen Code
-   dieselben Ergebnisse liefern (Exit 0). Abweichungen sind nur dort in Ordnung, wo die Roadmap eine
-   Methodik-Änderung nennt. Bei Wochen vor M1 fehlt Banken wie Deutsche Bank und Commerzbank
-   jetzt der Composite. Exit 2 mit „nichts zu vergleichen“ heißt: Es gibt noch keine Wochen.
-7. `make up`. Der Dienst `migrate` legt die neuen Rollen an und füllt die Projektionen des
-   web-api mit allen Läufen nach, auch mit den importierten. Deshalb kommt der Import vorher.
-   Danach den [Reverse-Proxy von DSM](#https-über-den-reverse-proxy-von-dsm) einrichten und das
-   erste Admin-Konto anlegen (`create-user --admin`, siehe [Konten](#konten-abdeckung-und-löschen)).
-8. Prüfen:
-   - `docker compose ps`: `migrate` „exited (0)“; `db`, `nats`, `market-data`, `scoring`,
-     `notification`, `portfolio`, `depot-gateway`, `web-api` und `frontend` laufen, kein Container
-     `value-analyzer` mehr. Startet einer immer wieder neu, nennt `docker compose logs <dienst>`
-     das Feld (siehe [Störungen](#störungen)).
-   - `https://<name>` zeigt nach der Anmeldung die alten Läufe, `http://<nas-ip>:8080` aus dem
-     LAN antwortet nicht.
-   - Auf der Seite „Läufe“ mit „Lauf starten“ einen Probelauf starten („Mail nur erstellen und
-     speichern“). Er läuft durch die drei Services und speichert die Mail, ohne sie zu senden.
-   - „Meine Depots“ lädt ohne Meldung „… nicht erreichbar“, portfolio antwortet also.
-   - Unter „Profile“ (nur Admins) steht, welche Version von „Standard“ aktiv ist. Hatte die
-     Datenbank schon ein Profil „Standard“ (Batch ab P2b), legt die Migration `0037` die Version
-     v2 nur an, v1 bleibt aktiv. Dann v2 nach dem Probelauf mit v1 vergleichen und aktivieren
-     ([Vergleich v1/v2](../research/f2-5-vergleich/bericht.md), F2.5). Gab es noch kein Profil,
-     legt der Probelauf v1 und v2 an und rechnet schon mit v2.
-9. Aufräumen und sichern:
-   - `RETENTION_DAYS` aus der `.env` entfernen. Das neue Image kennt die Variable nicht mehr und
-     löscht nie etwas.
-   - Die Sicherung einrichten wie unter [Backup](#backup) beschrieben.
-10. **Optional, eine echte Woche für die Tests:** Nach dem ersten Lauf mit dem neuen Code (der
-    Probelauf aus Schritt 8 reicht, er speichert den Abruf) `make regression-export`. Die neueste
-    Datei in `data/replay/` kann als Replay-Fixture ins Repo (`tests/fixtures/replay/`). Für den
-    Vergleich der Profile (F2.5) ist sie nicht mehr nötig, der lief am 09.12.2026 mit einem
-    lokalen Abruf. Der erste Abruf holt die ganze Kurs- und Aktienhistorie, F-Score,
-    Netto-Emission und Momentum sind damit sofort da.
-
-Zurück geht es mit `VERSION` auf dem alten Stand und der alten Compose-Datei
-(`git checkout <commit> -- docker-compose.yml`). Die Datenbank bleibt gültig, denn Migrationen
-sind nur additiv.
 
 ## Update
 

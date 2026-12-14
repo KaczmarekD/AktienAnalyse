@@ -24,8 +24,9 @@ den Parametern reproduzieren lassen, mit denen es entstanden ist.
   nächste Version. Sie nimmt die Faktoren mit belegter Prämie und schaltet Branchenregel und
   Value-Trap-Regel mit Momentum an (`standard_v2()`, `STANDARD_V2_CHANGES` in
   `va_scoring.domain.profile`). Gewichte, Schwellen und alle anderen Parameter kommen aus der
-  Vorlage, der aktiven Version von „Standard“. Aktiv wird v2 nicht von selbst: Du schaltest es
-  nach dem Vergleich v1/v2 im UI ein (F2.5b, entschieden am 07.12.2026). Zurückrollen heißt: v1
+  Vorlage, der aktiven Version von „Standard“. In einer bestehenden Installation wird v2 nicht von
+  selbst aktiv: Du schaltest es im UI ein (entschieden am 07.12.2026). Eine neue Installation legt
+  beim ersten Bewertungslauf v1 und v2 an und aktiviert v2 (F2.5b). Zurückrollen heißt: v1
   aktivieren.
 - Die Mail nennt im Footer Profil und Version.
 

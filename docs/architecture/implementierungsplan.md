@@ -2957,7 +2957,7 @@ Aus dem Gesamt-Review am 19.10.2026 entstanden.
     „Standard“, sonst seine neueste. Die neue Version nennt die Vorlage als `parent_version` und
     trägt den Kommentar „ADR-0011 (F2.5)“. Aktiviert wird nichts (seit 07.12.2026, vorher: v2, wenn
     „Standard“ aktiv war); die aktive Version bleibt aktiv. Ohne „Standard“ tut die Migration
-    nichts. Auf der NAS heißt das nach der Umstellung: v1 bleibt aktiv, v2 steht daneben. Die Migration
+    nichts. In einer bestehenden Installation heißt das: v1 bleibt aktiv, v2 steht daneben. Die Migration
     schreibt die Werte als Literal, damit sie nicht vom späteren Code abhängt. Ein DB-Test hält sie
     gleich mit `standard_v2()`. Beim Merge kommt ihre `down_revision` auf den dann aktuellen Kopf
     von main (Stand 08.12.2026: `0043`, davor `0038` bis `0042` aus Track D). Die Nummer bleibt
@@ -3011,8 +3011,9 @@ Aus dem Gesamt-Review am 19.10.2026 entstanden.
     CSV nicht nachvollziehbar. Neue Spalten sind für die Replay-Regression keine Abweichung.
   - **Vergleich:** [Bericht](../research/f2-5-vergleich/bericht.md) mit Skript. 72 statt 88 Titel
     mit Composite, 9 gemeinsame in den Top 20, Rangkorrelation 0,67, kein Value-Trap-Flag in v2.
-- **Abgenommen (User, 09.12.2026):** der Vergleich und damit „Standard“ v2. Auf der NAS
-  schaltest du v2 nach `make pull` und `make up` im UI ein, nicht per Migration.
+- **Abgenommen (User, 09.12.2026):** der Vergleich und damit „Standard“ v2. Auf der NAS ist es
+  eine Erstinstallation (14.12.2026), dort rechnet schon der erste Lauf mit v2. Eine bestehende
+  Installation schaltet v2 nach `make pull` und `make up` im UI ein, nicht per Migration.
 
 #### F3.1 Ertragskraftwert und implizites Wachstum
 

@@ -10,20 +10,22 @@
 | Phase | Ziel | Status |
 |---|---|---|
 | – | Universum aus iShares/Deka statt Wikipedia | ✅ erledigt (`ca85d93`, `c14fa32`) |
-| 0 | Fundament: Golden-Master, CI, uv, Python 3.14, aktuelle Dependencies, Images aus CI | ✅ im Code erledigt (P0.1–P0.8); NAS: mit der Umstellung |
-| 1 | Modularer Monolith mit den späteren Service-Grenzen | ✅ im Code erledigt (P1.1–P1.10, M1); NAS: mit der Umstellung |
-| 2 | Postgres als Historien-Schicht | ✅ im Code erledigt (`261dc8f`); NAS: mit der Umstellung, inklusive Altdaten-Import |
-| 2b | Scoring-Profile in der DB | ✅ im Code erledigt (P2b.0–P2b.3): jeder Lauf rechnet mit dem aktiven Profil und nennt es in der Mail; Editor im UI seit `913ea7c`; NAS: mit der Umstellung |
-| 3 | web-api + Angular (UI im LAN, Profil-Editor) | ✅ im Code erledigt (P3.1–P3.8): Analysen, Profil-Editor und Schutz der Schnittstelle; NAS: mit der Umstellung |
+| 0 | Fundament: Golden-Master, CI, uv, Python 3.14, aktuelle Dependencies, Images aus CI | ✅ im Code erledigt (P0.1–P0.8); NAS: mit der Erstinstallation |
+| 1 | Modularer Monolith mit den späteren Service-Grenzen | ✅ im Code erledigt (P1.1–P1.10, M1); NAS: mit der Erstinstallation |
+| 2 | Postgres als Historien-Schicht | ✅ im Code erledigt (`261dc8f`); NAS: mit der Erstinstallation |
+| 2b | Scoring-Profile in der DB | ✅ im Code erledigt (P2b.0–P2b.3): jeder Lauf rechnet mit dem aktiven Profil und nennt es in der Mail; Editor im UI seit `913ea7c`; NAS: mit der Erstinstallation |
+| 3 | web-api + Angular (UI im LAN, Profil-Editor) | ✅ im Code erledigt (P3.1–P3.8): Analysen, Profil-Editor und Schutz der Schnittstelle; NAS: mit der Erstinstallation |
 | 4 | Events und Echtzeit (NATS, Eventmanager, WebSocket) | ✅ im Code erledigt (P4.1–P4.9): NATS, Outbox/Inbox, idempotente Handler, Eventmanager mit Projektionen, WebSocket-Hub, Echtzeit im UI, Runs aus dem UI mit Scheduler und Watchdog, Request/Reply, REST aus Projektionen |
-| 5 | Aufteilen in Services (Zielarchitektur) | ✅ im Code erledigt (P5.1a–P5.6): ein Container je Service, End-to-End-Test des ganzen Stacks, eine DB-Rolle je Service, Scheduler im web-api und NATS als Standard, Tracing, Runbook; NAS: Umstellung offen |
+| 5 | Aufteilen in Services (Zielarchitektur) | ✅ im Code erledigt (P5.1a–P5.6): ein Container je Service, End-to-End-Test des ganzen Stacks, eine DB-Rolle je Service, Scheduler im web-api und NATS als Standard, Tracing, Runbook; NAS: Erstinstallation offen |
 | U | Umgebungen: lokaler Stack und NAS ([umgebungen.md](umgebungen.md)) | 🚧 U1, U4 und U5 (lokaler End-to-End-Test) erledigt, U2 nach dem NAS-Deployment |
-| F | Fundamentaldaten: F1 Stichtagsdaten sichern ([ADR-0010](../adr/0010-stichtagsdaten-konsens-quartale-kurse.md)), F2/F3 Auswertung ([ADR-0011](../adr/0011-fundamentale-anker-und-belegte-faktoren.md), angenommen) | 🚧 F1 im Code erledigt (F1.1–F1.6), NAS: mit der Umstellung; ADR-0011 angenommen (06.11.2026), F2.1 bis F2.5, F3.1 und F3.2 erledigt (F2.5b am 09.12.2026 abgenommen; „Standard“ v2 schaltet der User auf der NAS im UI ein) |
-| G | Gestaltung des UI: klar, ruhig, jeder Begriff erklärt ([Spec](ui-neugestaltung.md)) | ✅ G0 bis G8 umgesetzt und abgenommen (06.11.2026); NAS: mit dem nächsten Deployment |
+| F | Fundamentaldaten: F1 Stichtagsdaten sichern ([ADR-0010](../adr/0010-stichtagsdaten-konsens-quartale-kurse.md)), F2/F3 Auswertung ([ADR-0011](../adr/0011-fundamentale-anker-und-belegte-faktoren.md), angenommen) | 🚧 F1 im Code erledigt (F1.1–F1.6), NAS: mit der Erstinstallation; ADR-0011 angenommen (06.11.2026), F2.1 bis F2.5, F3.1 und F3.2 erledigt (F2.5b am 09.12.2026 abgenommen; auf der NAS rechnet der erste Lauf mit „Standard“ v2) |
+| G | Gestaltung des UI: klar, ruhig, jeder Begriff erklärt ([Spec](ui-neugestaltung.md)) | ✅ G0 bis G8 umgesetzt und abgenommen (06.11.2026); NAS: mit der Erstinstallation |
 | D | Depots, mehrere Nutzer, News, Berichte, Bankanbindung ([Spezifikation](depot/README.md), [ADR-0012](../adr/0012-mehrbenutzer-mit-lokalen-konten.md) bis [ADR-0014](../adr/0014-bankanbindung-nur-lesend-ueber-ports.md)) | 🚧 Spezifikation steht, ADR-0012 bis ADR-0014 angenommen (06.11.2026); D1.1 (Konten, Anmeldung, Sitzungen), D1.2 (Sitzungspflicht, Rollen), D1.3 (WebSocket je Nutzer), D1.4 (Anmeldung und Nutzerverwaltung im UI), D1.5 (HTTPS, Proxys, NATS-Nutzer) und D1.6 (Mail-Bestätigung, Export, Löschkommando) im Code erledigt, D1 damit fertig; D2.1 (Wertpapiere und Suche), D2.2 (Abdeckung im Wochenlauf), D2.3 (Tageskurse), D2.4 (ETF-Daten, Stammdaten im Wochenlauf) und D2.5 (Kurse der Bundesanleihen) erledigt, D2 damit fertig; D3.1 (Dienst portfolio, Depots), D3.2 (Endpunkte im web-api), D3.3 (Abdeckung aus den Depots), D3.4 (Bewertung), D3.5 (Datei im eigenen Format) und D3.6 (Oberfläche „Meine Depots“) erledigt, D3 damit fertig |
 
-**NAS:** Alle offenen NAS-Punkte (unter „Sofort“ und in Phase 0, 2, 3, 5 und F1) erledigt ein
-Durchgang nach dem [Runbook](betrieb-synology.md#umstellung-vom-batch-mit-cron-einmalig). Er enthält auch den Altdaten-Import und die Sicherung.
+**NAS:** Auf der NAS lief das Projekt noch nie. Alle offenen NAS-Punkte (unter „Sofort“ und in den
+Phasen und Tracks) erledigt deshalb ein Durchgang nach der
+[Erstinstallation im Runbook](betrieb-synology.md#erstinstallation), mit HTTPS und Sicherung.
+Altdaten-Import und Umstellung vom Batch mit Cron entfallen (14.12.2026).
 
 **Reihenfolge:**
 - Phase 2 wurde vorgezogen, weil jede Woche ohne Stichtagsdaten verloren ist.
@@ -41,9 +43,13 @@ Durchgang nach dem [Runbook](betrieb-synology.md#umstellung-vom-batch-mit-cron-e
 
 ## Sofort (du, auf der NAS)
 
-- [ ] `RETENTION_DAYS=0` setzen, bis die Postgres-Persistenz inklusive Altdaten-Import läuft.
-      Sonst löscht das alte Housekeeping die Dateien, die importiert werden sollen. Im
-      [Runbook](betrieb-synology.md#umstellung-vom-batch-mit-cron-einmalig) der Schritt „Vorab“.
+- [ ] Erstinstallation nach dem [Runbook](betrieb-synology.md#erstinstallation): Images aus GHCR,
+      `.env` mit allen Passwörtern, HTTPS über den Reverse-Proxy von DSM, erstes Admin-Konto,
+      Probelauf, Sicherung. Sie erledigt alle NAS-Punkte unten. Der erste Lauf rechnet mit
+      „Standard“ v2.
+
+Entfallen am 14.12.2026, weil auf der NAS noch kein alter Batch lief: `RETENTION_DAYS=0` setzen,
+der Altdaten-Import und die Umstellung vom Batch mit Cron.
 
 ## Phase 0 – Fundament
 
@@ -59,9 +65,7 @@ Details: [Implementierungsplan, Phase 0](implementierungsplan.md#phase-0--fundam
 - [x] P0.7 Fix-Paket Perioden und inf (`190a862`)
 - [x] P0.6b Images aus der CI nach GHCR (`f9ee183`)
 - [x] P0.8 Fix-Paket Infrastruktur (Gesamt-Review) (`d14a859`)
-- [ ] NAS (du): Images aus GHCR laden statt auf der NAS zu bauen (nach P0.6b): `git pull`, bei
-      privatem Paket `docker login ghcr.io`, `docker compose pull`, Import-Test, `up -d`
-      (README, Abschnitt „Update“)
+- [ ] NAS (du): mit der Erstinstallation (Images aus GHCR, die NAS baut nichts)
 
 **Fertig, wenn:** dieselbe Mail wie vorher kommt (Golden-Master grün), die Images aus der CI
 stammen und die Tests auf Python 3.14 grün sind.
@@ -124,12 +128,11 @@ Umgesetzt in `261dc8f`. Details in [datenhaltung.md](datenhaltung.md).
 - [x] Rohdaten (`raw_info`) und Statement-Werte im Long-Format (`statement_value`) (`261dc8f`)
 - [x] Import der alten Parquet- und CSV-Dateien, Housekeeping entfernt (`261dc8f`)
 - [x] Nach GitHub gepusht (`c584561`)
-- [ ] NAS (du): Deployment, danach den Altdaten-Import ausführen (`make db-import`)
-- [ ] NAS (du): danach `RETENTION_DAYS` aus der `.env` entfernen
-- [ ] NAS (du): Backup per `pg_dump` einrichten (`make db-backup` im DSM-Aufgabenplaner, Ordner in
-      Hyper Backup aufnehmen, siehe [Runbook, Backup](betrieb-synology.md#backup))
+- [ ] NAS (du): mit der Erstinstallation, dazu Backup per `pg_dump` (`make db-backup` im
+      DSM-Aufgabenplaner, Ordner in Hyper Backup aufnehmen, siehe
+      [Runbook, Backup](betrieb-synology.md#backup)); ohne Altdaten-Import, es gibt keine Altdaten
 
-**Fertig, wenn:** jeder Lauf vollständig in der Datenbank steht und die Altdaten importiert sind.
+**Fertig, wenn:** jeder Lauf vollständig in der Datenbank steht.
 
 ## Phase 2b – Scoring-Profile
 
@@ -159,8 +162,8 @@ Mit U4 kommen die Lese-Teile vor Phase 2b. P3.3 und der Profil-Editor aus P3.7 f
 - [x] P3.6 frontend-Container 🔒 (U4) (`07d234f`)
 - [x] P3.7 Ansichten: Ranking, Runs, Titel-Detail (U4) (`c8cf31e`); Profil-Editor (`913ea7c`)
 - [x] P3.8 Schutz der Schnittstelle (`oasdiff breaking` gegen `main`) (`a4f4737`)
-- [ ] NAS (du): frontend-Container deployen, Firewall-Regel für Port 8080; seit P3.3 gehört
-      `VA_PROFILES_PASSWORD` in die `.env`
+- [ ] NAS (du): mit der Erstinstallation (seit D1.5 nur über HTTPS hinter dem Reverse-Proxy von
+      DSM, Port 8080 bleibt auf der NAS)
 
 **Fertig, wenn:** das UI im LAN nutzbar ist und die Profile editierbar sind.
 
@@ -192,8 +195,8 @@ Details: [Implementierungsplan, Phase 5](implementierungsplan.md#phase-5--auftei
 - [x] P5.4 Scheduler im web-api, NATS als Standard (`da90237`)
 - [x] P5.5 Tracing, ein Trace je Run (`4afd3af`)
 - [x] P5.6 Abschluss-Doku, Runbook der NAS, Link-Check (`c9771e0`)
-- [ ] NAS (du): Umstellung auf den kompletten Stack, Schritte im
-  [Runbook](betrieb-synology.md#umstellung-vom-batch-mit-cron-einmalig)
+- [ ] NAS (du): Erstinstallation des kompletten Stacks, Schritte im
+  [Runbook](betrieb-synology.md#erstinstallation)
 
 **Fertig, wenn:** die Zielarchitektur aus [README.md](README.md) läuft.
 
@@ -210,8 +213,8 @@ beschlossen, vorgezogen):
 - [x] F1.4 Kurshistorie (`c2691f3`)
 - [x] F1.5 Fix-Paket Zusatzdaten (Review F1.2 bis F1.4) (`b5fb3f6`)
 - [x] F1.6 Fix-Paket Gesamt-Review Track F (`27ca2ae`)
-- [ ] NAS (du): Deployment. Der erste Lauf danach dauert länger, weil die Kurshistorie erstmals
-      gefüllt wird.
+- [ ] NAS (du): mit der Erstinstallation. Der erste Lauf dauert länger, weil er die Kurshistorie
+      erstmals füllt.
 
 **Fertig, wenn:** Konsens, Quartale, Aktienanzahl und Kurse jede Woche gespeichert werden und die
 Mail unverändert ist.
@@ -235,7 +238,7 @@ angenommen am 06.11.2026):
   - [x] F2.5b mit einem echten Abruf (lokal am 09.12.2026): Fixture und E2E, Golden-Mail mit v2,
         frische Datenbanken mit v2, Vergleich v1/v2, dazu Umsatz aus „Operating Revenue“ und die
         Netto-Emission aus der Bilanz (`6b45990` bis `f3d8acf`, ohne Migration, vom User
-        abgenommen am 09.12.2026); auf der NAS schaltet der User v2 im UI ein
+        abgenommen am 09.12.2026); die Erstinstallation auf der NAS rechnet gleich mit v2
 - [x] F3.1 Ertragskraftwert und implizites Wachstum (`7a88847`, Migration `0029`; CSV mit zwei Spalten, vom User abgenommen)
 - [x] F3.2 Titel-Detail: Anker, Wertlinie und Renditezerlegung
   - [x] F3.2a Anker im Titel-Detail (`a6b39ae`, Migration `0030`, vom User abgenommen)
@@ -263,8 +266,7 @@ Details: [ui-neugestaltung.md](ui-neugestaltung.md)
 - [x] Abnahme über den ganzen Stack (du, 06.11.2026)
 - [x] G9 Start-Bundle entlasten: Hülle und Tooltip-Voreinstellungen laden nach dem Start (398 statt
       498 kB, `b4e763e`)
-- [ ] NAS (du): kommt mit dem nächsten Deployment (`make pull`, `make up`); die Migration `0016`
-      und ihr Backfill laufen beim Start
+- [ ] NAS (du): mit der Erstinstallation
 
 **Fertig, wenn:** jede Ansicht ihre Frage im ersten Bildschirm beantwortet und die Tooltip-Tests
 jeden Button, jedes Kürzel und jeden Status abdecken.
@@ -353,7 +355,7 @@ Spezifikation: [depot/README.md](depot/README.md). Details:
     - [x] D9.5a Spike-Werkzeug mit Anonymisierung (`3aee88e`; `python -m va_depot_gateway.spike` im Terminal des Users, getestet gegen die nachgebildete Bank; keine Migration, keine Änderung an API, Events oder `nats.conf`; NAS: nichts zu tun)
     - [ ] D9.5b Spike und Abnahme an der DKB (Produktnummer, User am Gerät)
   - [ ] D9.6 Grund bei abgelehnten Zeilen eines Bankabrufs (offen aus D9.3b, vermerkt am 09.12.2026, noch nicht geschnitten: portfolio übernimmt einen Bestand nur, wenn es jede Zeile erkennt, und schreibt den Grund nur ins Log; der Dialog sagt nur, dass kein neuer Depotstand kam. Danach sieht der Nutzer, welche Zeilen warum fehlen; hilft bei der Abnahme an der DKB)
-- [ ] NAS (du): HTTPS einrichten (mit D1), neue Passwörter der Rollen in die `.env` (je Stufe)
+- [ ] NAS (du): mit der Erstinstallation (HTTPS, alle Passwörter der Rollen in der `.env`)
 
 **Fertig, wenn:** Nutzer ihre Depots angelegt haben, Analyse, Hinweise, News und Berichte darauf
 laufen und der Bestand der DKB nur lesend abrufbar ist.
