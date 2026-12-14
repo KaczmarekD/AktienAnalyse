@@ -74,7 +74,7 @@ versucht es wieder. `NEWS_GDELT=false` schaltet die Quelle ab.
 „EQS News“) stehen zwischen yfinance und GDELT, nur mit Zugang: `EQS_IMAP_HOST`,
 `EQS_IMAP_USER`, `EQS_IMAP_PASSWORD` und `EQS_AUTHSERV_ID`, alle vier oder keiner (sonst startet
 market-data nicht), dazu `EQS_IMAP_PORT` (993) und `EQS_IMAP_FOLDER` (`INBOX`). Einrichten:
-[betrieb-synology.md](../betrieb-synology.md#erstinstallation).
+[betrieb-synology.md](../betrieb-synology.md#postfach-der-eqs-alarme-optional-seit-d67).
 
 - **Nur lesen:** IMAP über TLS mit Prüfung von Zertifikat und Namen. `ReadOnlyImap` schickt nur
   CAPABILITY, LOGIN, EXAMINE, SEARCH, FETCH (nur `RFC822.SIZE` und `BODY.PEEK[]`), NOOP und

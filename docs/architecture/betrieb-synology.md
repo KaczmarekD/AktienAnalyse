@@ -1,9 +1,11 @@
 # Betrieb auf der Synology
 
-> **Status:** Runbook für den Stack mit Services (P5.6, 04.11.2026), am 05.12.2026 mit `main`
-> abgeglichen (Track D bis D8.2, F3.2, G9). Entscheidungen:
-> [ADR-0007](../adr/0007-lan-only-ohne-login.md) (nur LAN) und
-> [ADR-0008](../adr/0008-zielhardware-j4125.md) (Zielhardware).
+> **Status:** Runbook für den Stack mit Services (P5.6, 04.11.2026), am 14.12.2026 mit `main`
+> abgeglichen (Track D bis D9.5a, F2.5, F3.2, G9). Entscheidungen:
+> [ADR-0012](../adr/0012-mehrbenutzer-mit-lokalen-konten.md) (Konten, HTTPS über DSM; ersetzt
+> [ADR-0007](../adr/0007-lan-only-ohne-login.md)) und
+> [ADR-0008](../adr/0008-zielhardware-j4125.md) (Zielhardware). Die Umstellung in einem
+> Durchgang: [Umstellung vom Batch mit Cron](#umstellung-vom-batch-mit-cron-einmalig).
 
 ## Zielhardware
 
@@ -41,9 +43,13 @@
    (Smoke-Test, J4125, End-to-End-Test) und schiebt sie bei einem Push auf `main` und bei Tags
    `v*` nach `ghcr.io/kaczmarekd/` (`sha-<commit>`, `latest`, `<version>`). Die Images der
    Services enthalten dieselben Pakete wie das App-Image, dessen J4125-Prüfung deckt sie mit ab.
-   Nach jedem `make pull` zusätzlich auf der echten CPU prüfen (ohne DB, ohne Migration):
+   Ausnahme ist `va-depot-gateway` (seit D9.2 mit python-fints und cryptography), es hat eine
+   eigene Prüfung (Stufe `j4125-check-depot-gateway`). Nach jedem `make pull` zusätzlich beide
+   auf der echten CPU prüfen (ohne DB, ohne Migration). Der zweite Befehl ver- und entschlüsselt
+   einmal mit Fernet wie der Dienst und gibt `ok` aus:
    ```
    docker compose run --rm --no-deps --entrypoint python value-analyzer -c "import src.main"
+   docker compose run --rm --no-deps --entrypoint python depot-gateway -c "import va_depot_gateway.entrypoints.service, va_depot_gateway.adapters.fints; from cryptography.fernet import Fernet; f = Fernet(Fernet.generate_key()); print(f.decrypt(f.encrypt(b'ok')).decode())"
    ```
 3. **Keine Kernel-Features jenseits von 4.4.** Postgres 18 bleibt beim Standard-`io_method`, die
    neue `io_uring`-Option wird nicht aktiviert. Es gibt keine cgroup-v2-Features.
@@ -128,8 +134,8 @@ Docker-Netz des Projekts, nur `frontend` hat einen Port im LAN.
 | `market-data` | `va-market-data` | `db`, `nats`, `migrate` | Universum, Abruf bei Yahoo, Kennzahlen; Tageskurse (D2.3) und News (D6.2, Ersatzquelle GDELT seit D6.6) |
 | `scoring` | `va-scoring` | wie oben | Bewertung, Scoring-Profile, Vorschau |
 | `notification` | `va-notification` | wie oben | Mails über SMTP: Report, Bestätigungen (D1.6), Depotberichte (D7.5), Sofortmeldungen (D7.7); Healthchecks.io |
-| `portfolio` | `va-portfolio` | wie oben | Depots (D3.1), ihre Bewertung (D3.4) und Hinweise (D5), News der Depots (D6.4), Inhalt der Depotberichte (D7.4) |
-| `depot-gateway` | `va-depot-gateway` | `db`, `nats`, `migrate` | liest fremde Dateiformate (seit D8.3), Bankverbindungen (seit D9.1, Rolle `va_bank`), Abrufe (seit D9.3a, noch ohne Bank), nur für das web-api |
+| `portfolio` | `va-portfolio` | wie oben | Depots (D3.1), ihre Bewertung (D3.4) und Hinweise (D5), News der Depots (D6.4), Inhalt der Depotberichte (D7.4), Depotstände aus den Abrufen bei der Bank (D9.3b) mit Kasse vom Verrechnungskonto (D9.3c) |
+| `depot-gateway` | `va-depot-gateway` | `db`, `nats`, `migrate` | liest fremde Dateiformate (seit D8.3), Bankverbindungen (seit D9.1, Rolle `va_bank`), Abrufe bei der DKB per FinTS mit Freigabe in der App (seit D9.2/D9.3, nur mit `FINTS_PRODUCT_ID` und `BANK_STATE_KEY`), nur für das web-api |
 | `web-api` | `va-web-api` | `db`, `nats`, `migrate` | REST, WebSocket, Anmeldung, [Zeitpläne](#zeitpläne), Watchdog |
 | `frontend` | `va-frontend` | `web-api` | UI (nginx), Port 8080 |
 | `value-analyzer` | `value-analyzer` | `db` | Batch und Werkzeuge, nur mit Profil `run` |
@@ -138,7 +144,8 @@ Docker-Netz des Projekts, nur `frontend` hat einen Port im LAN.
 Images. `latest` folgt `main`, `sha-<commit>` oder eine Version wie `0.3.0` pinnt. Jeder Dienst
 bekommt nur die Variablen, die in der Compose-Datei bei ihm stehen. SMTP sieht nur
 `notification`, und jeder Service meldet sich mit seiner eigenen Rolle an der Datenbank an
-(`va_market_data`, `va_scoring`, `va_notification` seit P5.3, `va_portfolio` seit D3.1). Das
+(`va_market_data`, `va_scoring`, `va_notification` seit P5.3, `va_portfolio` seit D3.1, `va_bank`
+für depot-gateway seit D9.1). Das
 web-api liest mit `va_read`, schreibt Projektionen und Runs mit `va_web` und Konten, Abos und
 Berichts-Slots mit `va_identity` (D1.1).
 
@@ -167,34 +174,64 @@ cd /volume1/docker/
 git clone https://github.com/KaczmarekD/AktienAnalyse.git value-analyzer
 cd value-analyzer
 cp .env.example .env
-nano .env          # Passwörter, SMTP_*, MAIL_TO, UI_SERVER_NAMES, UI_ORIGINS
+nano .env          # siehe „Die .env auf einen Blick“ unten
 make pull          # alle Images aus GHCR, die NAS baut nichts
 docker compose run --rm --no-deps --entrypoint python value-analyzer -c "import src.main"
+# dazu die Prüfung von depot-gateway aus Regel 2
 make up            # db, nats, migrate, Services, web-api, frontend
 docker compose ps  # migrate "exited (0)", alle anderen "running" bzw. "healthy"
 ```
 
-Pflicht in der `.env` sind `POSTGRES_PASSWORD`, `VA_APP_PASSWORD`, `VA_READ_PASSWORD`,
-`VA_PROFILES_PASSWORD`, `VA_WEB_PASSWORD`, `VA_MARKET_DATA_PASSWORD`, `VA_SCORING_PASSWORD`,
-`VA_NOTIFICATION_PASSWORD`, seit D1.1 `VA_IDENTITY_PASSWORD`, seit D3.1 `VA_PORTFOLIO_PASSWORD`,
-seit D9.1 `VA_BANK_PASSWORD`,
-seit D1.5 die `NATS_*_PASSWORD` (seit D8.3 sieben, mit `NATS_PORTFOLIO_PASSWORD` und
-`NATS_DEPOT_GATEWAY_PASSWORD`) (nur Buchstaben, Ziffern und Bindestrich, sie stehen in URLs),
-seit D8.3 `BANK_RPC_KEY` (mindestens 32 Zeichen, `openssl rand -hex 32`; damit signiert das
-web-api seit D8.4 seine Anfragen an depot-gateway, Compose gibt ihn beiden), seit D9.2 optional
-`FINTS_PRODUCT_ID` (eigene Produktnummer der FinTS-Registrierung) und `BANK_STATE_KEY`
-(Fernet-Schlüssel für den Zustand der Bankverbindungen, nur depot-gateway bekommt ihn; erzeugen
-mit `docker compose run --rm --no-deps --entrypoint python depot-gateway -c "from
-cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"`). Fehlt eins, bietet
-depot-gateway keine Bank an, nur Dateien. Ein ungültiger Wert verhindert seinen Start. Dazu
-`SMTP_USER`, `SMTP_PASSWORD` und `MAIL_TO`. Fehlt ein
-Passwort, bricht Compose mit einem Hinweis wie „VA_WEB_PASSWORD in .env setzen“ ab. Fehlen die
-Angaben für die Mail, startet `notification` nicht und nennt das Feld in
-`docker compose logs notification`.
+Sind die Pakete in GHCR privat, braucht die NAS einmalig `docker login ghcr.io` mit einem Token,
+das nur `read:packages` darf.
 
-**Postfach der EQS-Alarme (optional, seit D6.7):** Ad-hoc-Mitteilungen, Eigengeschäfte und
-Stimmrechte kommen aus den Mail-Alarmen von EQS News. market-data liest dafür ein eigenes
-Postfach per IMAP über TLS und ändert darin nichts. Ohne die vier Werte bleibt die Quelle aus.
+### Die `.env` auf einen Blick
+
+Vorlage ist `.env.example`. Passwörter nur aus Buchstaben und Ziffern, die der NATS-Nutzer dürfen
+auch Bindestriche enthalten, denn alle stehen in Verbindungs-URLs. Je Passwort einmal
+`openssl rand -hex 24` erzeugt einen passenden Wert. Fehlt ein Pflichtwert, bricht Compose mit
+einem Hinweis wie „VA_WEB_PASSWORD in .env setzen“ ab.
+
+| Variable | Pflicht | Seit | Wert | Bekommt |
+|---|---|---|---|---|
+| `POSTGRES_PASSWORD` | ja | Phase 2 | Passwort der Rolle `va_owner` | `db`, `migrate`, Batch |
+| `VA_APP_PASSWORD`, `VA_READ_PASSWORD` | ja | Phase 2 | legen die Rollen beim ersten Start einer leeren Datenbank an; später ändern sie deren Passwort nicht | `db`; Batch (`va_app`), web-api (`va_read`) |
+| `VA_PROFILES_PASSWORD` | ja | P3.3 | | `db`, `migrate` |
+| `VA_WEB_PASSWORD` | ja | P4.4 | | `migrate`, web-api |
+| `VA_MARKET_DATA_PASSWORD`, `VA_SCORING_PASSWORD`, `VA_NOTIFICATION_PASSWORD` | ja | P5.3 | | `migrate` und der Dienst |
+| `VA_IDENTITY_PASSWORD` | ja | D1.1 | | `migrate`, web-api |
+| `VA_PORTFOLIO_PASSWORD` | ja | D3.1 | | `migrate`, portfolio |
+| `VA_BANK_PASSWORD` | ja | D9.1 | | `migrate`, depot-gateway |
+| `NATS_MARKET_DATA_PASSWORD`, `NATS_SCORING_PASSWORD`, `NATS_NOTIFICATION_PASSWORD`, `NATS_WEB_API_PASSWORD`, `NATS_BATCH_PASSWORD` | ja | D1.5 | | `nats` und der Dienst |
+| `NATS_PORTFOLIO_PASSWORD` | ja | D3.1 | | `nats`, portfolio |
+| `NATS_DEPOT_GATEWAY_PASSWORD` | ja | D8.3 | | `nats`, depot-gateway |
+| `BANK_RPC_KEY` | ja | D8.3 | mindestens 32 Zeichen: `openssl rand -hex 32`. Der Platzhalter aus `.env.example` ist zu kurz, mit ihm startet depot-gateway nicht | depot-gateway, web-api (signiert seine Anfragen, D8.4) |
+| `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_TO` | ja | – | bei Gmail ein App-Passwort; `SMTP_HOST`, `SMTP_PORT`, `SMTP_USE_TLS`, `MAIL_FROM` wie in `.env.example`. Fehlt einer, startet `notification` nicht und nennt das Feld im Log | notification |
+| `UI_SERVER_NAMES`, `UI_ORIGINS` | ja | D1.5 | `<name>` und `https://<name>`, siehe [HTTPS](#https-über-den-reverse-proxy-von-dsm) | frontend, web-api |
+| `UI_LAN_BIND` | nicht setzen | D1.5 | sonst kommen Geräte im LAN am Proxy vorbei | frontend |
+| `FINTS_PRODUCT_ID`, `BANK_STATE_KEY` | nein, nur beide zusammen | D9.2 | Produktnummer der eigenen FinTS-Registrierung; Fernet-Schlüssel, Befehl unten | depot-gateway |
+| `EQS_IMAP_HOST`, `EQS_IMAP_USER`, `EQS_IMAP_PASSWORD`, `EQS_AUTHSERV_ID` | nein, nur alle vier | D6.7 | [Postfach der EQS-Alarme](#postfach-der-eqs-alarme-optional-seit-d67); `EQS_IMAP_PORT`, `EQS_IMAP_FOLDER` bei Bedarf | market-data |
+| `HEALTHCHECK_URL` | nein | – | URL des Checks bei Healthchecks.io | notification |
+| `CRON_SCHEDULE`, `PRICE_SCHEDULE`, `NEWS_SCHEDULE`, `NEWS_GDELT`, `WATCHDOG_FETCH_MINUTES` | nein | – | Standard siehe [Zeitpläne](#zeitpläne) | web-api, market-data |
+| `REG`, `VERSION` | nein | P0.6b | `latest` folgt `main`, `sha-<commit>` pinnt | alle Images |
+| `RETENTION_DAYS` | nur vor der Umstellung | – | `0`, danach entfernen | alter Batch |
+
+`BANK_STATE_KEY` erzeugen (nach `make pull`):
+
+```bash
+docker compose run --rm --no-deps --entrypoint python depot-gateway -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
+```
+
+Fehlt `FINTS_PRODUCT_ID` oder `BANK_STATE_KEY`, bietet depot-gateway keine Bank an, nur Dateien.
+Ein ungültiger Wert in einem der beiden oder in `BANK_RPC_KEY` verhindert seinen Start. Geht
+`BANK_STATE_KEY` verloren, beginnt jede Bankverbindung neu (einmal mehr in der App freigeben).
+Die `.env` gehört deshalb verschlüsselt in die [Sicherung](#backup).
+
+### Postfach der EQS-Alarme (optional, seit D6.7)
+
+Ad-hoc-Mitteilungen, Eigengeschäfte und Stimmrechte kommen aus den Mail-Alarmen von EQS News.
+market-data liest dafür ein eigenes Postfach per IMAP über TLS und ändert darin nichts. Ohne die
+vier Werte bleibt die Quelle aus.
 1. Ein Postfach nur für die Alarme anlegen (IMAP mit TLS, Port 993; bei Gmail mit App-Passwort).
 2. Bei eqs-news.com ein kostenloses Konto anlegen, eine Watchlist mit den Aktien der Depots
    pflegen und die Mail-Alarme an dieses Postfach einschalten.
@@ -211,8 +248,7 @@ Postfach per IMAP über TLS und ändert darin nichts. Ohne die vier Werte bleibt
    stimmt `EQS_AUTHSERV_ID` nicht; sind alle „nicht erkannt“, passt der Aufbau der Mails nicht
    zum Adapter (Abnahme von D6.7 offen, siehe [news.md](depot/news.md#quellen)).
 
-Sind die Pakete in GHCR privat, braucht die NAS einmalig `docker login ghcr.io` mit einem Token,
-das nur `read:packages` darf.
+### Konten, Abdeckung und Löschen
 
 **Konten (seit D1.1):** Den ersten Admin legt ein Kommando im Container des web-api an. Es fragt
 das Passwort zweimal ab (mindestens 12 Zeichen):
@@ -274,7 +310,18 @@ Profil `run`. `make up` startet ihn nicht mehr, ein laufender alter Container bl
 startete am Samstag einen zweiten Lauf. Läuft auf der NAS noch eine Fassung vor Phase 2 (ohne
 Datenbank), kommen die Altdateien dazu: Kennzahlen als `fundamentals_*.parquet` und Rankings als
 `value_ranking_*.csv` in `data/`. Dieser Abschnitt deckt beide Fälle ab und erledigt alle offenen
-NAS-Punkte der Roadmap in einem Durchgang.
+NAS-Punkte der Roadmap in einem Durchgang. Dauer etwa eine Stunde; nicht am Samstagmorgen vor
+dem Wochenlauf um 07:30 und nicht, während der alte Batch läuft.
+
+**Bereitlegen:**
+- Den Namen des UI und den Weg zum Zertifikat (Let's Encrypt oder eigene CA, siehe
+  [HTTPS](#https-über-den-reverse-proxy-von-dsm)).
+- Das App-Passwort für SMTP, den Namen und die Mail-Adresse des ersten Admins.
+- Die Passwörter und `BANK_RPC_KEY` laut [Die `.env` auf einen Blick](#die-env-auf-einen-blick).
+- Optional: die URL von Healthchecks.io und das [Postfach der
+  EQS-Alarme](#postfach-der-eqs-alarme-optional-seit-d67). Die FinTS-Produktnummer kommt später
+  dazu (D9.5b): bis dahin `FINTS_PRODUCT_ID` leer lassen, `BANK_STATE_KEY` darf schon gesetzt
+  sein.
 
 **Vorab, solange der alte Batch läuft:** In der `.env` `RETENTION_DAYS=0` setzen und den
 Container mit `docker compose up -d` neu anlegen, damit er die Variable liest. Sonst löscht das alte
@@ -282,15 +329,13 @@ Housekeeping beim nächsten Lauf Altdateien, die der Import braucht.
 
 1. Sicherung des Projektordners (Hyper Backup oder Kopie). Wichtig sind `data/` mit den
    Altdateien, die `.env` und, falls es ihn schon gibt, `pgdata/`.
-2. `git pull`, dann die `.env` mit `.env.example` vergleichen. Neu sind je nach Stand
-   `POSTGRES_PASSWORD`, `VA_APP_PASSWORD` und `VA_READ_PASSWORD` (Phase 2),
-   `VA_PROFILES_PASSWORD` (P3.3), `VA_WEB_PASSWORD` (P4.4), die drei `VA_<SERVICE>_PASSWORD`
-   (P5.3), `VA_IDENTITY_PASSWORD` (D1.1), die `NATS_*_PASSWORD` (D1.5, seit D8.3 sieben),
-   `VA_PORTFOLIO_PASSWORD` (D3.1), `BANK_RPC_KEY` (D8.3) und `VA_BANK_PASSWORD` (D9.1). Seit D1.5 gibt es das UI nur über HTTPS mit Anmeldung:
-   `UI_SERVER_NAMES` und `UI_ORIGINS` setzen wie unter
+2. `git pull`, dann die `.env` nach [Die `.env` auf einen Blick](#die-env-auf-einen-blick)
+   ergänzen: alle Zeilen mit „ja“, je nach Stand fehlen davon viele. Seit D1.5 gibt es das UI nur
+   über HTTPS mit Anmeldung: `UI_SERVER_NAMES` und `UI_ORIGINS` setzen wie unter
    [HTTPS über den Reverse-Proxy von DSM](#https-über-den-reverse-proxy-von-dsm),
    `UI_LAN_BIND` nicht setzen bzw. entfernen.
-3. `make pull` und der Import-Test aus Regel 2.
+3. `make pull` und die beiden Prüfungen auf der echten CPU aus Regel 2 (App-Image und
+   depot-gateway).
 4. Alles stoppen, auch den alten Batch-Container:
    ```bash
    docker compose --profile run down
@@ -311,21 +356,31 @@ Housekeeping beim nächsten Lauf Altdateien, die der Import braucht.
 7. `make up`. Der Dienst `migrate` legt die neuen Rollen an und füllt die Projektionen des
    web-api mit allen Läufen nach, auch mit den importierten. Deshalb kommt der Import vorher.
    Danach den [Reverse-Proxy von DSM](#https-über-den-reverse-proxy-von-dsm) einrichten und das
-   erste Admin-Konto anlegen (`create-user --admin`, siehe [Erstinstallation](#erstinstallation)).
+   erste Admin-Konto anlegen (`create-user --admin`, siehe [Konten](#konten-abdeckung-und-löschen)).
 8. Prüfen:
-   - `docker compose ps`: kein Container `value-analyzer` mehr.
+   - `docker compose ps`: `migrate` „exited (0)“; `db`, `nats`, `market-data`, `scoring`,
+     `notification`, `portfolio`, `depot-gateway`, `web-api` und `frontend` laufen, kein Container
+     `value-analyzer` mehr. Startet einer immer wieder neu, nennt `docker compose logs <dienst>`
+     das Feld (siehe [Störungen](#störungen)).
    - `https://<name>` zeigt nach der Anmeldung die alten Läufe, `http://<nas-ip>:8080` aus dem
      LAN antwortet nicht.
    - Auf der Seite „Läufe“ mit „Lauf starten“ einen Probelauf starten („Mail nur erstellen und
      speichern“). Er läuft durch die drei Services und speichert die Mail, ohne sie zu senden.
+   - „Meine Depots“ lädt ohne Meldung „… nicht erreichbar“, portfolio antwortet also.
+   - Unter „Profile“ (nur Admins) steht, welche Version von „Standard“ aktiv ist. Hatte die
+     Datenbank schon ein Profil „Standard“ (Batch ab P2b), legt die Migration `0037` die Version
+     v2 nur an, v1 bleibt aktiv. Dann v2 nach dem Probelauf mit v1 vergleichen und aktivieren
+     ([Vergleich v1/v2](../research/f2-5-vergleich/bericht.md), F2.5). Gab es noch kein Profil,
+     legt der Probelauf v1 und v2 an und rechnet schon mit v2.
 9. Aufräumen und sichern:
    - `RETENTION_DAYS` aus der `.env` entfernen. Das neue Image kennt die Variable nicht mehr und
      löscht nie etwas.
    - Die Sicherung einrichten wie unter [Backup](#backup) beschrieben.
-10. **Daten für F2.5 (ADR-0011):** Nach dem ersten Lauf mit dem neuen Code (der Probelauf aus
-    Schritt 8 reicht, er speichert den Abruf) `make regression-export`. Die neueste Datei in
-    `data/replay/` ist die Grundlage für den Vergleich der Profile v1 und v2 und kommt ins Repo
-    (`tests/fixtures/replay/`). Der erste Abruf holt die ganze Kurs- und Aktienhistorie, F-Score,
+10. **Optional, eine echte Woche für die Tests:** Nach dem ersten Lauf mit dem neuen Code (der
+    Probelauf aus Schritt 8 reicht, er speichert den Abruf) `make regression-export`. Die neueste
+    Datei in `data/replay/` kann als Replay-Fixture ins Repo (`tests/fixtures/replay/`). Für den
+    Vergleich der Profile (F2.5) ist sie nicht mehr nötig, der lief am 09.12.2026 mit einem
+    lokalen Abruf. Der erste Abruf holt die ganze Kurs- und Aktienhistorie, F-Score,
     Netto-Emission und Momentum sind damit sofort da.
 
 Zurück geht es mit `VERSION` auf dem alten Stand und der alten Compose-Datei
@@ -343,15 +398,18 @@ make db-backup     # Dump nach backups/
 git pull           # Compose-Datei, Fallback-CSV, Doku
 make pull
 docker compose run --rm --no-deps --entrypoint python value-analyzer -c "import src.main"
+# dazu die Prüfung von depot-gateway aus Regel 2
 make regression    # schreibt nichts, Exit 0 heißt: alles gleich
 make up            # migrate läuft zuerst, dann starten die geänderten Dienste neu
+git diff --quiet ORIG_HEAD HEAD -- docker/nats/nats.conf || docker compose restart nats
 ```
 
 Das Volume `./data` verdeckt die Fallback-CSV im Image, neue Fassungen kommen deshalb mit
 `git pull`. Neue Variablen nennt `.env.example`. Ändert `git pull` die Rechte in
-`docker/nats/nats.conf` (etwa D3.1, D3.4, D6.3, D7.3, D7.4, D8.3, D9.3a), danach
+`docker/nats/nats.conf` (etwa D3.1, D3.4, D6.3, D7.3, D7.4, D8.3, D9.3a, D9.3b), danach
 `docker compose restart nats`: NATS liest die Datei nur beim Start, `make up` startet den
-Container nicht neu, wenn sich nur die Datei ändert.
+Container nicht neu, wenn sich nur die Datei ändert. Die letzte Zeile oben tut das nur, wenn die
+Datei sich seit dem Stand vor `git pull` (`ORIG_HEAD`) geändert hat.
 
 **Update auf D1.5 (einmalig):** Vor `make up` die fünf `NATS_*_PASSWORD` in die `.env` (sonst
 bricht Compose mit einem Hinweis ab), `UI_LAN_BIND` aus der `.env` entfernen und den [Reverse-Proxy von
@@ -377,6 +435,8 @@ ohne Admin-Konto zuerst `create-user --admin` (oben). Stream und Consumer in `./
 | UI meldet 503 „… nicht erreichbar“ | Der zuständige Service läuft nicht. `docker compose ps`, dann `docker compose up -d <dienst>`. |
 | Mail „FEHLER beim Batch-Run“ | Eine Stufe ist gescheitert. Die Mail nennt den Grund, die Logs des Dienstes den Rest. |
 | Ein Dienst startet nicht, `migrate` „exited (1)“ | `docker compose logs migrate`. Meist fehlt eine Variable oder die Datenbank war nicht bereit; `make up` erneut. |
+| `depot-gateway` startet immer wieder neu | `docker compose logs depot-gateway` nennt das Feld, nie den Wert: `BANK_RPC_KEY` kürzer als 32 Zeichen, `BANK_STATE_KEY` kein Fernet-Schlüssel oder `FINTS_PRODUCT_ID` mit anderen Zeichen als Buchstaben und Ziffern. Bis dahin meldet das UI bei Dateien in fremdem Format und unter „Banken“ 503, das eigene Dateiformat geht weiter. |
+| Unter „Banken“ lässt sich keine Verbindung anlegen | depot-gateway bietet keine Bank an: `FINTS_PRODUCT_ID` oder `BANK_STATE_KEY` fehlt (D9.5b). |
 | Keine Mail und kein Ping am Samstag | Healthchecks.io meldet den fehlenden Ping. `docker compose logs web-api` zeigt, ob der Run angelegt wurde. |
 
 Die Logs liegen bei Docker (`make logs` oder `docker compose logs -f <dienst>`). Für die Spans
