@@ -25,8 +25,11 @@
 > „Bankverbindungen“ mit dem Abruf im UI und E2E mit der Testbank (D9.4a,
 > [unten](#stand-d94a-bankverbindungen-und-abruf-im-ui)), Verknüpfen und Abruf im Depot mit dem
 > Abgleich (D9.4b, [unten](#stand-d94b-verknüpfen-und-abruf-im-depot)), das Spike-Werkzeug mit
-> Anonymisierung ohne Bank (D9.5a, [unten](#stand-d95a-spike-werkzeug)). Der Lauf an der DKB und
-> die Abnahme (D9.5b) warten auf die Produktnummer.
+> Anonymisierung ohne Bank (D9.5a, [unten](#stand-d95a-spike-werkzeug)), das Ergebnis je Abruf
+> und Depot (D9.6a, Migration 0044, [unten](#datenmodell-schema-bank)) mit Zeilen und Gründen im
+> Dialog und im Bereich „Bank“ des Depots (D9.6b,
+> [unten](#stand-d96b-warum-kein-neuer-stand)). Der Lauf an der DKB und die Abnahme (D9.5b)
+> warten auf die Produktnummer.
 >
 > **Schnitt vom 06.12.2026 (D9):** fünf Pakete
 > ([Implementierungsplan](../implementierungsplan.md#stufe-d9--dkb-über-fints-)). Verbindungen,
@@ -543,14 +546,39 @@ D9.3c) und den Verlauf des Depots.
   Antwort gilt der der Seite). Nach dem Abruf fragt er im selben Takt den Verlauf, bis höchstens
   20 Sekunden (`SYNC_ENVIRONMENT.takeoverMs`), nach einem neueren Stand von der Bank und zeigt
   dessen Abgleich zum vorigen (neu, geändert, entfallen, gleich). Kommt keiner, sagt er es:
-  portfolio übernimmt einen Bestand nur, wenn es jede Zeile erkennt, und schreibt den Grund nur
-  ins Log (offen aus D9.3b, vermerkt als D9.6). Antwortet der Verlauf nie (oder hängt eine Anfrage über die Frist
-  hinaus), sagt er, dass die Depots nicht erreichbar sind. Nennt die Bank das verknüpfte
+  portfolio übernimmt einen Bestand nur, wenn es jede Zeile erkennt, und schrieb den Grund nur
+  ins Log (offen aus D9.3b, seit D9.6 im Dialog, [unten](#stand-d96b-warum-kein-neuer-stand)).
+  Antwortet der Verlauf nie (oder hängt eine Anfrage über die Frist hinaus), sagt er, dass die
+  Depots nicht erreichbar sind. Nennt die Bank das verknüpfte
   Depotkonto nicht, wartet er nicht. Solange er wartet, schließt er nicht; danach lädt die Seite
   das Depot neu.
 - **E2E** (`frontend/e2e/bank.spec.ts`): Verbindung und erster Abruf über die API, Verknüpfen mit
   Kasse im Browser, Abruf im Depot, Depotstand 1 „von der Bank“ mit SAP und Allianz und dem Saldo
   des Girokontos als Kasse; axe hell und dunkel im Dialog und im Depot; die PIN nirgends.
+
+### Stand D9.6b: Warum kein neuer Stand
+
+- **Dialog:** Der `SyncDialog` mit Depot fragt nach dem Abruf nicht mehr den Verlauf, sondern
+  das Ergebnis genau dieses Abrufs (`GET /depots/{id}/bank-imports?sync_id=…&limit=1`, im Takt
+  bis `takeoverMs`). Den letzten Depotstand vor dem Abruf braucht er nicht mehr. `saved` zeigt
+  den neuen Depotstand mit dem Abgleich aus dem Verlauf (ohne Verlauf nur die Nummer),
+  `rejected` „Nicht übernommen: n Zeilen nicht erkannt“ mit jeder Zeile und ihrem Grund (alle,
+  die die Antwort nennt, dazu „… und n weitere“), `failed` die Meldung, `outdated` dass ein
+  neuerer Abruf schon übernommen war; die Anmerkungen des Abgleichs darunter. Kein Ergebnis in
+  der Frist: „Noch kein Ergebnis“ (kommt es später, zeigt es der Bereich „Bank“ nach dem
+  Neuladen der Seite), sonst wie bisher „nicht erreichbar“.
+- **Im Depot:** Der Bereich „Bank“ nennt den letzten Abruf (`limit=1`) mit Ergebnis und Datum
+  (Begriff „Letzter Abruf“ im Glossar). Wurde er nicht übernommen, darunter derselbe Hinweis
+  wie im Dialog, ab drei Zeilen eingeklappt (Knopf mit `aria-expanded`, ein neues Ergebnis
+  wieder eingeklappt). Nur Abrufe seit der jetzigen Verknüpfung: Ein früherer galt vielleicht
+  einem anderen Konto. Nach einem Abruf aus dem Bereich lädt er ihn neu. Antworten die Depots
+  nicht, fehlt nur diese Zeile.
+- Baustein `bank/bank-import.ts` (`BankImportResult`) für beide, Texte in `bank/controls.ts`
+  (`IMPORT_OUTCOME`, `IMPORT_CONTROLS`), Schwelle `REJECTED_FOLD` in `depots/controls.ts`.
+  Gründe und Meldungen können Text der Bank zitieren: nur als Text, nie als HTML.
+- **E2E** (`frontend/e2e/bank.spec.ts`): Verbindung `…-rejected` und Verknüpfung über die API,
+  Abruf im Depot; Dialog und Bereich „Bank“ nennen Zeile 3 mit „Position ohne ISIN (Testbank)“,
+  kein Depotstand von der Bank; axe hell und dunkel im Dialog und im Depot.
 
 ### Stand D9.5a: Spike-Werkzeug
 
@@ -688,6 +716,26 @@ bleibt, wie sie ist; sonst ersetzt das Guthaben dieses Verrechnungskontos sie be
   EUR, 0 bei leerem Konto). Ein Minus, eine fremde Währung oder ein fehlender Saldo ergibt eine
   Warnung im Log (nur die ID des Depots), die Kasse bleibt dann. Ohne Schalter bleibt sie immer.
 
+**Umgesetzt mit D9.6a (Migration 0044):**
+- **Ergebnis je Abruf:** portfolio hält fest, was aus einem Abruf für jedes verknüpfte aktive
+  Depot wurde (`portfolio.bank_import`, nur anfügen): `saved` mit der Version des Depotstands
+  (in derselben Transaktion), `rejected` mit den abgelehnten Zeilen nach Nummer (höchstens 50,
+  `rejected_total` zählt alle; vom Adapter und von portfolio, etwa eine doppelte ISIN),
+  `failed` mit der Meldung von portfolio (etwa ein Fehler im Bestand oder zu viele gleichzeitige
+  Änderungen) und `outdated`, wenn ein neuerer Abruf schon übernommen war. Dazu die Anmerkungen
+  des Abgleichs (höchstens 20). Je Depot, Abruf und Ergebnis eine Zeile: Dieselbe Zustellung
+  noch einmal ergibt keine zweite. Gründe, Anmerkungen und Meldung können Text der Bank
+  zitieren: Sie gehen nur an den Besitzer, im Log stehen weiter nur IDs und Zahlen.
+- **Abfrage:** `GET /api/v1/depots/{id}/bank-imports` (RPC `portfolio.depots.bank_imports`), der
+  jüngste Abruf zuerst (nach seinem Zeitpunkt, nicht nach dem Speichern: ein verspätet
+  zugestelltes `outdated` verdrängt kein neueres Ergebnis), mit `sync_id` nur für diesen Abruf, höchstens 10 je Antwort (sie bleibt unter
+  1 MB); echte Sitzung, fremdes Depot 404, ohne portfolio 503; auch für ein archiviertes Depot.
+  `/me/export` enthält alle Ergebnisse je Depot (`bank_imports`), das Löschkommando löscht sie
+  mit dem Depot.
+- **Testbank:** Enthält der Anmeldename `-rejected` (auch vor einer Endung wie `-manual`), steht
+  im ersten Depot eine Zeile, die der Adapter nicht lesen konnte (`REJECTED`); portfolio
+  übernimmt den Bestand dann nicht.
+
 ## API
 
 | Methode und Pfad | Zweck |
@@ -710,7 +758,7 @@ Stunde. Zu viele falsche PINs sperren den Zugang bei der Bank.
 - **Einstellungen → Bankverbindungen:** Verbindungen anlegen, Depotkonten den Depots zuordnen.
 - **Depot → „Bestand von der Bank abrufen“:** Dialog mit PIN-Feld (`autocomplete="off"`), danach
   Live-Status: „Bitte in der DKB-App freigeben“ mit Countdown, bei chipTAN Bild oder Text und
-  TAN-Feld. Am Ende der Abgleich zum vorherigen Depotstand.
+  TAN-Feld. Am Ende der Abgleich zum vorherigen Depotstand, oder warum keiner kam (D9.6).
 - Das UI zeigt bei jeder Verbindung: „Nur lesender Zugriff. Dieses System kann keine Aufträge
   erteilen.“
 

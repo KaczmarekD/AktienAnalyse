@@ -29,6 +29,7 @@ from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
 from va_contracts.portfolio import (
+    BankImportV1,
     BankLinkEntryV1,
     CashLineV1,
     ComparisonCandidateV1,
@@ -64,6 +65,7 @@ from va_contracts.portfolio import (
 from va_contracts.rpc.v1 import (
     DEPOTS_ANALYSIS,
     DEPOTS_ARCHIVE,
+    DEPOTS_BANK_IMPORTS,
     DEPOTS_BANK_LINK,
     DEPOTS_CASH_ACCOUNTS,
     DEPOTS_COMPARISON,
@@ -91,6 +93,7 @@ from va_contracts.rpc.v1 import (
     NEWS_READ,
     SECURITY_NEWS,
     TARGET_SAVE,
+    BankImportsReplyV1,
     CashAccountsReplyV1,
     DepotAnalysisReplyV1,
     DepotComparisonReplyV1,
@@ -129,6 +132,7 @@ from ..domain.statement import Statement, StatementRow
 if TYPE_CHECKING:
     from va_contracts.bank import HoldingsStatementV1
     from va_contracts.rpc.v1 import (
+        BankImportsRequestV1,
         BankLinkRequestV1,
         CashAccountsRequestV1,
         ComparisonRequestV1,
@@ -161,7 +165,7 @@ if TYPE_CHECKING:
         HistoryEntry,
         ImportPreview,
     )
-    from ..domain.depots import Snapshot
+    from ..domain.depots import BankImport, Snapshot
     from ..domain.hints import SettingsHistory, StoredRun, StoredSettings
     from ..domain.news import DepotNews, DepotNewsItem
     from ..domain.valuation import DepotValue, PositionValue, Score
@@ -335,6 +339,22 @@ def _export(
             )
             for link in history.bank_links
         ],
+        bank_imports=[_bank_import(item) for item in history.bank_imports],
+    )
+
+
+def _bank_import(item: BankImport) -> BankImportV1:
+    """D9.6: ein Ergebnis eines Abrufs; Gruende und Meldung nur an den Besitzer."""
+    return BankImportV1(
+        sync_id=item.sync_id,
+        fetched_at=item.fetched_at,
+        created_at=item.created_at,
+        outcome=item.outcome,
+        version=item.version,
+        rejected=[RejectedRowV1(line=r.line, reason=r.reason) for r in item.rejected],
+        rejected_total=item.rejected_total,
+        warnings=list(item.warnings),
+        message=item.message,
     )
 
 
@@ -817,6 +837,22 @@ def handlers(
             ),
         )
 
+    def bank_imports(request: BankImportsRequestV1) -> BankImportsReplyV1:
+        return _guarded(
+            BankImportsReplyV1,
+            lambda: BankImportsReplyV1(
+                imports=[
+                    _bank_import(item)
+                    for item in service.bank_imports(
+                        request.user_id,
+                        request.depot_id,
+                        sync_id=request.sync_id,
+                        limit=request.limit,
+                    )
+                ]
+            ),
+        )
+
     def prepare(request: DigestPrepareRequestV1) -> DigestPrepareReplyV1:
         assert digests is not None
         try:
@@ -837,6 +873,7 @@ def handlers(
         DEPOTS_RESTORE: restore,
         DEPOTS_BANK_LINK: bank_link,
         DEPOTS_CASH_ACCOUNTS: cash_accounts,
+        DEPOTS_BANK_IMPORTS: bank_imports,
         HOLDINGS_GET: holdings,
         HOLDINGS_SAVE: save,
         HOLDINGS_HISTORY: history,

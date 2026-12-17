@@ -35,6 +35,8 @@ import type {
   CurrentSessionResponse,
   DepotAnalysisData,
   DepotAnalysisResponse,
+  DepotBankImportsData,
+  DepotBankImportsResponse,
   DepotComparisonData,
   DepotComparisonResponse,
   DepotHintsData,
@@ -544,6 +546,22 @@ export const archiveDepotRequest = <ThrowOnError extends boolean = false>(
     responseStyle: 'data',
     method: 'POST',
     url: '/api/v1/depots/{depot_id}/archive',
+    ...options,
+  });
+
+/**
+ * Depot Bank Imports
+ *
+ * D9.6: was aus den Abrufen bei der Bank fuer das Depot wurde, das juengste zuerst; mit
+ * ``sync_id`` nur fuer diesen Abruf. Auch fuer ein archiviertes Depot.
+ */
+export const depotBankImportsRequest = <ThrowOnError extends boolean = false>(
+  options: Options<DepotBankImportsData, ThrowOnError>,
+): HttpRequest<DepotBankImportsResponse> =>
+  (options?.client ?? client).requestOptions<DepotBankImportsResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'GET',
+    url: '/api/v1/depots/{depot_id}/bank-imports',
     ...options,
   });
 
@@ -1689,6 +1707,20 @@ export const archiveDepotResource = <ThrowOnError extends boolean = false>(
   httpResource<ArchiveDepotResponse>(() => {
     const opts = options ? options() : undefined;
     return opts ? archiveDepotRequest(opts) : undefined;
+  });
+
+/**
+ * Depot Bank Imports
+ *
+ * D9.6: was aus den Abrufen bei der Bank fuer das Depot wurde, das juengste zuerst; mit
+ * ``sync_id`` nur fuer diesen Abruf. Auch fuer ein archiviertes Depot.
+ */
+export const depotBankImportsResource = <ThrowOnError extends boolean = false>(
+  options: () => Options<DepotBankImportsData, ThrowOnError> | undefined,
+) =>
+  httpResource<DepotBankImportsResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? depotBankImportsRequest(opts) : undefined;
   });
 
 /**

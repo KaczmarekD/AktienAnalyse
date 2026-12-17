@@ -14,12 +14,15 @@ from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
 from decimal import Decimal
-from typing import get_args
+from typing import TYPE_CHECKING, get_args
 
 from va_contracts.portfolio import (
+    MAX_IMPORT_REJECTED,
+    MAX_IMPORT_WARNINGS,
     MAX_LINES,
     MAX_NAME,
     MAX_TEXT,
+    BankImportOutcome,
     DepotKind,
     DepotState,
     HoldingUnit,
@@ -27,11 +30,15 @@ from va_contracts.portfolio import (
 )
 from va_contracts.securities import valid_isin
 
+if TYPE_CHECKING:
+    from .holdings_file import RejectedRow  # importiert dieses Modul
+
 UNITS: tuple[str, ...] = get_args(HoldingUnit)
 CASH_CURRENCIES = ("EUR",)
 
 __all__ = [
     "AccountLinked",
+    "BankImport",
     "BankLink",
     "CashLine",
     "Depot",
@@ -40,6 +47,7 @@ __all__ = [
     "HoldingLine",
     "Snapshot",
     "VersionConflict",
+    "bank_import",
     "check_bank_link",
     "check_holdings",
     "check_name",
@@ -98,6 +106,57 @@ class HoldingLine:
 class CashLine:
     amount: Decimal
     currency: str = "EUR"
+
+
+@dataclass(frozen=True)
+class BankImport:
+    """D9.6: was aus einem Abruf bei der Bank fuer ein Depot wurde (``portfolio.bank_import``):
+    ``saved`` mit ``version``, ``rejected`` mit den Zeilen (hoechstens ``MAX_IMPORT_REJECTED``,
+    ``rejected_total`` zaehlt alle), ``failed`` mit ``message``, ``outdated`` (ein neuerer Abruf
+    war schon uebernommen). ``warnings``: die Anmerkungen des Abgleichs. Gruende und Anmerkungen
+    koennen Text der Bank zitieren; nie ins Log."""
+
+    depot_id: int
+    sync_id: str
+    fetched_at: datetime
+    created_at: datetime
+    outcome: BankImportOutcome
+    version: int | None = None
+    rejected: tuple[RejectedRow, ...] = ()
+    rejected_total: int = 0
+    warnings: tuple[str, ...] = ()
+    message: str | None = None
+
+
+def bank_import(
+    depot_id: int,
+    sync_id: str,
+    *,
+    fetched_at: datetime,
+    created_at: datetime,
+    outcome: BankImportOutcome,
+    version: int | None = None,
+    rejected: Sequence[RejectedRow] = (),
+    warnings: Sequence[str] = (),
+    message: str | None = None,
+) -> BankImport:
+    """Ein Ergebnis in den Grenzen des Contracts: die ersten ``MAX_IMPORT_REJECTED`` Zeilen
+    (nach Zeile), ``MAX_IMPORT_WARNINGS`` Anmerkungen, Texte hoechstens ``MAX_TEXT`` Zeichen."""
+    rows = sorted(rejected, key=lambda row: row.line)
+    return BankImport(
+        depot_id=depot_id,
+        sync_id=sync_id,
+        fetched_at=fetched_at,
+        created_at=created_at,
+        outcome=outcome,
+        version=version,
+        rejected=tuple(
+            replace(row, reason=row.reason[:MAX_TEXT]) for row in rows[:MAX_IMPORT_REJECTED]
+        ),
+        rejected_total=len(rows),
+        warnings=tuple(w[:MAX_TEXT] for w in list(warnings)[:MAX_IMPORT_WARNINGS]),
+        message=None if message is None else message[:MAX_TEXT],
+    )
 
 
 @dataclass(frozen=True)

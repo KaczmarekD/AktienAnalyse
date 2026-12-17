@@ -7,21 +7,26 @@ import { RouterLink } from '@angular/router';
 import {
   bankSourcesResource,
   connectionAccountsResource,
+  depotBankImportsResource,
   listConnectionsResource,
 } from '../api/@angular/common.gen';
 import type { BankSync, Depot, HistoryEntry } from '../api/types.gen';
-import { READ_ONLY } from '../bank/controls';
+import { BankImportResult } from '../bank/bank-import';
+import { IMPORT_OUTCOME, importShown, READ_ONLY } from '../bank/controls';
 import { SyncDialog, SyncDialogData } from '../bank/sync-dialog';
 import { DayTimePipe, MISSING, OrDashPipe } from '../shared/format';
 import { loaded } from '../shared/resource';
 import { AppIcon } from '../shared/ui/icon';
 import { AppSection } from '../shared/ui/section';
 import { Term } from '../shared/ui/term';
-import { BANK_PANEL } from './controls';
+import { BANK_PANEL, REJECTED_FOLD } from './controls';
 
 /**
  * Bereich „Bank“ eines verknüpften Depots (D9.4b, BANK-06 bis 08): Verbindung, Bank, Depotkonto
- * (maskiert), Kasse und der letzte Stand von der Bank. „Bestand von der Bank abrufen“ öffnet den
+ * (maskiert), Kasse und der letzte Stand von der Bank; seit D9.6 der letzte Abruf: Wurde er nicht
+ * übernommen, ein Hinweis mit Datum und den Zeilen, die das Depot nicht erkannt hat (ab
+ * ``REJECTED_FOLD`` eingeklappt), der Meldung oder dem neueren Abruf. Nach einem Abruf aus dem
+ * Bereich lädt er ihn neu. „Bestand von der Bank abrufen“ öffnet den
  * Abruf der Verbindung für dieses Depot (``SyncDialog`` mit ``depot``); nach einem fertigen Abruf
  * meldet ``fetched``, und die Seite lädt neu. Nicht bei einem archivierten Depot, einer beendeten
  * oder fehlenden Verbindung, nicht ohne depot-gateway. Verknüpfen, die Kasse ändern und lösen
@@ -32,6 +37,7 @@ import { BANK_PANEL } from './controls';
   imports: [
     AppIcon,
     AppSection,
+    BankImportResult,
     DayTimePipe,
     MatButtonModule,
     MatTooltipModule,
@@ -65,7 +71,16 @@ import { BANK_PANEL } from './controls';
               noch keiner
             }
           </dd>
+          @if (lastImport(); as item) {
+            <dt><app-term key="bank_import" /></dt>
+            <dd data-last-import [attr.data-outcome]="item.outcome">
+              {{ outcomes[item.outcome].label }}, Abruf vom {{ item.fetched_at | dayTime }}
+            </dd>
+          }
         </dl>
+        @if (importNotice(); as item) {
+          <app-bank-import [item]="item" [fold]="fold" />
+        }
         @if (blocked(); as blocked) {
           <p class="hint" role="status" data-bank-state>{{ blocked }}</p>
         }
@@ -93,6 +108,10 @@ import { BANK_PANEL } from './controls';
       margin: var(--va-space-sm) 0 0;
     }
 
+    app-bank-import {
+      margin-top: var(--va-space-md);
+    }
+
     .actions {
       margin-top: var(--va-space-md);
       align-items: center;
@@ -112,6 +131,8 @@ export class BankPanel {
   private readonly dialog = inject(MatDialog);
   protected readonly texts = BANK_PANEL;
   protected readonly readOnly = READ_ONLY;
+  protected readonly outcomes = IMPORT_OUTCOME;
+  protected readonly fold = REJECTED_FOLD;
 
   /**
    * Die Resources hängen an der ID, nicht am Objekt der Verknüpfung: Lädt die Seite das Depot
@@ -127,6 +148,25 @@ export class BankPanel {
   private readonly accountsResource = connectionAccountsResource(() => {
     const id = this.connectionId();
     return id === undefined ? undefined : { path: { connection_id: id } };
+  });
+  /** D9.6: der letzte Abruf; an der ID des Depots, nach einem Abruf neu geladen. */
+  private readonly depotId = computed(() => (this.depot().bank_link ? this.depot().id : undefined));
+  private readonly importsResource = depotBankImportsResource(() => {
+    const id = this.depotId();
+    return id === undefined ? undefined : { path: { depot_id: id }, query: { limit: 1 } };
+  });
+  /** Nur ein Abruf seit der jetzigen Verknüpfung: Eine frühere galt einem anderen Konto. */
+  protected readonly lastImport = computed(() => {
+    const item = loaded(this.importsResource)?.[0];
+    const link = this.depot().bank_link;
+    if (!item || !link) {
+      return undefined;
+    }
+    return Date.parse(item.created_at) >= Date.parse(link.linked_at) ? item : undefined;
+  });
+  protected readonly importNotice = computed(() => {
+    const item = this.lastImport();
+    return item && importShown(item) ? item : undefined;
   });
 
   protected readonly connection = computed(() => {
@@ -184,18 +224,14 @@ export class BankPanel {
         data: {
           connection,
           bank: this.bankName(),
-          depot: {
-            id: depot.id,
-            name: depot.name,
-            version: depot.version,
-            accountId: link.account_id,
-          },
+          depot: { id: depot.id, name: depot.name, accountId: link.account_id },
         },
         autoFocus: 'first-tabbable',
       })
       .afterClosed()
       .subscribe((result) => {
         if (result?.state === 'done') {
+          this.importsResource.reload();
           this.fetched.emit();
         }
       });

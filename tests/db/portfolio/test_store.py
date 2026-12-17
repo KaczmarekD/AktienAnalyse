@@ -10,6 +10,9 @@ Mit der Rolle des Dienstes (``va_portfolio``): lesen und anfuegen, nie aendern o
 - D9.3b: Depot und Depotkonto (``depot_link``), gueltig die juengste Zeile je Depot; je
   Depotkonto hoechstens ein Depot des Nutzers, unter einer Sperre je Nutzer geprueft. Ein
   Depotstand von der Bank traegt den Zeitpunkt des Abrufs (``as_of``).
+- D9.6: das Ergebnis je Abruf und Depot (``bank_import``): ``saved`` in derselben Transaktion
+  wie der Depotstand (ein Konflikt laesst beides aus), sonst allein; dieselbe Zeile noch einmal
+  ergibt keine zweite. Das juengste zuerst, mit Abruf und Grenze.
 """
 
 from __future__ import annotations
@@ -38,7 +41,9 @@ from va_portfolio.domain.depots import (
     HoldingLine,
     Snapshot,
     VersionConflict,
+    bank_import,
 )
+from va_portfolio.domain.holdings_file import RejectedRow
 
 T0 = datetime(2026, 11, 22, 10, 0, tzinfo=UTC)
 ANNA, BEN = 1, 2
@@ -64,6 +69,7 @@ TABLES = (
     "target_allocation",
     "hint_ack",
     "depot_link",  # D9.3b
+    "bank_import",  # D9.6
 )
 
 
@@ -318,6 +324,74 @@ class TestBankLinks:
         assert store.has_snapshot(depot.id, source="bank", source_ref=SYNC)
         assert not store.has_snapshot(depot.id, source="bank", source_ref="b2" * 16)
         assert not store.has_snapshot(depot.id, source="import", source_ref=SYNC)
+
+
+class TestBankImports:
+    def test_with_the_snapshot(self, store, engine):
+        depot = _depot(store)
+        bank = Snapshot(
+            depot.id, 1, "bank", T0, None, (HoldingLine(SAP, Decimal(10)),), (), SYNC, T0
+        )
+        saved = bank_import(
+            depot.id,
+            SYNC,
+            fetched_at=T0,
+            created_at=T0,
+            outcome="saved",
+            version=1,
+            warnings=["Hinweis der Bank"],
+        )
+        store.save_snapshot(bank, event=_event(depot.id), bank_import=saved)
+        assert store.bank_imports(depot.id) == [saved]
+        late = Snapshot(depot.id, 1, "bank", T0, None, (), (), "b2" * 16, T0)
+        other = bank_import(
+            depot.id, "b2" * 16, fetched_at=T0, created_at=T0, outcome="saved", version=1
+        )
+        with pytest.raises(VersionConflict):
+            store.save_snapshot(late, event=_event(depot.id), bank_import=other)
+        assert store.bank_imports(depot.id) == [saved]  # mit dem Depotstand zurueckgerollt
+        assert _count(engine, "bank_import") == 1
+
+    def test_without_a_snapshot(self, store):
+        depot = _depot(store)
+        rows = [RejectedRow(3, "Zeile 3: unbekannt"), RejectedRow(7, "Zeile 7: ohne Menge")]
+        rejected = bank_import(
+            depot.id,
+            SYNC,
+            fetched_at=T0,
+            created_at=T0,
+            outcome="rejected",
+            rejected=rows,
+            warnings=["Anmerkung"],
+        )
+        assert store.save_bank_import(rejected) is True
+        assert store.save_bank_import(rejected) is False  # dieselbe Zustellung noch einmal
+        later = T0 + timedelta(minutes=1)
+        failed = bank_import(
+            depot.id, SYNC, fetched_at=T0, created_at=later, outcome="failed", message="kaputt"
+        )
+        outdated = bank_import(
+            depot.id, "b2" * 16, fetched_at=T0, created_at=later, outcome="outdated"
+        )
+        assert store.save_bank_import(failed) is True
+        assert store.save_bank_import(outdated) is True
+        assert store.bank_imports(depot.id) == [outdated, failed, rejected]
+        assert store.bank_imports(depot.id, sync_id=SYNC) == [failed, rejected]
+        assert store.bank_imports(depot.id, limit=1) == [outdated]
+        assert store.settings_history(depot.id).bank_imports == [rejected, failed, outdated]
+        assert store.bank_imports(_depot(store, name="Leer").id) == []
+
+    def test_the_database_checks_the_outcome(self, store, engine):
+        depot = _depot(store)
+        with pytest.raises(DBAPIError), engine.begin() as conn:
+            conn.execute(
+                text(
+                    "INSERT INTO portfolio.bank_import (depot_id, sync_id, fetched_at,"
+                    " created_at, outcome, version, rejected, rejected_total, warnings)"
+                    " VALUES (:d, :s, now(), now(), 'saved', NULL, '[]', 0, '[]')"
+                ),
+                {"d": depot.id, "s": SYNC},
+            )
 
 
 def _coverage_event(isins: list[str]):

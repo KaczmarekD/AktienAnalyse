@@ -37,6 +37,8 @@ ScoreReference = Literal["universe", "below_size_filter", "outside"]
 # Wie ``PlacementReason`` und ``ValueTrapReason`` der Events (ein Test haelt sie gleich)
 ScoreReason = Literal["no_value", "no_quality", "no_data"]
 TrapReason = Literal["quality", "momentum"]
+# D9.6: was portfolio aus einem Abruf bei der Bank fuer ein Depot gemacht hat
+BankImportOutcome = Literal["saved", "rejected", "failed", "outdated"]
 
 MAX_NAME = 100
 MAX_TEXT = 500
@@ -49,6 +51,13 @@ Quantity = Annotated[Decimal, Field(gt=0, max_digits=20, decimal_places=8)]
 Amount = Annotated[Decimal, Field(max_digits=20, decimal_places=8)]
 DepotName = Annotated[str, Field(min_length=1, max_length=MAX_NAME)]
 Text = Annotated[str, Field(max_length=MAX_TEXT)]
+# D9.3a: ein Abruf bei der Bank (``va_contracts.bank.SyncId``; bank importiert dieses Modul)
+SYNC_ID_PATTERN = r"^[0-9a-f]{32}$"
+# D9.6: je Ergebnis hoechstens so viele abgelehnte Zeilen und Anmerkungen (die Antwort mit
+# ``MAX_BANK_IMPORTS`` Ergebnissen bleibt unter NATS max_payload); ``rejected_total`` zaehlt alle
+MAX_IMPORT_REJECTED = 50
+MAX_IMPORT_WARNINGS = 20
+MAX_BANK_IMPORTS = 10  # Ergebnisse je Antwort
 
 
 class PositionScoreV1(Contract):
@@ -248,6 +257,27 @@ class ImportPreviewV1(Contract):
     warnings: list[str] = Field(default_factory=list)
 
 
+class BankImportV1(Contract):
+    """D9.6: was portfolio aus einem Abruf bei der Bank (``sync_id``) fuer das Depot gemacht hat.
+
+    ``saved``: ein Depotstand (``version``); ``rejected``: keiner, weil Zeilen nicht erkannt
+    wurden (``rejected``, nach Zeile, hoechstens ``MAX_IMPORT_REJECTED``; ``rejected_total`` zaehlt
+    alle); ``failed``: keiner, ``message`` sagt warum; ``outdated``: keiner, ein neuerer Abruf war
+    schon uebernommen. ``warnings``: die Anmerkungen des Abgleichs (wie beim Import einer Datei).
+    Gruende und Anmerkungen koennen Text der Bank zitieren; sie gehen nur an den Besitzer.
+    """
+
+    sync_id: Annotated[str, Field(pattern=SYNC_ID_PATTERN)]
+    fetched_at: datetime
+    created_at: datetime
+    outcome: BankImportOutcome
+    version: int | None = Field(default=None, ge=1)
+    rejected: list[RejectedRowV1] = Field(default_factory=list, max_length=MAX_IMPORT_REJECTED)
+    rejected_total: int = Field(default=0, ge=0)
+    warnings: list[Text] = Field(default_factory=list, max_length=MAX_IMPORT_WARNINGS)
+    message: Text | None = None
+
+
 class DepotExportV1(Contract):
     """Ein Depot mit allen seinen Depotstaenden, aelteste zuerst (Datenexport, NUT-12, D3.2)."""
 
@@ -261,6 +291,8 @@ class DepotExportV1(Contract):
     news_read: list[NewsReadMarkerV1] = Field(default_factory=list)
     # D9.3b (additiv): alle Aenderungen der Verknuepfung mit einem Depotkonto
     bank_links: list[BankLinkEntryV1] = Field(default_factory=list)
+    # D9.6 (additiv): alle Ergebnisse der Abrufe bei der Bank, aelteste zuerst
+    bank_imports: list[BankImportV1] = Field(default_factory=list)
 
 
 # --- D4.4: Analyse eines Depots (docs/architecture/depot/analyse.md, Abschnitt Depot) ---------
@@ -646,15 +678,21 @@ DepotExportV1.model_rebuild()
 
 
 __all__ = [
+    "MAX_BANK_IMPORTS",
     "MAX_FILE_BYTES",
     "MAX_HINT_KEY",
+    "MAX_IMPORT_REJECTED",
+    "MAX_IMPORT_WARNINGS",
     "MAX_LINES",
     "MAX_NAME",
     "MAX_NEWS",
     "MAX_TEXT",
+    "SYNC_ID_PATTERN",
     "TARGET_TOLERANCE",
     "AllocationV1",
     "Amount",
+    "BankImportOutcome",
+    "BankImportV1",
     "BondPositionV1",
     "BondsV1",
     "CashLineV1",

@@ -37,6 +37,7 @@ from va_contracts.portfolio import (
     MAX_TEXT,
     Amount,
     BankId,
+    BankImportOutcome,
     BankLinkEntryV1,
     HintAckV1,
     HintParamsV1,
@@ -1029,6 +1030,26 @@ class RejectedRow(_Model):
     reason: str
 
 
+class BankImport(_Model):
+    """D9.6: was portfolio aus einem Abruf bei der Bank (``sync_id``) fuer das Depot gemacht hat.
+
+    ``saved``: ein neuer Depotstand (``version``). ``rejected``: keiner, weil Zeilen nicht erkannt
+    wurden (``rejected`` nach Zeile, hoechstens 50; ``rejected_total`` zaehlt alle). ``failed``:
+    keiner, ``message`` sagt warum. ``outdated``: keiner, ein neuerer Abruf war schon
+    uebernommen. ``warnings``: die Anmerkungen des Abgleichs. Gruende, Anmerkungen und Meldung
+    koennen Text der Bank zitieren."""
+
+    sync_id: str
+    fetched_at: datetime
+    created_at: datetime
+    outcome: BankImportOutcome
+    version: int | None
+    rejected: list[RejectedRow]
+    rejected_total: int
+    warnings: list[str]
+    message: str | None
+
+
 class ImportPreview(_Model):
     """Abgleich mit dem Depotstand ``base_version`` (als ``If-Match`` fuers Uebernehmen).
     Uebernehmen geht nur ohne ``rejected``.
@@ -1233,3 +1254,5 @@ class DepotExport(_Model):
     news_read: list[NewsReadMarkerV1]
     # D9.3b: alle Aenderungen der Verknuepfung mit einem Depotkonto
     bank_links: list[BankLinkEntryV1] = Field(default_factory=list)
+    # D9.6: alle Ergebnisse der Abrufe bei der Bank, aelteste zuerst
+    bank_imports: list[BankImport] = Field(default_factory=list)

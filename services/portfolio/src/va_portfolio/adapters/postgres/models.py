@@ -8,7 +8,8 @@ hoechsten Version. Fremdschluessel nur im Schema; ``owner_user_id`` verweist per
 Seit D3.4 die Kopien der Marktdaten (Migration 0025): ``security_view``, ``price_view``,
 ``fx_view``, ohne Bezug zu Nutzern; gueltig ist je ISIN bzw. Waehrung das Juengste. Seit D6.4
 ``news_view`` (News gehaltener Wertpapiere) und ``news_read_marker`` (Migration 0036). Seit D9.3b
-``depot_link``, die Verknuepfung mit einem Depotkonto der Bank (Migration 0043).
+``depot_link``, die Verknuepfung mit einem Depotkonto der Bank (Migration 0043), seit D9.6
+``bank_import``, das Ergebnis je Abruf und Depot (Migration 0044).
 """
 
 from __future__ import annotations
@@ -30,6 +31,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from va_contracts.news import NewsKind, NewsMatchedBy, NewsRelevance
 from va_contracts.portfolio import (
+    BankImportOutcome,
     DepotKind,
     DepotState,
     HintSeverity,
@@ -52,6 +54,7 @@ HINT_STATUSES: tuple[str, ...] = get_args(HintStatus)
 NEWS_KINDS: tuple[str, ...] = get_args(NewsKind)
 NEWS_MATCHED_BY: tuple[str, ...] = get_args(NewsMatchedBy)
 NEWS_RELEVANCES: tuple[str, ...] = get_args(NewsRelevance)
+OUTCOMES: tuple[str, ...] = get_args(BankImportOutcome)
 
 
 class Depot(Base):
@@ -384,6 +387,38 @@ class DepotLink(Base):
     cash_account_id: Mapped[int | None]
     created_by: Mapped[int]
     at: Mapped[datetime]
+
+
+class BankImport(Base):
+    """D9.6: was aus einem Abruf bei der Bank fuer ein Depot wurde; je Depot, Abruf und Ergebnis
+    eine Zeile (dieselbe Zustellung noch einmal ergibt keine zweite). ``saved`` mit ``version``
+    (in derselben Transaktion wie der Depotstand), ``rejected`` mit den Zeilen (``rejected``:
+    Liste aus ``line`` und ``reason``, ``rejected_total`` zaehlt alle), ``failed`` mit
+    ``message``, ``outdated``. Gruende, Anmerkungen und Meldung koennen Text der Bank zitieren."""
+
+    __tablename__ = "bank_import"
+    __table_args__ = (
+        UniqueConstraint(
+            "depot_id", "sync_id", "outcome", name="uq_bank_import_depot_id_sync_id_outcome"
+        ),
+        CheckConstraint(in_values("outcome", OUTCOMES), name="outcome"),
+        CheckConstraint("(outcome = 'saved') = (version IS NOT NULL)", name="version"),
+        CheckConstraint("sync_id ~ '^[0-9a-f]{32}$'", name="sync_id"),
+        CheckConstraint("rejected_total >= 0", name="rejected_total"),
+        {"schema": SCHEMA},
+    )
+
+    id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
+    depot_id: Mapped[int] = mapped_column(ForeignKey(f"{SCHEMA}.depot.id"))
+    sync_id: Mapped[str]
+    fetched_at: Mapped[datetime]
+    created_at: Mapped[datetime]
+    outcome: Mapped[str]
+    version: Mapped[int | None]
+    rejected: Mapped[Any] = mapped_column(JSONB)
+    rejected_total: Mapped[int]
+    warnings: Mapped[Any] = mapped_column(JSONB)
+    message: Mapped[str | None]
 
 
 class PortfolioOutbox(OutboxMixin, Base):

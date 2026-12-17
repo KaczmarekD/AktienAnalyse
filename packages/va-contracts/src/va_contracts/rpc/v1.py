@@ -37,11 +37,13 @@ from ..events.v1.payloads import MAX_FETCHED_ACCOUNTS
 from ..events.v1.ranking import ValueTrapReason
 from ..news import NewsKind
 from ..portfolio import (
+    MAX_BANK_IMPORTS,
     MAX_FILE_BYTES,
     MAX_HINT_KEY,
     MAX_LINES,
     MAX_NEWS,
     BankId,
+    BankImportV1,
     CashLineV1,
     DepotAnalysisV1,
     DepotComparisonV1,
@@ -426,6 +428,20 @@ class CashAccountsReplyV1(RpcReplyV1):
     account_ids: list[BankId] = Field(default_factory=list, max_length=MAX_FETCHED_ACCOUNTS)
 
 
+class BankImportsRequestV1(Contract):
+    """D9.6: was portfolio aus den Abrufen bei der Bank fuer ein Depot gemacht hat, das juengste
+    zuerst; mit ``sync_id`` nur fuer diesen Abruf."""
+
+    user_id: PositiveId
+    depot_id: PositiveId
+    sync_id: SyncId | None = None
+    limit: int = Field(default=MAX_BANK_IMPORTS, ge=1, le=MAX_BANK_IMPORTS)
+
+
+class BankImportsReplyV1(RpcReplyV1):
+    imports: list[BankImportV1] = Field(default_factory=list, max_length=MAX_BANK_IMPORTS)
+
+
 class ComparisonRequestV1(Contract):
     """D5.5: Pruefkandidaten zu einer Aktie des Depots (HIN-06)."""
 
@@ -805,6 +821,10 @@ DEPOTS_BANK_LINK = RpcSpec("portfolio.depots.bank_link", BankLinkRequestV1, Depo
 DEPOTS_CASH_ACCOUNTS = RpcSpec(
     "portfolio.depots.cash_accounts", CashAccountsRequestV1, CashAccountsReplyV1
 )
+# D9.6: Ergebnisse der Abrufe bei der Bank je Depot
+DEPOTS_BANK_IMPORTS = RpcSpec(
+    "portfolio.depots.bank_imports", BankImportsRequestV1, BankImportsReplyV1
+)
 HOLDINGS_GET = RpcSpec("portfolio.holdings.get", HoldingsGetRequestV1, HoldingsReplyV1)
 HOLDINGS_SAVE = RpcSpec("portfolio.holdings.save", HoldingsSaveRequestV1, HoldingsReplyV1)
 HOLDINGS_HISTORY = RpcSpec("portfolio.holdings.history", DepotRefRequestV1, HistoryReplyV1)
@@ -897,6 +917,7 @@ RPCS: dict[str, RpcSpec[Any, Any]] = {
         DEPOTS_RESTORE,
         DEPOTS_BANK_LINK,
         DEPOTS_CASH_ACCOUNTS,
+        DEPOTS_BANK_IMPORTS,
         HOLDINGS_GET,
         HOLDINGS_SAVE,
         HOLDINGS_HISTORY,
@@ -947,6 +968,7 @@ __all__ = [
     "BANK_SYNC_STATUS",
     "DEPOTS_ANALYSIS",
     "DEPOTS_ARCHIVE",
+    "DEPOTS_BANK_IMPORTS",
     "DEPOTS_BANK_LINK",
     "DEPOTS_CASH_ACCOUNTS",
     "DEPOTS_COMPARISON",
@@ -1002,6 +1024,8 @@ __all__ = [
     "BankExportRequestV1",
     "BankFileParseReplyV1",
     "BankFileParseRequestV1",
+    "BankImportsReplyV1",
+    "BankImportsRequestV1",
     "BankLinkRequestV1",
     "BankSourcesReplyV1",
     "BankSourcesRequestV1",

@@ -1,0 +1,41 @@
+{
+  "description": "D9.6: was portfolio aus den Abrufen bei der Bank fuer ein Depot gemacht hat, das juengste\nzuerst; mit ``sync_id`` nur fuer diesen Abruf.",
+  "properties": {
+    "depot_id": {
+      "minimum": 1,
+      "title": "Depot Id",
+      "type": "integer"
+    },
+    "limit": {
+      "default": 10,
+      "maximum": 10,
+      "minimum": 1,
+      "title": "Limit",
+      "type": "integer"
+    },
+    "sync_id": {
+      "anyOf": [
+        {
+          "pattern": "^[0-9a-f]{32}$",
+          "type": "string"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Sync Id"
+    },
+    "user_id": {
+      "minimum": 1,
+      "title": "User Id",
+      "type": "integer"
+    }
+  },
+  "required": [
+    "user_id",
+    "depot_id"
+  ],
+  "title": "BankImportsRequestV1",
+  "type": "object"
+}

@@ -12,6 +12,9 @@ Aenderungen der frueheren.
 D9.3b: Die Verknuepfung mit einem Depotkonto schreibt ``save_bank_link`` unter einer Sperre je
 Nutzer: So sieht die zweite von zwei gleichzeitigen Verknuepfungen desselben Kontos die erste
 (BANK-08, ein Depotkonto nur an einem Depot des Nutzers).
+
+D9.6: Das Ergebnis eines Abrufs (``bank_import``) kommt mit dem Depotstand in dessen
+Transaktion, sonst allein; dieselbe Zeile noch einmal laesst ``ON CONFLICT DO NOTHING`` aus.
 """
 
 from __future__ import annotations
@@ -20,6 +23,7 @@ from collections import defaultdict
 from typing import TYPE_CHECKING, Any
 
 from sqlalchemy import func, insert, select, text
+from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.exc import IntegrityError
 
 from va_platform.db import session_scope
@@ -27,6 +31,7 @@ from va_platform.messaging import Outbox
 
 from ...domain.depots import (
     AccountLinked,
+    BankImport,
     BankLink,
     CashLine,
     Depot,
@@ -43,6 +48,7 @@ from ...domain.hints import (
     StoredSettings,
     TrackedHint,
 )
+from ...domain.holdings_file import RejectedRow
 from ...domain.news import ReadMarker
 from .models import (
     AnalysisRun,
@@ -56,6 +62,9 @@ from .models import (
     NewsReadMarker,
     PortfolioOutbox,
     TargetAllocation,
+)
+from .models import (
+    BankImport as BankImportRow,
 )
 from .models import (
     CashLine as CashLineRow,
@@ -141,6 +150,43 @@ def _bank_link(row: Any) -> BankLink:
         cash_account_id=row.cash_account_id,
         at=row.at,
         created_by=row.created_by,
+    )
+
+
+def _insert_import(session: Session, item: BankImport) -> bool:
+    """D9.6: ``False``, wenn Depot, Abruf und Ergebnis schon eine Zeile haben."""
+    inserted = session.execute(
+        pg_insert(BankImportRow)
+        .values(
+            depot_id=item.depot_id,
+            sync_id=item.sync_id,
+            fetched_at=item.fetched_at,
+            created_at=item.created_at,
+            outcome=item.outcome,
+            version=item.version,
+            rejected=[{"line": r.line, "reason": r.reason} for r in item.rejected],
+            rejected_total=item.rejected_total,
+            warnings=list(item.warnings),
+            message=item.message,
+        )
+        .on_conflict_do_nothing(constraint="uq_bank_import_depot_id_sync_id_outcome")
+        .returning(BankImportRow.id)
+    ).scalar_one_or_none()
+    return inserted is not None
+
+
+def _bank_import(row: Any) -> BankImport:
+    return BankImport(
+        depot_id=row.depot_id,
+        sync_id=row.sync_id,
+        fetched_at=row.fetched_at,
+        created_at=row.created_at,
+        outcome=row.outcome,
+        version=row.version,
+        rejected=tuple(RejectedRow(int(r["line"]), str(r["reason"])) for r in row.rejected),
+        rejected_total=row.rejected_total,
+        warnings=tuple(str(w) for w in row.warnings),
+        message=row.message,
     )
 
 
@@ -466,7 +512,30 @@ class PostgresDepotStore:
             acks=self._acks(depot_id),
             news_read=self._read_markers(depot_id),
             bank_links=self._links(depot_id),
+            bank_imports=list(reversed(self.bank_imports(depot_id))),
         )
+
+    # --- D9.6: Ergebnisse der Abrufe bei der Bank ---
+
+    def save_bank_import(self, item: BankImport) -> bool:
+        with session_scope(self._engine) as session:
+            return _insert_import(session, item)
+
+    def bank_imports(
+        self, depot_id: int, *, sync_id: str | None = None, limit: int | None = None
+    ) -> list[BankImport]:
+        query = (
+            select(BankImportRow)
+            .where(BankImportRow.depot_id == depot_id)
+            .order_by(BankImportRow.fetched_at.desc(), BankImportRow.id.desc())
+        )
+        if sync_id is not None:
+            query = query.where(BankImportRow.sync_id == sync_id)
+        if limit is not None:
+            query = query.limit(limit)
+        with self._engine.connect() as conn:
+            rows = conn.execute(query).all()
+        return [_bank_import(row) for row in rows]
 
     # --- D9.3b: Verknuepfung mit einem Depotkonto ---
 
@@ -696,7 +765,9 @@ class PostgresDepotStore:
             for row in rows
         ]
 
-    def save_snapshot(self, snapshot: Snapshot, *, event: Envelope[Any]) -> None:
+    def save_snapshot(
+        self, snapshot: Snapshot, *, event: Envelope[Any], bank_import: BankImport | None = None
+    ) -> None:
         try:
             with session_scope(self._engine) as session:
                 snapshot_id = session.execute(
@@ -734,6 +805,8 @@ class PostgresDepotStore:
                             snapshot_id=snapshot_id, currency=row.currency, amount=row.amount
                         )
                     )
+                if bank_import is not None:
+                    _insert_import(session, bank_import)
                 self._outbox.add(session, event)
         except IntegrityError as e:
             if "uq_holding_snapshot_depot_id_version" not in str(e.orig):

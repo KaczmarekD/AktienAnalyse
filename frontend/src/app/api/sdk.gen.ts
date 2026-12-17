@@ -49,6 +49,9 @@ import type {
   DepotAnalysisData,
   DepotAnalysisErrors,
   DepotAnalysisResponses,
+  DepotBankImportsData,
+  DepotBankImportsErrors,
+  DepotBankImportsResponses,
   DepotComparisonData,
   DepotComparisonErrors,
   DepotComparisonResponses,
@@ -272,6 +275,9 @@ import {
   zCurrentSessionResponse,
   zDepotAnalysisPath,
   zDepotAnalysisResponse,
+  zDepotBankImportsPath,
+  zDepotBankImportsQuery,
+  zDepotBankImportsResponse,
   zDepotComparisonPath,
   zDepotComparisonResponse,
   zDepotHintsPath,
@@ -1030,6 +1036,29 @@ export const archiveDepot = <ThrowOnError extends boolean = false>(
         .parseAsync(data),
     responseValidator: async (data) => await zArchiveDepotResponse.parseAsync(data),
     url: '/api/v1/depots/{depot_id}/archive',
+    ...options,
+  });
+
+/**
+ * Depot Bank Imports
+ *
+ * D9.6: was aus den Abrufen bei der Bank fuer das Depot wurde, das juengste zuerst; mit
+ * ``sync_id`` nur fuer diesen Abruf. Auch fuer ein archiviertes Depot.
+ */
+export const depotBankImports = <ThrowOnError extends boolean = false>(
+  options: Options<DepotBankImportsData, ThrowOnError>,
+): RequestResult<DepotBankImportsResponses, DepotBankImportsErrors, ThrowOnError> =>
+  (options.client ?? client).get<DepotBankImportsResponses, DepotBankImportsErrors, ThrowOnError>({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zDepotBankImportsPath,
+          query: zDepotBankImportsQuery.optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zDepotBankImportsResponse.parseAsync(data),
+    url: '/api/v1/depots/{depot_id}/bank-imports',
     ...options,
   });
 

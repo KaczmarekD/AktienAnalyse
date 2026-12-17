@@ -421,6 +421,89 @@
         "title": "BankConnectionExport",
         "type": "object"
       },
+      "BankImport": {
+        "additionalProperties": false,
+        "description": "D9.6: was portfolio aus einem Abruf bei der Bank (``sync_id``) fuer das Depot gemacht hat.\n\n``saved``: ein neuer Depotstand (``version``). ``rejected``: keiner, weil Zeilen nicht erkannt\nwurden (``rejected`` nach Zeile, hoechstens 50; ``rejected_total`` zaehlt alle). ``failed``:\nkeiner, ``message`` sagt warum. ``outdated``: keiner, ein neuerer Abruf war schon\nuebernommen. ``warnings``: die Anmerkungen des Abgleichs. Gruende, Anmerkungen und Meldung\nkoennen Text der Bank zitieren.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "fetched_at": {
+            "format": "date-time",
+            "title": "Fetched At",
+            "type": "string"
+          },
+          "message": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Message"
+          },
+          "outcome": {
+            "enum": [
+              "saved",
+              "rejected",
+              "failed",
+              "outdated"
+            ],
+            "title": "Outcome",
+            "type": "string"
+          },
+          "rejected": {
+            "items": {
+              "$ref": "#/components/schemas/RejectedRow"
+            },
+            "title": "Rejected",
+            "type": "array"
+          },
+          "rejected_total": {
+            "title": "Rejected Total",
+            "type": "integer"
+          },
+          "sync_id": {
+            "title": "Sync Id",
+            "type": "string"
+          },
+          "version": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Version"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Warnings",
+            "type": "array"
+          }
+        },
+        "required": [
+          "sync_id",
+          "fetched_at",
+          "created_at",
+          "outcome",
+          "version",
+          "rejected",
+          "rejected_total",
+          "warnings",
+          "message"
+        ],
+        "title": "BankImport",
+        "type": "object"
+      },
       "BankLabelV1": {
         "description": "D9.1: ein Name der Verbindung ab ``at`` (Datenexport).",
         "properties": {
@@ -1719,6 +1802,13 @@
               "$ref": "#/components/schemas/HintAckV1"
             },
             "title": "Acks",
+            "type": "array"
+          },
+          "bank_imports": {
+            "items": {
+              "$ref": "#/components/schemas/BankImport"
+            },
+            "title": "Bank Imports",
             "type": "array"
           },
           "bank_links": {
@@ -8809,6 +8899,91 @@
           }
         },
         "summary": "Archive Depot",
+        "tags": [
+          "depots"
+        ]
+      }
+    },
+    "/api/v1/depots/{depot_id}/bank-imports": {
+      "get": {
+        "description": "D9.6: was aus den Abrufen bei der Bank fuer das Depot wurde, das juengste zuerst; mit\n``sync_id`` nur fuer diesen Abruf. Auch fuer ein archiviertes Depot.",
+        "operationId": "depot_bank_imports",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "depot_id",
+            "required": true,
+            "schema": {
+              "title": "Depot Id",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "sync_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "pattern": "^[0-9a-f]{32}$",
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Sync Id"
+            }
+          },
+          {
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "default": 10,
+              "maximum": 10,
+              "minimum": 1,
+              "title": "Limit",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/BankImport"
+                  },
+                  "title": "Response Depot Bank Imports",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nicht angemeldet"
+          },
+          "404": {
+            "description": "Nicht gefunden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "portfolio nicht erreichbar"
+          }
+        },
+        "summary": "Depot Bank Imports",
         "tags": [
           "depots"
         ]

@@ -11,6 +11,9 @@ Das Verhalten hängt vom Anmeldenamen ab:
 - Endet er auf ``-manual``: Freigabe in der App, die der Nutzer bestätigt (kein Nachfragen).
 - Sonst: Freigabe in der App mit Nachfragen im Abstand ``POLL``; die ersten ``PENDING_POLLS``
   Nachfragen sind „noch offen“, dann kommt der Bestand.
+- Enthält er ``-rejected`` (D9.6, auch zusammen mit einer Endung, etwa ``anna-rejected-manual``):
+  Im ersten Depot steht eine Zeile, die der Adapter nicht lesen konnte (``REJECTED``); portfolio
+  übernimmt den Bestand dann nicht und nennt den Grund.
 
 Der Bestand: zwei Depots mit festen Nummern und DAX-Titeln mit Einstand, Stand heute. Seit
 D9.3c dazu ein Girokonto (``GIRO``) als Verrechnungskonto; seinen Saldo ``BALANCE`` liefert er
@@ -26,7 +29,12 @@ from decimal import Decimal
 from typing import TYPE_CHECKING, Final, Literal
 from zoneinfo import ZoneInfo
 
-from va_contracts.bank import HoldingsStatementV1, SourceInfoV1, StatementHoldingV1
+from va_contracts.bank import (
+    HoldingsStatementV1,
+    SourceInfoV1,
+    StatementHoldingV1,
+    StatementRejectV1,
+)
 from va_depot_gateway.application.ports import (
     CashBalance,
     Challenge,
@@ -44,7 +52,15 @@ if TYPE_CHECKING:
 
     from va_depot_gateway.adapters.state import StateCipher
 
-__all__ = ["BALANCE", "FAKE_BANK", "FAKE_PIN", "FAKE_TAN", "GIRO", "FakeBankSource"]
+__all__ = [
+    "BALANCE",
+    "FAKE_BANK",
+    "FAKE_PIN",
+    "FAKE_TAN",
+    "GIRO",
+    "REJECTED",
+    "FakeBankSource",
+]
 
 FAKE_BANK: Final = "fake-bank"
 FAKE_PIN: Final = "12345"
@@ -69,6 +85,8 @@ TEXTS: Final = {
     "decoupled": "Bitte den Abruf in der App der Testbank freigeben.",
     "tan_needed": "Bitte die TAN der Testbank eingeben.",
 }
+# D9.6: die Zeile, die der Adapter im ersten Depot nicht lesen konnte (mit ``-rejected``)
+REJECTED: Final = StatementRejectV1(line=3, reason="Position ohne ISIN (Testbank)")
 
 Mode = Literal["decoupled", "manual", "tan"]
 
@@ -83,6 +101,7 @@ class _Dialog:
     challenge: Challenge
     balance_for: Callable[[str], bool] | None = None
     polls: int = 0
+    rejected: bool = False  # D9.6
 
 
 class FakeBankSource:
@@ -119,8 +138,11 @@ class FakeBankSource:
         else:
             poll = POLL if mode == "decoupled" else None
             challenge = Challenge(kind="decoupled", text=TEXTS["decoupled"], poll=poll)
+        rejected = "-rejected" in request.login_name
         with self._lock:
-            self._dialogs[handle.sync_id] = _Dialog(mode, challenge, request.balance_for)
+            self._dialogs[handle.sync_id] = _Dialog(
+                mode, challenge, request.balance_for, rejected=rejected
+            )
         return challenge
 
     def resume(self, handle: SyncHandle, answer: ChallengeAnswer | None) -> SyncStep:
@@ -135,24 +157,27 @@ class FakeBankSource:
                 del self._dialogs[handle.sync_id]
                 if tan.reveal() != FAKE_TAN:
                     return SyncFailed(reason="auth", text=TEXTS["tan"])
-                return self._result(dialog.balance_for)
+                return self._result(dialog.balance_for, rejected=dialog.rejected)
             if dialog.mode == "decoupled" and dialog.polls < PENDING_POLLS:
                 dialog.polls += 1
                 return dialog.challenge
             del self._dialogs[handle.sync_id]
-        return self._result(dialog.balance_for)
+        return self._result(dialog.balance_for, rejected=dialog.rejected)
 
     def cancel(self, handle: SyncHandle) -> None:
         with self._lock:
             self._dialogs.pop(handle.sync_id, None)
 
-    def _result(self, balance_for: Callable[[str], bool] | None = None) -> HoldingsResult:
+    def _result(
+        self, balance_for: Callable[[str], bool] | None = None, *, rejected: bool = False
+    ) -> HoldingsResult:
         today = self._today()
         statements = tuple(
             HoldingsStatementV1(
                 source=FAKE_BANK,
                 account_ref=mask_account(number),
                 as_of=today,
+                rejected=[REJECTED] if rejected and number == DEPOTS[0] else [],
                 holdings=[
                     StatementHoldingV1(
                         isin=isin,

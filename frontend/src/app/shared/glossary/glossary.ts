@@ -725,6 +725,12 @@ export const GLOSSARY = {
     label: 'Letzter Stand von der Bank',
     tip: 'Der jüngste Depotstand, der aus einem Abruf kam. Ist er älter als die Schwelle, meldet es ein Hinweis.',
   },
+  // D9.6: was aus einem Abruf im Depot wurde
+  bank_import: {
+    group: 'Bank',
+    label: 'Letzter Abruf',
+    tip: 'Was das Depot aus dem jüngsten Abruf gemacht hat: übernommen als neuer Depotstand oder nicht, dann mit den Zeilen, die es nicht erkannt hat, und ihrem Grund.',
+  },
 } satisfies Record<string, GlossaryEntry>;
 
 export type TermKey = keyof typeof GLOSSARY;

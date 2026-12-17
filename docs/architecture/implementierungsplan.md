@@ -5720,17 +5720,71 @@ Geschnitten am 06.12.2026 in fünf Pakete. Jedes Paket bekommt `/code-review hig
     Verzeichnis vor dem Dialog anlegen, eine leere Produktnummer in der Umgebung gilt als nicht
     gesetzt. `/security-review` ohne Befund.
 
-**D9.6 Grund bei abgelehnten Zeilen eines Bankabrufs** (offen, vermerkt am 09.12.2026, noch
-nicht geschnitten)
+**D9.6 Grund bei abgelehnten Zeilen eines Bankabrufs** (vermerkt am 09.12.2026, geschnitten am
+17.12.2026, Auftrag des Users über die Track-F-Session; ein Branch, zwei Teile, gemergt erst nach
+Abnahme durch den User)
 - **Ausgangslage:** portfolio übernimmt einen Bestand aus dem Abruf nur, wenn es jede Zeile
   erkennt (D9.3b), und schreibt den Grund nur ins Log. Der `SyncDialog` sagt dann nur, dass kein
   neuer Depotstand kam (D9.4b); der Nutzer erfährt nicht, welche Zeile warum fehlt.
 - **Ziel:** Je Abruf sieht der Nutzer, welche Zeilen warum nicht übernommen wurden, im Dialog und
   im Bereich „Bank“ des Depots; im Log weiter nur IDs und Zahlen. Hilft bei der Abnahme an der
   DKB (D9.5b), wenn die echte Aufstellung Zeilen enthält, die portfolio nicht erkennt.
-- **Vor dem Start schneiden:** wo die Rückmeldung entsteht und gespeichert wird (Event an
-  `user:<id>`, Ergebnis je Abruf in portfolio), ob dafür eine Migration nötig ist (dann mit
-  Track F abstimmen) und wie lange sie gilt.
+- **Entscheidungen:**
+  - Das Ergebnis entsteht in portfolio (`DepotService.bank_fetched`) und wird dort gespeichert,
+    je Depot und Abruf eine Zeile in `portfolio.bank_import` (Migration 0044, mit Track F
+    abgestimmt): Abruf, Zeitpunkt des Abrufs und der Übernahme, Ergebnis `saved` (mit Version
+    des Depotstands), `rejected` (die abgelehnten Zeilen mit Nummer und Grund), `failed` (die
+    Meldung von portfolio, etwa ein Fehler im Bestand oder zu viele gleichzeitige Änderungen) oder
+    `outdated` (ein neuerer Abruf war schon übernommen), dazu die Anmerkungen des Abgleichs. Nur
+    anfügen wie alles in portfolio; `saved` in derselben Transaktion wie der Depotstand.
+  - Kein neues Event: Der Dialog fragt im selben Takt wie bisher, die Live-Aktualisierung der
+    Depot-Seiten ist ein eigener offener Punkt.
+  - Es gilt bis zum nächsten Abruf: Der Bereich „Bank“ zeigt das jüngste Ergebnis. Gründe und
+    Anmerkungen können Text der Bank zitieren; sie gehen nur an den Besitzer, nie ins Log.
+- **D9.6a Speichern und abfragen** (portfolio, web-api, Testbank):
+  - Tests: je Ergebnis eine Zeile (abgelehnt mit allen Gründen nach Zeile, gespeichert mit
+    Version und Anmerkungen, Fehler, älterer Abruf), dieselbe Zustellung zweimal ergibt eine
+    Zeile, nicht verknüpfte Konten keine; im Log weder Gründe noch Anmerkungen.
+  - RPC `portfolio.depots.bank_imports` (Nutzer, Depot, optional Abruf, höchstens 10, das jüngste
+    zuerst), `GET /depots/{id}/bank-imports` (`sync_id`, `limit`), echte Sitzung, fremd 404, ohne
+    portfolio 503; `test_authz.py`, OpenAPI-Snapshot und TS-Client.
+  - `/me/export` (`bank_imports` je Depot) und das Löschkommando (`erase_user` von portfolio).
+  - Testbank: Enthält der Anmeldename `-rejected`, enthält der erste Bestand eine Zeile, die
+    der Adapter ablehnt (nur im Wegwerf-Stack).
+  - **Umgesetzt D9.6a:** `portfolio.bank_import` (Migration 0044 auf 0037; eindeutig je Depot,
+    Abruf und Ergebnis, `ON CONFLICT DO NOTHING`), `BankImport` und `bank_import()` in
+    `va_portfolio.domain.depots` (kürzt auf 50 Zeilen, 20 Anmerkungen, 500 Zeichen),
+    `DepotService.bank_imports` und `_record` (scheitert das Speichern, nur der Typ ins Log),
+    `save_snapshot(..., bank_import=)`; Contracts `BankImportV1`, `BankImportsRequestV1`/
+    `ReplyV1`, `DepotExportV1.bank_imports` (additiv), `SYNC_ID_PATTERN` jetzt in
+    `va_contracts.portfolio` (bank importiert es von dort). Höchstens 10 je Antwort statt 20:
+    Ein Ergebnis kann rund 35 kB haben, die Antwort bleibt so unter 1 MB (NATS). Testbank
+    `REJECTED` (Zeile 3, „Position ohne ISIN“).
+- **D9.6b Oberfläche:**
+  - `SyncDialog` mit Depot: fragt nach dem Abruf das Ergebnis dieses Abrufs statt nur den
+    Verlauf. `saved` zeigt den Abgleich wie bisher, `rejected` die Zeilen mit Grund und dass
+    nichts übernommen wurde, `failed` die Meldung, `outdated` den Hinweis auf den neueren Abruf.
+    Kein Ergebnis in der Frist: wie bisher „kein neuer Stand“ oder „nicht erreichbar“.
+  - Bereich „Bank“ im Depot: ist das jüngste Ergebnis nicht `saved`, ein Hinweis mit Datum und
+    den Gründen (eingeklappt ab drei Zeilen). Texte in `depots/controls.ts` und
+    `bank/controls.ts`, Begriff im Glossar.
+  - E2E (`frontend/e2e/bank.spec.ts`): Abruf mit `-rejected` im Depot, der Dialog und der Bereich
+    „Bank“ nennen Zeile und Grund, der Depotstand bleibt; axe hell und dunkel.
+  - **Umgesetzt D9.6b:** Baustein `BankImportResult` (`bank/bank-import.ts`) im Dialog und im
+    Bereich „Bank“. Der Dialog liest vor dem Abruf nichts mehr (der Baseline-Verlauf entfällt),
+    `saved` holt den Abgleich aus dem Verlauf. Im Dialog alle Zeilen der Antwort, im Depot ab
+    `REJECTED_FOLD` (3) eingeklappt; dort auch „Letzter Abruf“ mit Ergebnis und Datum für jedes
+    Ergebnis. Ohne Ergebnis in der Frist „Noch kein Ergebnis“ statt „Kein neuer Depotstand“.
+  - **Review D9.6:** Eine zweite Zustellung desselben Abrufs, die nach einem Versionskonflikt
+    wiederholt, prüft vorher, ob der Abruf schon gespeichert ist (sonst zwei Depotstände aus
+    einem Abruf). Die Abfrage ordnet nach dem Zeitpunkt des Abrufs. Der Bereich „Bank“ zeigt nur
+    Abrufe seit der jetzigen Verknüpfung, einen übernommenen ohne Anmerkungen ohne leeren Block,
+    und klappt ein neues Ergebnis wieder ein. Offen gelassen: Dieselbe Zustellung mit anderem
+    Detail ändert die gespeicherte Zeile nicht (je Depot, Abruf und Ergebnis einmal); Fehler der
+    Datenbank nennen ihre Parameter im Log (wie schon bei den Zeilen der Depotstände, Härtung);
+    der Export trägt alle Ergebnisse ohne Teilung (D10.3).
+- **Review:** `/code-review high`, `/security-review`.
+- **NAS:** nichts Neues (Migration 0044 läuft mit `make up`).
 
 **Fertig, wenn:** ein Abruf mit Freigabe in der DKB-App einen Depotstand erzeugt (D9.5).
 

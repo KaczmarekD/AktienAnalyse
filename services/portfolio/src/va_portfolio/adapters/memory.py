@@ -10,7 +10,14 @@ import threading
 from dataclasses import replace
 from typing import TYPE_CHECKING, Any
 
-from ..domain.depots import AccountLinked, BankLink, Depot, Snapshot, VersionConflict
+from ..domain.depots import (
+    AccountLinked,
+    BankImport,
+    BankLink,
+    Depot,
+    Snapshot,
+    VersionConflict,
+)
 from ..domain.hints import (
     Ack,
     SettingsHistory,
@@ -51,6 +58,7 @@ class MemoryDepotStore:
         self.triggers: list[str] = []  # D6.4: Ausloeser der Laeufe, in Reihenfolge
         self.read_markers: list[tuple[int, int, ReadMarker]] = []  # Depot, Nutzer, Marke
         self.links: list[BankLink] = []  # D9.3b
+        self.imports: list[BankImport] = []  # D9.6, in Reihenfolge
 
     def create_depot(
         self,
@@ -189,14 +197,18 @@ class MemoryDepotStore:
             self.events.append(event)
             return True
 
-    def save_snapshot(self, snapshot: Snapshot, *, event: Envelope[Any]) -> None:
+    def save_snapshot(
+        self, snapshot: Snapshot, *, event: Envelope[Any], bank_import: BankImport | None = None
+    ) -> None:
         with self._lock:
             snaps = self.snaps.setdefault(snapshot.depot_id, [])
-            if self.race:  # jemand anderes war schneller
-                snaps.append(replace(snapshot, created_by=None))
+            if self.race:  # jemand anderes war schneller, von Hand
+                snaps.append(replace(snapshot, created_by=None, source="manual", source_ref=None))
             if any(s.version == snapshot.version for s in snaps):
                 raise VersionConflict(snaps[-1].version)
             snaps.append(snapshot)
+            if bank_import is not None:
+                self._add_import(bank_import)
             self.events.append(event)
 
     # --- D5.2: Laeufe der Analyse mit Hinweisen ---
@@ -304,7 +316,33 @@ class MemoryDepotStore:
             acks=[ack for d, ack in self.ack_rows if d == depot_id],
             news_read=[m for d, _, m in self.read_markers if d == depot_id],
             bank_links=[link for link in self.links if link.depot_id == depot_id],
+            bank_imports=list(reversed(self.bank_imports(depot_id))),
         )
+
+    # --- D9.6: Ergebnisse der Abrufe bei der Bank ---
+
+    def _add_import(self, item: BankImport) -> bool:
+        key = (item.depot_id, item.sync_id, item.outcome)
+        if any((i.depot_id, i.sync_id, i.outcome) == key for i in self.imports):
+            return False
+        self.imports.append(item)
+        return True
+
+    def save_bank_import(self, item: BankImport) -> bool:
+        with self._lock:
+            return self._add_import(item)
+
+    def bank_imports(
+        self, depot_id: int, *, sync_id: str | None = None, limit: int | None = None
+    ) -> list[BankImport]:
+        # der juengste Abruf zuerst, bei gleichem Zeitpunkt das zuletzt gespeicherte
+        found = [
+            (i.fetched_at, n, i)
+            for n, i in enumerate(self.imports)
+            if i.depot_id == depot_id and (sync_id is None or i.sync_id == sync_id)
+        ]
+        items = [i for _, _, i in sorted(found, key=lambda t: (t[0], t[1]), reverse=True)]
+        return items if limit is None else items[:limit]
 
     # --- D6.4: Marke "gelesen bis" ---
 

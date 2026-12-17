@@ -78,6 +78,7 @@ class TestCatalog:
             "portfolio.depots.restore",
             "portfolio.depots.bank_link",  # D9.3b: Depotkonto der Bank
             "portfolio.depots.cash_accounts",  # D9.3c: Verrechnungskonten einer Verbindung
+            "portfolio.depots.bank_imports",  # D9.6: Ergebnisse der Abrufe je Depot
             "portfolio.holdings.get",
             "portfolio.holdings.save",
             "portfolio.holdings.history",

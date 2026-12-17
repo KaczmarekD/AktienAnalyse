@@ -225,6 +225,13 @@ Jeder Service hängt über einen `ReliableBus` am Bus. Er verarbeitet ein Event 
   und gibt sie mit `bank.sync.start` weiter (`cash_account_ids`); ohne portfolio startet der
   Abruf ohne Kasse. Mit Schalter ersetzt der Saldo (`HoldingsFetchedV1.balances`) die Kasse; bei
   Minus, fremder Währung oder ohne Saldo bleibt sie (Warnung nur mit der ID des Depots).
+  Seit D9.6a das Ergebnis je Abruf und Depot (`portfolio.bank_import`, Migration 0044):
+  `saved` mit Version (in der Transaktion des Depotstands), `rejected` mit Zeilen und Gründen,
+  `failed` mit Meldung, `outdated`; dazu die Anmerkungen; je Depot, Abruf und Ergebnis einmal.
+  `GET /depots/{id}/bank-imports` (RPC `portfolio.depots.bank_imports`, `sync_id`, `limit` bis
+  10, der jüngste Abruf zuerst), im Export `bank_imports` und im Löschkommando. Gründe können Text
+  der Bank zitieren: nur an den Besitzer, nie ins Log. Die Testbank lehnt mit `-rejected` im
+  Anmeldenamen eine Zeile ab.
 - Rollen `va_read` (schreibgeschützte Verbindung), `va_web` und seit D1.1 `va_identity`. Die
   Zugangsdaten der Services bekommt es nie.
 - Anmeldung (D1.1, ADR-0012, `va_web_api.identity`): `POST /api/v1/auth/login` setzt ein
@@ -556,10 +563,13 @@ aktive Depots ohne Verknüpfung, Kasse als Schalter `mat-slide-toggle`, standard
 Verrechnungskonten, die kein anderes Depot als Kasse hat; bei einer Verknüpfung nur die Kasse),
 „Lösen“ mit Rückfrage. Im Depot der Bereich „Bank“ (`depots/bank-panel.ts`, nur mit
 `bank_link`): Verbindung, Depotkonto, Kasse, letzter Stand von der Bank und der Abruf im
-`SyncDialog` mit `depot`. Der liest vor dem Abruf den letzten Depotstand aus dem Verlauf, wartet
-danach im Takt bis `takeoverMs` (20 s) auf einen neueren von der Bank (schließt so lange nicht)
-und zeigt den Abgleich (neu, geändert, entfallen, gleich), dass keiner kam oder dass die Depots
-nicht erreichbar waren. Warum kein neuer Stand kam, sagt er noch nicht (offen als D9.6).
+`SyncDialog` mit `depot`. Der wartet nach dem Abruf im Takt bis `takeoverMs` (20 s) auf das
+Ergebnis dieses Abrufs im Depot (seit D9.6b, `GET …/bank-imports?sync_id=`, schließt so lange
+nicht) und zeigt den neuen Depotstand mit dem Abgleich (neu, geändert, entfallen, gleich, aus dem
+Verlauf), die nicht erkannten Zeilen mit Grund, die Meldung, den neueren Abruf, dass keins kam
+oder dass die Depots nicht erreichbar waren. Seit D9.6b nennt der Bereich „Bank“ den letzten
+Abruf; wurde er nicht übernommen, denselben Hinweis (`bank/bank-import.ts`, `BankImportResult`,
+ab `REJECTED_FOLD` Zeilen eingeklappt), Texte in `IMPORT_OUTCOME`.
 
 **Gestaltung des UI nach dem Styleguide** ([docs/architecture/styleguide.md](docs/architecture/styleguide.md)):
 Farben nur aus `--mat-sys-*`, ihre Werte stehen allein in der Papier-Palette

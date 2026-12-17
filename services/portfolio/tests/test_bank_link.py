@@ -19,6 +19,10 @@
   Saldo doppelt).
   ``portfolio.depots.cash_accounts`` nennt dem web-api die eingeschalteten Verrechnungskonten
   einer Verbindung (nur aktive Depots des Nutzers).
+- D9.6: Je Depot und Abruf ein Ergebnis (``bank_imports``, ``portfolio.depots.bank_imports``):
+  gespeichert mit Version, abgelehnt mit den Zeilen und Gründen, gescheitert mit Meldung, älter
+  als der letzte Stand von der Bank; dazu die Anmerkungen des Abgleichs. Im Log weder Gründe
+  noch Anmerkungen (sie zitieren die Bank).
 """
 
 from __future__ import annotations
@@ -41,12 +45,14 @@ from va_contracts.events.v1 import (
 )
 from va_contracts.portfolio import HintParamsV1
 from va_contracts.rpc.v1 import (
+    DEPOTS_BANK_IMPORTS,
     DEPOTS_BANK_LINK,
     DEPOTS_CASH_ACCOUNTS,
     DEPOTS_EXPORT,
     DEPOTS_GET,
     DEPOTS_LIST,
     HOLDINGS_GET,
+    BankImportsRequestV1,
     BankLinkRequestV1,
     CashAccountsRequestV1,
     DepotExportRequestV1,
@@ -66,6 +72,7 @@ from va_portfolio.domain.depots import (
     CashLine,
     DepotError,
     HoldingLine,
+    VersionConflict,
 )
 from va_portfolio.domain.valuation import Quote, SecurityInfo
 from va_portfolio.entrypoints.bank import CONSUMER, HoldingsFetchedHandler
@@ -379,9 +386,9 @@ class TestFetched:
         depot = self._linked(world)
         save = world.store.save_snapshot
 
-        def once(snapshot: Any, *, event: Any) -> None:
+        def once(snapshot: Any, **kwargs: Any) -> None:
             try:
-                save(snapshot, event=event)
+                save(snapshot, **kwargs)
             finally:
                 world.store.race = False
 
@@ -394,6 +401,219 @@ class TestFetched:
 
     def test_the_consumer(self):
         assert CONSUMER == "portfolio-bank"
+
+
+def _linked(world: World) -> int:
+    """Ein Depot mit SAP (Einstand 800) und Kasse, verknüpft mit ``ACCOUNT``."""
+    depot = world.depot()
+    world.service.save(
+        ANNA,
+        depot,
+        0,
+        [HoldingLine(SAP, Decimal(4), cost_basis_eur=Decimal(800))],
+        [CashLine(Decimal("250.00"))],
+    )
+    world.link(depot)
+    return depot
+
+
+class TestImports:
+    """D9.6: was aus jedem Abruf für das Depot wurde."""
+
+    def test_rejected_rows_with_their_reasons(self, world, caplog):
+        depot = _linked(world)
+        rejects = [
+            StatementRejectV1(line=5, reason="Zeile 5: kein Wertpapier"),
+            StatementRejectV1(line=3, reason="Zeile 3 enthält DE0007164600"),
+        ]
+        world.fetched(_account(ACCOUNT, _holding(SIE, "8"), rejected=rejects))
+        assert world.store.newest_version(depot) == 1  # kein Depotstand
+        [item] = world.service.bank_imports(ANNA, depot)
+        assert (item.depot_id, item.sync_id, item.fetched_at) == (depot, SYNC, T0)
+        assert (item.outcome, item.version, item.rejected_total) == ("rejected", None, 2)
+        assert [(r.line, r.reason) for r in item.rejected] == [
+            (3, "Zeile 3 enthält DE0007164600"),
+            (5, "Zeile 5: kein Wertpapier"),
+        ]
+        assert "DE0007164600" not in caplog.text
+        assert "kein Wertpapier" not in caplog.text
+
+    def test_a_row_portfolio_does_not_recognize(self, world):
+        depot = _linked(world)
+        world.fetched(_account(ACCOUNT, _holding(SAP, "1"), _holding(SAP, "2")))
+        [item] = world.service.bank_imports(ANNA, depot)
+        assert item.outcome == "rejected"
+        assert [r.line for r in item.rejected] == [2]
+        assert "steht schon in Zeile 1" in item.rejected[0].reason
+
+    def test_saved_with_its_version_and_the_remarks(self, world, caplog):
+        depot = _linked(world)
+        world.now += timedelta(minutes=5)
+        statement = {"warnings": ["Hinweis der Bank zu DE0008404005"]}
+        holdings = _account(ACCOUNT, _holding(SAP, "10"), _holding(ALV, "5"), **statement)
+        world.fetched(holdings, at=T0)
+        [item] = world.service.bank_imports(ANNA, depot)
+        assert (item.outcome, item.version, item.rejected, item.message) == ("saved", 2, (), None)
+        assert (item.fetched_at, item.created_at) == (T0, world.now)
+        assert item.warnings[0] == "Hinweis der Bank zu DE0008404005"
+        assert any("bisherige bleibt" in w for w in item.warnings)  # Einstand von SAP
+        assert "Hinweis der Bank" not in caplog.text
+
+    def test_an_older_fetch_is_outdated(self, world):
+        depot = _linked(world)
+        later = T0 + timedelta(minutes=20)
+        world.fetched(_account(ACCOUNT, _holding(SAP, "10")), sync=SYNC_2, at=later)
+        world.fetched(_account(ACCOUNT, _holding(SAP, "4")), at=T0 + timedelta(minutes=10))
+        # der jüngste Abruf zuerst, auch wenn das ältere Ergebnis später kam
+        newest, oldest = world.service.bank_imports(ANNA, depot)
+        assert (newest.sync_id, newest.outcome, newest.version) == (SYNC_2, "saved", 2)
+        assert (oldest.sync_id, oldest.outcome) == (SYNC, "outdated")
+
+    def test_failed_with_the_message(self, world, monkeypatch):
+        depot = _linked(world)
+
+        def invalid(*args: Any, **kwargs: Any) -> Any:
+            raise DepotError("Höchstens 1000 Positionen je Depotstand")
+
+        monkeypatch.setattr("va_portfolio.application.depots.check_holdings", invalid)
+        world.fetched(_account(ACCOUNT, _holding(SAP, "10")))
+        [item] = world.service.bank_imports(ANNA, depot)
+        assert (item.outcome, item.version) == ("failed", None)
+        assert item.message == "Höchstens 1000 Positionen je Depotstand"
+
+    def test_failed_when_others_keep_saving(self, world, monkeypatch):
+        depot = _linked(world)
+
+        def taken(snapshot: Any, **kwargs: Any) -> None:
+            raise VersionConflict(snapshot.version)
+
+        monkeypatch.setattr(world.store, "save_snapshot", taken)
+        world.fetched(_account(ACCOUNT, _holding(SAP, "10")))
+        [item] = world.service.bank_imports(ANNA, depot)
+        assert item.outcome == "failed"
+        assert item.message is not None
+        assert "wiederholen" in item.message
+
+    def test_the_same_fetch_twice_is_one_result(self, world):
+        depot = _linked(world)
+        reject = StatementRejectV1(line=3, reason="unbekannt")
+        world.fetched(_account(ACCOUNT, rejected=[reject]))
+        world.fetched(_account(ACCOUNT, rejected=[reject]))
+        world.fetched(_account(ACCOUNT, _holding(SAP, "10")), sync=SYNC_2)
+        world.fetched(_account(ACCOUNT, _holding(SAP, "10")), sync=SYNC_2)
+        imports = world.service.bank_imports(ANNA, depot)
+        assert [(i.sync_id, i.outcome) for i in imports] == [
+            (SYNC_2, "saved"),
+            (SYNC, "rejected"),
+        ]
+
+    def test_rejected_first_then_saved(self, world):
+        """Derselbe Abruf noch einmal zugestellt, jetzt übernommen (etwa mit neuen
+        Stammdaten): ein Depotstand, das jüngste Ergebnis ist die Übernahme."""
+        depot = _linked(world)
+        world.fetched(_account(ACCOUNT, _holding(SAP, "1"), _holding(SAP, "2")))
+        world.now += timedelta(minutes=1)
+        world.fetched(_account(ACCOUNT, _holding(SAP, "10")))
+        assert world.store.newest_version(depot) == 2
+        imports = world.service.bank_imports(ANNA, depot, sync_id=SYNC)
+        assert [(i.outcome, i.version) for i in imports] == [("saved", 2), ("rejected", None)]
+
+    def test_nothing_for_other_accounts(self, world):
+        depot = _linked(world)
+        world.fetched(_account(SECOND, _holding(SIE, "8")))
+        assert world.service.bank_imports(ANNA, depot) == []
+
+    def test_newest_first_with_limit_and_sync(self, world):
+        depot = _linked(world)
+        syncs = [f"{n:032x}" for n in range(1, 4)]
+        for n, sync in enumerate(syncs, start=1):
+            world.now = T0 + timedelta(minutes=n)
+            world.fetched(_account(ACCOUNT, _holding(SAP, str(n))), sync=sync, at=world.now)
+        assert [i.sync_id for i in world.service.bank_imports(ANNA, depot, limit=2)] == [
+            syncs[2],
+            syncs[1],
+        ]
+        [only] = world.service.bank_imports(ANNA, depot, sync_id=syncs[0])
+        assert (only.sync_id, only.version) == (syncs[0], 2)
+
+    def test_at_most_50_reasons(self, world):
+        depot = _linked(world)
+        rejects = [StatementRejectV1(line=n, reason=f"Grund {n}") for n in range(1, 61)]
+        world.fetched(_account(ACCOUNT, rejected=rejects))
+        [item] = world.service.bank_imports(ANNA, depot)
+        assert (len(item.rejected), item.rejected_total) == (50, 60)
+        assert item.rejected[-1].line == 50
+
+    def test_the_latest_fetch_first_also_after_a_late_delivery(self, world):
+        # S2 gespeichert, S3 abgelehnt; dann kommt S1 verspätet (outdated): S3 bleibt vorn
+        depot = _linked(world)
+        s1, s2, s3 = (f"{n:032x}" for n in range(1, 4))
+        world.fetched(_account(ACCOUNT, _holding(SAP, "2")), sync=s2, at=T0 + timedelta(minutes=2))
+        rejects = [StatementRejectV1(line=1, reason="Grund")]
+        world.fetched(_account(ACCOUNT, rejected=rejects), sync=s3, at=T0 + timedelta(minutes=3))
+        world.fetched(_account(ACCOUNT, _holding(SAP, "1")), sync=s1, at=T0 + timedelta(minutes=1))
+        items = world.service.bank_imports(ANNA, depot)
+        assert [(i.sync_id, i.outcome) for i in items] == [
+            (s3, "rejected"),
+            (s2, "saved"),
+            (s1, "outdated"),
+        ]
+
+    def test_a_second_delivery_at_the_same_time_saves_nothing_more(self, world, monkeypatch):
+        # Dieselbe Zustellung speichert gleichzeitig: Der Versuch hier verliert und endet
+        depot = _linked(world)
+        save = world.store.save_snapshot
+        calls: list[int] = []
+
+        def twice(snapshot: Any, **kwargs: Any) -> None:
+            calls.append(snapshot.version)
+            save(snapshot, **kwargs)
+            if len(calls) == 1:
+                raise VersionConflict(snapshot.version)
+
+        monkeypatch.setattr(world.store, "save_snapshot", twice)
+        world.fetched(_account(ACCOUNT, _holding(SAP, "10")))
+        assert calls == [2]
+        bank = [s for s in world.store.snapshots(depot) if s.source == "bank"]
+        assert len(bank) == 1
+        assert [(i.outcome, i.version) for i in world.service.bank_imports(ANNA, depot)] == [
+            ("saved", 2)
+        ]
+
+    def test_an_archived_depot_keeps_its_results(self, world):
+        depot = _linked(world)
+        world.fetched(_account(ACCOUNT, _holding(SAP, "10")))
+        world.service.archive(ANNA, depot)
+        assert [i.outcome for i in world.service.bank_imports(ANNA, depot)] == ["saved"]
+
+    def test_a_foreign_depot_is_not_found(self, world):
+        depot = _linked(world)
+        with pytest.raises(DepotNotFound):
+            world.service.bank_imports(BEN, depot)
+
+    def test_in_the_export(self, world):
+        depot = _linked(world)
+        world.fetched(_account(ACCOUNT, rejected=[StatementRejectV1(line=2, reason="kaputt")]))
+        world.fetched(_account(ACCOUNT, _holding(SAP, "10")), sync=SYNC_2)
+        [(summary, _, history)] = world.service.export(ANNA)
+        assert summary.depot.id == depot
+        assert [i.outcome for i in history.bank_imports] == ["rejected", "saved"]  # älteste zuerst
+
+    def test_over_rpc(self, world):
+        depot = _linked(world)
+        world.fetched(_account(ACCOUNT, rejected=[StatementRejectV1(line=2, reason="kaputt")]))
+        request = BankImportsRequestV1(user_id=ANNA, depot_id=depot, sync_id=SYNC)
+        reply = _call(world, DEPOTS_BANK_IMPORTS, request)
+        assert reply.error is None
+        [item] = reply.imports
+        assert (item.sync_id, item.outcome, item.rejected_total) == (SYNC, "rejected", 1)
+        assert [(r.line, r.reason) for r in item.rejected] == [(2, "kaputt")]
+        foreign = BankImportsRequestV1(user_id=BEN, depot_id=depot)
+        error = _call(world, DEPOTS_BANK_IMPORTS, foreign).error
+        assert error is not None
+        assert error.code == "not_found"
+        exported = _call(world, DEPOTS_EXPORT, DepotExportRequestV1(user_id=ANNA))
+        assert [i.outcome for i in exported.depots[0].bank_imports] == ["rejected"]
 
 
 class TestBankStateHint:

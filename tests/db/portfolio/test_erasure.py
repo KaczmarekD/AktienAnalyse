@@ -20,6 +20,8 @@ from va_portfolio.adapters.postgres.market import PostgresMarketStore
 from va_portfolio.adapters.postgres.store import PostgresDepotStore
 from va_portfolio.application.depots import DepotService
 from va_portfolio.domain.depots import CashLine, HoldingLine
+from va_portfolio.domain.holdings_file import RejectedRow
+from va_portfolio.domain.statement import Statement
 from va_portfolio.domain.valuation import Quote
 
 T0 = datetime(2026, 11, 22, 10, 0, tzinfo=UTC)
@@ -52,6 +54,8 @@ def _rows(engine: Engine, owner: int) -> dict[str, int]:
         "news_read_marker": f"depot_id IN ({depots})",
         # D9.3b: Depot und Depotkonto
         "depot_link": f"depot_id IN ({depots})",
+        # D9.6: Ergebnisse der Abrufe
+        "bank_import": f"depot_id IN ({depots})",
     }
     with engine.connect() as conn:
         return {
@@ -79,6 +83,9 @@ def _fill(portfolio_engine: Engine, owner: int) -> None:
     service.acknowledge(owner, depot.id, run.hints[0].hint.key)
     service.mark_read(owner, depot.id)  # D6.4
     service.link_bank(owner, depot.id, connection_id=7, account_id=11)  # D9.3b
+    # D9.6: ein Abruf mit einer Zeile, die portfolio nicht erkennt: ein Ergebnis, kein Depotstand
+    rejected = Statement(rows=(), rejected=(RejectedRow(1, "unbekannt"),))
+    service.bank_fetched(owner, 7, sync_id="a1" * 16, fetched_at=T0, accounts=[(11, rejected)])
     service.update(owner, depot.id, "Neu", None)
     _prepared_digest(portfolio_engine, owner, depot.id)  # D7.4
     service.archive(owner, depot.id)
@@ -128,6 +135,7 @@ def test_all_rows_of_the_person_and_only_them(engine, portfolio_engine):
     assert rows["portfolio.hint_ack"] == 1
     assert rows["portfolio.news_read_marker"] == 1
     assert rows["portfolio.depot_link"] == 1
+    assert rows["portfolio.bank_import"] == 1
     # created, holdings, analysis.completed (Depotstand, Schwellen), renamed, archived, dazu
     # seit D7.4 ein Bericht an notification, seit D9.3b die Verknuepfung
     assert rows["portfolio.outbox"] == 8

@@ -36,9 +36,11 @@ from pydantic import AwareDatetime
 
 from va_contracts.news import NewsKind
 from va_contracts.portfolio import (
+    MAX_BANK_IMPORTS,
     MAX_FILE_BYTES,
     MAX_HINT_KEY,
     MAX_NEWS,
+    SYNC_ID_PATTERN,
     CashLineV1,
     DepotSettingsV1,
     HintParamsV1,
@@ -48,6 +50,7 @@ from va_contracts.portfolio import (
 from va_contracts.securities import ISIN_PATTERN
 
 from ..models import (
+    BankImport,
     CreateDepot,
     Depot,
     DepotAnalysis,
@@ -468,6 +471,24 @@ def depot_history(user: DepotOwner, directory: Directory, depot_id: int) -> list
         lambda: [
             HistoryEntry.model_validate(e.model_dump())
             for e in directory.history(user.id, depot_id)
+        ]
+    )
+
+
+@router.get("/depots/{depot_id}/bank-imports", responses={**NOT_FOUND, **UNAVAILABLE})
+def depot_bank_imports(
+    user: DepotOwner,
+    directory: Directory,
+    depot_id: int,
+    sync_id: Annotated[str | None, Query(pattern=SYNC_ID_PATTERN)] = None,
+    limit: Annotated[int, Query(ge=1, le=MAX_BANK_IMPORTS)] = MAX_BANK_IMPORTS,
+) -> list[BankImport]:
+    """D9.6: was aus den Abrufen bei der Bank fuer das Depot wurde, das juengste zuerst; mit
+    ``sync_id`` nur fuer diesen Abruf. Auch fuer ein archiviertes Depot."""
+    return _guarded(
+        lambda: [
+            BankImport.model_validate(item.model_dump())
+            for item in directory.bank_imports(user.id, depot_id, sync_id=sync_id, limit=limit)
         ]
     )
 

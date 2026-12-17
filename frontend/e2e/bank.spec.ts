@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 import { settled } from './settled';
 
-// Bankverbindungen im echten Browser (D9.4a, BANK-04, 06 bis 08): Der Admin legt eine Verbindung
+// Bankverbindungen im echten Browser (D9.4a, D9.4b, D9.6, BANK-04, 06 bis 08): Der Admin legt eine Verbindung
 // zur Testbank an, ruft mit PIN ab, wartet die Freigabe in der „App“ ab und sieht die Konten nur
 // maskiert. Die Kette läuft echt: web-api, depot-gateway mit der Testbank (nur im Wegwerf-Stack,
 // docker-compose.e2e.yml), Fortschritt über den WebSocket. Die PIN steht in keiner Antwort, in
@@ -270,5 +270,105 @@ test('ein Depot: verknüpfen mit Kasse, im Depot abrufen, Depotstand von der Ban
     messages.filter((text) => PIN_PATTERN.test(text)),
     'PIN in der Konsole',
   ).toEqual([]);
+  expect(errors, 'Fehler in der Konsole').toEqual([]);
+});
+
+// D9.6: Eine Zeile, die das Depot nicht erkennt, und warum. Mit „-rejected“ im Anmeldenamen
+// liefert die Testbank im Depot …7890 eine Zeile ohne ISIN; portfolio übernimmt den Bestand
+// dann nicht. Verbindung, erster Abruf und Verknüpfung über die API, der Abruf im Depot im
+// Browser: Der Dialog und der Bereich „Bank“ nennen Zeile und Grund, einen Depotstand von der
+// Bank gibt es nicht.
+test('ein Depot: Abruf mit einer Zeile, die das Depot nicht erkennt, mit Grund', async ({
+  page,
+}) => {
+  test.skip(!process.env['E2E_USERNAME'], 'braucht die Anmeldung des E2E-Stacks');
+  test.setTimeout(180_000);
+  const stamp = Date.now();
+  const label = `Testbank abgelehnt ${stamp}`;
+  const depotName = `Bankdepot abgelehnt ${stamp}`;
+  const errors: string[] = [];
+  page.on('console', (message) => {
+    if (message.type() === 'error') {
+      errors.push(message.text());
+    }
+  });
+  page.on('pageerror', (error) => errors.push(error.message));
+
+  const created = await page.request.post('/api/v1/bank/connections', {
+    data: { source: 'fake-bank', login_name: `e2e-depot-${stamp}-rejected`, label },
+  });
+  expect(created.ok(), 'Verbindung anlegen').toBe(true);
+  const connectionId = ((await created.json()) as { id: number }).id;
+  const started = await page.request.post(`/api/v1/bank/connections/${connectionId}/syncs`, {
+    data: { pin: PIN },
+  });
+  expect(started.status(), 'erster Abruf').toBe(202);
+  const syncId = ((await started.json()) as { sync_id: string }).sync_id;
+  await expect
+    .poll(
+      async () => {
+        const response = await page.request.get(`/api/v1/bank/syncs/${syncId}`);
+        return ((await response.json()) as { state: string }).state;
+      },
+      { timeout: 60_000, intervals: [1_000] },
+    )
+    .toBe('done');
+  const accounts = (await (
+    await page.request.get(`/api/v1/bank/connections/${connectionId}/accounts`)
+  ).json()) as { id: number; kind: string; masked: string }[];
+  const account = accounts.find((item) => item.kind === 'depot' && item.masked === '…7890');
+  expect(account, 'Depotkonto …7890').toBeDefined();
+  const depot = await page.request.post('/api/v1/depots', {
+    data: { name: depotName, kind: 'depot' },
+  });
+  expect(depot.ok(), 'Depot anlegen').toBe(true);
+  const depotId = ((await depot.json()) as { id: number }).id;
+  const linked = await page.request.put(`/api/v1/depots/${depotId}/bank-link`, {
+    data: { connection_id: connectionId, account_id: account!.id },
+  });
+  expect(linked.ok(), 'verknüpfen').toBe(true);
+
+  // Der Abruf im Depot: nicht übernommen, Zeile 3 ohne ISIN
+  await page.goto(`/depots/${depotId}`);
+  const panel = page.locator('[data-bank-panel]');
+  await expect(panel.locator('[data-last-bank]')).toContainText('noch keiner');
+  await panel.locator('button[data-action="bank-sync"]').click();
+  const dialog = page.locator('mat-dialog-container');
+  await dialogOpened(page);
+  await dialog.locator('input[data-field="pin"]').fill(PIN);
+  await dialog.locator('button[data-action="start"]').click();
+  await expect(dialog).toContainText('Abgerufen', { timeout: 60_000 });
+  const result = dialog.locator('[data-bank-import][data-outcome="rejected"]');
+  await expect(result).toContainText('Nicht übernommen: 1 Zeile nicht erkannt', {
+    timeout: 30_000,
+  });
+  await expect(result.locator('[data-line="3"]')).toContainText(
+    'Zeile 3: Position ohne ISIN (Testbank)',
+  );
+  await expect(dialog).not.toContainText('Neuer Depotstand');
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+    expect(
+      await seriousViolations(page),
+      `axe im Dialog mit abgelehnter Zeile (${scheme})`,
+    ).toEqual([]);
+  }
+  await page.emulateMedia({ colorScheme: 'light' });
+  await dialog.locator('button[data-action="close"]').click();
+  await expect(dialog).toHaveCount(0);
+
+  // Im Bereich „Bank“: der letzte Abruf mit Zeile und Grund, kein Depotstand von der Bank
+  await expect(panel.locator('[data-last-import]')).toContainText('Nicht übernommen');
+  await expect(panel.locator('[data-bank-import] [data-line="3"]')).toContainText(
+    'Position ohne ISIN (Testbank)',
+  );
+  await expect(panel.locator('[data-last-bank]')).toContainText('noch keiner');
+  await expect(page.locator('[data-history] [data-version="1"]')).toHaveCount(0);
+  for (const scheme of ['light', 'dark'] as const) {
+    await page.emulateMedia({ colorScheme: scheme, reducedMotion: 'reduce' });
+    expect(await seriousViolations(page), `axe im Depot mit abgelehnter Zeile (${scheme})`).toEqual(
+      [],
+    );
+  }
   expect(errors, 'Fehler in der Konsole').toEqual([]);
 });

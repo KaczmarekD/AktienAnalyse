@@ -272,6 +272,56 @@ export type BankConnectionExport = {
 };
 
 /**
+ * BankImport
+ *
+ * D9.6: was portfolio aus einem Abruf bei der Bank (``sync_id``) fuer das Depot gemacht hat.
+ *
+ * ``saved``: ein neuer Depotstand (``version``). ``rejected``: keiner, weil Zeilen nicht erkannt
+ * wurden (``rejected`` nach Zeile, hoechstens 50; ``rejected_total`` zaehlt alle). ``failed``:
+ * keiner, ``message`` sagt warum. ``outdated``: keiner, ein neuerer Abruf war schon
+ * uebernommen. ``warnings``: die Anmerkungen des Abgleichs. Gruende, Anmerkungen und Meldung
+ * koennen Text der Bank zitieren.
+ */
+export type BankImport = {
+  /**
+   * Created At
+   */
+  created_at: string;
+  /**
+   * Fetched At
+   */
+  fetched_at: string;
+  /**
+   * Message
+   */
+  message: string | null;
+  /**
+   * Outcome
+   */
+  outcome: 'saved' | 'rejected' | 'failed' | 'outdated';
+  /**
+   * Rejected
+   */
+  rejected: Array<RejectedRow>;
+  /**
+   * Rejected Total
+   */
+  rejected_total: number;
+  /**
+   * Sync Id
+   */
+  sync_id: string;
+  /**
+   * Version
+   */
+  version: number | null;
+  /**
+   * Warnings
+   */
+  warnings: Array<string>;
+};
+
+/**
  * BankLabelV1
  *
  * D9.1: ein Name der Verbindung ab ``at`` (Datenexport).
@@ -948,6 +998,10 @@ export type DepotExport = {
    * Acks
    */
   acks: Array<HintAckV1>;
+  /**
+   * Bank Imports
+   */
+  bank_imports?: Array<BankImport>;
   /**
    * Bank Links
    */
@@ -5085,6 +5139,59 @@ export type ArchiveDepotResponses = {
 };
 
 export type ArchiveDepotResponse = ArchiveDepotResponses[keyof ArchiveDepotResponses];
+
+export type DepotBankImportsData = {
+  body?: never;
+  path: {
+    /**
+     * Depot Id
+     */
+    depot_id: number;
+  };
+  query?: {
+    /**
+     * Sync Id
+     */
+    sync_id?: string | null;
+    /**
+     * Limit
+     */
+    limit?: number;
+  };
+  url: '/api/v1/depots/{depot_id}/bank-imports';
+};
+
+export type DepotBankImportsErrors = {
+  /**
+   * Nicht angemeldet
+   */
+  401: unknown;
+  /**
+   * Nicht gefunden
+   */
+  404: unknown;
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+  /**
+   * portfolio nicht erreichbar
+   */
+  503: unknown;
+};
+
+export type DepotBankImportsError = DepotBankImportsErrors[keyof DepotBankImportsErrors];
+
+export type DepotBankImportsResponses = {
+  /**
+   * Response Depot Bank Imports
+   *
+   * Successful Response
+   */
+  200: Array<BankImport>;
+};
+
+export type DepotBankImportsResponse = DepotBankImportsResponses[keyof DepotBankImportsResponses];
 
 export type SetBankLinkData = {
   body: SetBankLink;

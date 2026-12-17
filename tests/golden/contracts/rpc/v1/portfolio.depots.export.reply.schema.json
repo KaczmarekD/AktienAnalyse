@@ -1,5 +1,92 @@
 {
   "$defs": {
+    "BankImportV1": {
+      "description": "D9.6: was portfolio aus einem Abruf bei der Bank (``sync_id``) fuer das Depot gemacht hat.\n\n``saved``: ein Depotstand (``version``); ``rejected``: keiner, weil Zeilen nicht erkannt\nwurden (``rejected``, nach Zeile, hoechstens ``MAX_IMPORT_REJECTED``; ``rejected_total`` zaehlt\nalle); ``failed``: keiner, ``message`` sagt warum; ``outdated``: keiner, ein neuerer Abruf war\nschon uebernommen. ``warnings``: die Anmerkungen des Abgleichs (wie beim Import einer Datei).\nGruende und Anmerkungen koennen Text der Bank zitieren; sie gehen nur an den Besitzer.",
+      "properties": {
+        "created_at": {
+          "format": "date-time",
+          "title": "Created At",
+          "type": "string"
+        },
+        "fetched_at": {
+          "format": "date-time",
+          "title": "Fetched At",
+          "type": "string"
+        },
+        "message": {
+          "anyOf": [
+            {
+              "maxLength": 500,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Message"
+        },
+        "outcome": {
+          "enum": [
+            "saved",
+            "rejected",
+            "failed",
+            "outdated"
+          ],
+          "title": "Outcome",
+          "type": "string"
+        },
+        "rejected": {
+          "items": {
+            "$ref": "#/$defs/RejectedRowV1"
+          },
+          "maxItems": 50,
+          "title": "Rejected",
+          "type": "array"
+        },
+        "rejected_total": {
+          "default": 0,
+          "minimum": 0,
+          "title": "Rejected Total",
+          "type": "integer"
+        },
+        "sync_id": {
+          "pattern": "^[0-9a-f]{32}$",
+          "title": "Sync Id",
+          "type": "string"
+        },
+        "version": {
+          "anyOf": [
+            {
+              "minimum": 1,
+              "type": "integer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Version"
+        },
+        "warnings": {
+          "items": {
+            "maxLength": 500,
+            "type": "string"
+          },
+          "maxItems": 20,
+          "title": "Warnings",
+          "type": "array"
+        }
+      },
+      "required": [
+        "sync_id",
+        "fetched_at",
+        "created_at",
+        "outcome"
+      ],
+      "title": "BankImportV1",
+      "type": "object"
+    },
     "BankLinkEntryV1": {
       "description": "D9.3b: eine Aenderung der Verknuepfung ab ``at`` (Datenexport); ohne Konto: geloest.",
       "properties": {
@@ -136,6 +223,13 @@
             "$ref": "#/$defs/HintAckV1"
           },
           "title": "Acks",
+          "type": "array"
+        },
+        "bank_imports": {
+          "items": {
+            "$ref": "#/$defs/BankImportV1"
+          },
+          "title": "Bank Imports",
           "type": "array"
         },
         "bank_links": {
@@ -1216,6 +1310,26 @@
         "isin"
       ],
       "title": "PositionValueV1",
+      "type": "object"
+    },
+    "RejectedRowV1": {
+      "description": "Eine Zeile der Datei, die nicht erkannt wurde, mit Grund.",
+      "properties": {
+        "line": {
+          "minimum": 1,
+          "title": "Line",
+          "type": "integer"
+        },
+        "reason": {
+          "title": "Reason",
+          "type": "string"
+        }
+      },
+      "required": [
+        "line",
+        "reason"
+      ],
+      "title": "RejectedRowV1",
       "type": "object"
     },
     "RpcErrorV1": {

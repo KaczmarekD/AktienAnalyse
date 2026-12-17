@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from va_contracts.events.v1 import RunOptionsV1
     from va_contracts.events.v1.ranking import ValueTrapReason
     from va_contracts.portfolio import (
+        BankImportV1,
         CashLineV1,
         DepotAnalysisV1,
         DepotComparisonV1,
@@ -245,6 +246,11 @@ class DepotDirectory(Protocol):
     # D9.3c: die Verrechnungskonten der Verbindung, die ein aktives Depot als Kasse eingeschaltet
     # hat (vor dem Start eines Abrufs)
     def cash_accounts(self, user_id: int, connection_id: int) -> list[int]: ...
+
+    # D9.6: was aus den Abrufen bei der Bank fuer das Depot wurde, das juengste zuerst
+    def bank_imports(
+        self, user_id: int, depot_id: int, *, sync_id: str | None, limit: int
+    ) -> list[BankImportV1]: ...
 
     # D8.4: Bestand aus einer Datei in fremdem Format (gelesen von depot-gateway)
     def preview_statement(

@@ -37,6 +37,7 @@ from va_depot_gateway.adapters.fake import (
     FAKE_TAN,
     GIRO,
     PENDING_POLLS,
+    REJECTED,
     FakeBankSource,
 )
 from va_depot_gateway.adapters.memory import MemoryConnectionStore
@@ -217,6 +218,25 @@ class TestStart:
             "done",
         ]
         assert event.balances == []  # ohne Verrechnungskonto im Start kein Saldo
+
+    @pytest.mark.parametrize("login", ["anna-rejected", "anna-rejected-manual"])
+    def test_the_test_bank_with_a_rejected_row(self, world, login):
+        """D9.6: Mit ``-rejected`` steht im ersten Depot eine Zeile, die der Adapter nicht lesen
+        konnte; der Rest des Bestands kommt wie sonst."""
+        connection = world.connection(login=login)
+        started = world.start(connection.id)
+        world.tasks.run()
+        if login.endswith("-manual"):
+            world.syncs.answer(ANNA, started.sync_id, tan=None)
+            world.tasks.run()
+            assert world.syncs.status(ANNA, started.sync_id).state == "done"
+        else:
+            world.poll_until_done(started.sync_id)
+        [event] = world.sent.holdings
+        first, second = (a.statement for a in event.accounts)
+        assert first.rejected == [REJECTED]
+        assert [h.isin for h in first.holdings] == ["DE0007164600", "DE0008404005"]
+        assert second.rejected == []
 
     def test_the_next_sync_knows_its_accounts(self, world):
         connection = world.connection()

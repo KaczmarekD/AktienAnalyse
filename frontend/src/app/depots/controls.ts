@@ -429,6 +429,9 @@ export const BANK_PANEL = {
   archived: 'Das Depot ist archiviert. Abrufen geht wieder, sobald es wiederhergestellt ist.',
 } as const;
 
+/** D9.6: Ab so vielen nicht erkannten Zeilen klappt der Bereich „Bank“ sie ein. */
+export const REJECTED_FOLD = 3;
+
 /** Das eigene Format der Datei (D3.5); es braucht depot-gateway nicht. */
 export const OWN_FORMAT = 'Eigenes Format (CSV)';
 

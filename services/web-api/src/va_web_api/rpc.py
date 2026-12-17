@@ -48,6 +48,7 @@ from va_contracts.rpc.v1 import (
     BANK_SYNC_STATUS,
     DEPOTS_ANALYSIS,
     DEPOTS_ARCHIVE,
+    DEPOTS_BANK_IMPORTS,
     DEPOTS_BANK_LINK,
     DEPOTS_CASH_ACCOUNTS,
     DEPOTS_COMPARISON,
@@ -98,6 +99,7 @@ from va_contracts.rpc.v1 import (
     BankConnectionsRequestV1,
     BankExportRequestV1,
     BankFileParseRequestV1,
+    BankImportsRequestV1,
     BankLinkRequestV1,
     BankSourcesRequestV1,
     BankSyncAnswerRequestV1,
@@ -197,6 +199,7 @@ if TYPE_CHECKING:
         SourceInfoV1,
     )
     from va_contracts.portfolio import (
+        BankImportV1,
         CashLineV1,
         DepotAnalysisV1,
         DepotComparisonV1,
@@ -490,6 +493,14 @@ class RemoteDepots:
     def cash_accounts(self, user_id: int, connection_id: int) -> list[int]:
         request = CashAccountsRequestV1(user_id=user_id, connection_id=connection_id)
         return list(self._call(DEPOTS_CASH_ACCOUNTS, request).account_ids)
+
+    def bank_imports(
+        self, user_id: int, depot_id: int, *, sync_id: str | None, limit: int
+    ) -> list[BankImportV1]:
+        request = BankImportsRequestV1(
+            user_id=user_id, depot_id=depot_id, sync_id=sync_id, limit=limit
+        )
+        return list(self._call(DEPOTS_BANK_IMPORTS, request).imports)
 
     def holdings(self, user_id: int, depot_id: int, version: int | None) -> HoldingsV1:
         request = HoldingsGetRequestV1(user_id=user_id, depot_id=depot_id, version=version)

@@ -147,6 +147,7 @@ ein optionales `error` (`no_data`, `unknown_profile`, `unknown_version`, `confli
 | `rpc.va.bank.file.parse` (D8.3) | Format und Bytes einer Datei (im JSON Base64, höchstens 640 KiB, ohne Nutzer) → normierter Bestand (`HoldingsStatementV1`); unbekanntes Format `not_found`, unlesbar `invalid`; nur mit Signatur, sonst keine Antwort |
 | `rpc.va.portfolio.depots.bank_link` (D9.3b) | Depot mit einem Depotkonto verknüpfen oder lösen, seit D9.3c mit dem Verrechnungskonto als Kasse (`cash_account_id`); Konto an einem anderen Depot `conflict` |
 | `rpc.va.portfolio.depots.cash_accounts` (D9.3c) | user_id, connection_id → die Verrechnungskonten, die ein aktives Depot des Nutzers als Kasse eingeschaltet hat (vor dem Start eines Abrufs) |
+| `rpc.va.portfolio.depots.bank_imports` (D9.6a) | user_id, depot_id, optional sync_id, limit (höchstens 10) → was aus den Abrufen bei der Bank für das Depot wurde, das jüngste zuerst (`BankImportV1`: Ergebnis, Version, abgelehnte Zeilen mit Grund, Anmerkungen, Meldung) |
 | `rpc.va.portfolio.holdings.get`, `.save`, `.history` (D3.1) | Depotstand (Version, ohne Angabe der neueste), neuer Depotstand auf eine Basisversion (`conflict` mit der neuesten), Verlauf mit Unterschieden |
 
 ## Envelope

@@ -1,8 +1,9 @@
-// Antworten des web-api für die Tests der Bankverbindungen (D9.4a, D9.4b).
+// Antworten des web-api für die Tests der Bankverbindungen (D9.4a, D9.4b, D9.6).
 import type {
   BankAccount,
   BankChallenge,
   BankConnection,
+  BankImport,
   BankSource,
   BankSync,
   DepotBankLink,
@@ -84,6 +85,36 @@ export function historyEntry(
     removed: 0,
     ...values,
   };
+}
+
+/** D9.6: was aus einem Abruf im Depot wurde, standardmäßig übernommen als Depotstand 5. */
+export function bankImport(values: Partial<BankImport> = {}): BankImport {
+  return {
+    sync_id: SYNC_ID,
+    fetched_at: '2026-12-09T10:00:00+01:00',
+    created_at: '2026-12-09T10:00:05+01:00',
+    outcome: 'saved',
+    version: 5,
+    rejected: [],
+    rejected_total: 0,
+    warnings: [],
+    message: null,
+    ...values,
+  };
+}
+
+/** D9.6: ein Abruf, den das Depot wegen nicht erkannter Zeilen nicht übernommen hat. */
+export function rejectedImport(...lines: number[]): BankImport {
+  const rows = (lines.length ? lines : [3]).map((line) => ({
+    line,
+    reason: `Position ohne ISIN (Zeile ${line})`,
+  }));
+  return bankImport({
+    outcome: 'rejected',
+    version: null,
+    rejected: rows,
+    rejected_total: rows.length,
+  });
 }
 
 export function challenge(values: Partial<BankChallenge> = {}): BankChallenge {

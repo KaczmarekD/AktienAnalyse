@@ -23,7 +23,15 @@ from typing import Annotated, Literal
 from pydantic import ConfigDict, Field
 
 from .base import Contract, PositiveId
-from .portfolio import MAX_LINES, MAX_NAME, MAX_TEXT, Amount, HoldingUnit, Quantity
+from .portfolio import (
+    MAX_LINES,
+    MAX_NAME,
+    MAX_TEXT,
+    SYNC_ID_PATTERN,
+    Amount,
+    HoldingUnit,
+    Quantity,
+)
 from .securities import IsinStr
 
 SourceKind = Literal["file", "bank"]
@@ -55,7 +63,6 @@ ConnectionLabel = Annotated[str, Field(min_length=1, max_length=MAX_NAME)]
 SyncState = Literal["started", "challenge", "done", "failed", "cancelled"]
 SyncFailReason = Literal["auth", "sca_timeout", "unsupported", "bank_error", "parse_error"]
 ChallengeKind = Literal["decoupled", "tan"]  # in der App freigeben, TAN eingeben
-SYNC_ID_PATTERN = r"^[0-9a-f]{32}$"
 SyncId = Annotated[str, Field(pattern=SYNC_ID_PATTERN)]
 MAX_CHALLENGE_IMAGE = 256 * 1024  # chipTAN QR als PNG
 MAX_SECRET = 64  # PIN und TAN

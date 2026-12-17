@@ -54,11 +54,17 @@ from va_contracts.events.v1 import (
     DepotChangedV1,
     NewsMatchedV1,
 )
-from va_contracts.portfolio import DepotAnalysisV1, HintParamsV1, TargetAllocationV1
+from va_contracts.portfolio import (
+    MAX_BANK_IMPORTS,
+    DepotAnalysisV1,
+    HintParamsV1,
+    TargetAllocationV1,
+)
 
 from ..domain.analysis import DepotAnalysis, analyze
 from ..domain.candidates import candidates
 from ..domain.depots import (
+    BankImport,
     BankLink,
     CashLine,
     Depot,
@@ -67,6 +73,7 @@ from ..domain.depots import (
     HoldingLine,
     Snapshot,
     VersionConflict,
+    bank_import,
     check_bank_link,
     check_holdings,
     check_name,
@@ -104,7 +111,13 @@ if TYPE_CHECKING:
     from decimal import Decimal
 
     from va_contracts import Envelope
-    from va_contracts.portfolio import DepotKind, DepotState, HoldingUnit, SnapshotSource
+    from va_contracts.portfolio import (
+        BankImportOutcome,
+        DepotKind,
+        DepotState,
+        HoldingUnit,
+        SnapshotSource,
+    )
 
     from ..domain.hints import Ack, SettingsHistory, StoredRun, StoredSettings
     from ..domain.news import NewsMention
@@ -116,6 +129,10 @@ SOURCE = "va/portfolio"
 
 # D9.3b: Versuche, den Stand der Bank zu speichern, wenn gleichzeitig jemand speichert
 BANK_ATTEMPTS = 3
+# D9.6: Meldung im Ergebnis, wenn alle Versuche an gleichzeitigen Speicherungen scheitern
+BANK_CONFLICT = (
+    "Der Depotstand wurde während der Übernahme mehrmals geändert; bitte den Abruf wiederholen"
+)
 
 EventFactory = Callable[[int], "Envelope[Any]"]  # Depot-ID -> Event
 CoverageFactory = Callable[[list[str]], "Envelope[Any]"]  # ISINs -> Event
@@ -187,7 +204,9 @@ class DepotStore(Protocol):
         """Alle Depotstaende, aelteste zuerst."""
         ...
 
-    def save_snapshot(self, snapshot: Snapshot, *, event: Envelope[Any]) -> None:
+    def save_snapshot(
+        self, snapshot: Snapshot, *, event: Envelope[Any], bank_import: BankImport | None = None
+    ) -> None:
         """Wirft ``VersionConflict``, wenn die Version schon vergeben ist (gleichzeitig gespeichert)."""
         ...
 
@@ -295,6 +314,17 @@ class DepotStore(Protocol):
 
     def has_snapshot(self, depot_id: int, *, source: str, source_ref: str) -> bool:
         """Ob es einen Depotstand dieser Herkunft und Referenz gibt (ein Abruf einmal)."""
+        ...
+
+    def save_bank_import(self, item: BankImport) -> bool:
+        """D9.6: ein Ergebnis ohne Depotstand; ``False``, wenn Depot und Abruf dieses Ergebnis
+        schon haben (dieselbe Zustellung noch einmal)."""
+        ...
+
+    def bank_imports(
+        self, depot_id: int, *, sync_id: str | None = None, limit: int | None = None
+    ) -> list[BankImport]:
+        """D9.6: die Ergebnisse der Abrufe, das juengste zuerst; ohne ``limit`` alle."""
         ...
 
     def last_bank_state(self, depot_id: int) -> datetime | None:
@@ -688,6 +718,7 @@ class DepotService:
                     log.info(
                         "Depot %s: Abruf %s älter als der Stand von der Bank", depot.id, sync_id
                     )
+                    self._record(depot.id, sync_id, fetched_at, "outdated")
                     continue
                 link = self._store.bank_link(depot.id)
                 cash = _bank_cash(
@@ -711,10 +742,15 @@ class DepotService:
         """Der Bestand als neuer Depotstand auf den neuesten; speichert gleichzeitig jemand,
         noch einmal auf dessen Stand (hoechstens ``BANK_ATTEMPTS`` Mal). Notiz und Einstand
         kommen aus dem juengsten Stand mit Positionen: Ein leerer Abruf dazwischen loescht sie
-        nicht. Die Kasse bleibt, ausser ``cash`` ersetzt sie (D9.3c)."""
-        for _ in range(BANK_ATTEMPTS):
+        nicht. Die Kasse bleibt, ausser ``cash`` ersetzt sie (D9.3c). Seit D9.6 mit Ergebnis
+        (``BankImport``): gespeichert in derselben Transaktion wie der Depotstand, sonst einzeln.
+        Hat eine zweite Zustellung desselben Abrufs inzwischen gespeichert, endet der Versuch."""
+        for attempt in range(BANK_ATTEMPTS):
+            if attempt and self._store.has_snapshot(depot.id, source="bank", source_ref=sync_id):
+                return False  # dieselbe Zustellung gleichzeitig, ihr Ergebnis gilt
             current = self._store.snapshot(depot.id) or Snapshot(depot.id, 0)
             known = current if current.lines else self._last_with_lines(depot.id, current)
+            result: StatementLines | None = None
             try:
                 result, _ = self._statement_lines(depot, statement, known, allow_empty=True)
                 if result.rejected:
@@ -722,6 +758,14 @@ class DepotService:
                         "Depot %s: %d Zeilen vom Abruf nicht erkannt - kein Depotstand",
                         depot.id,
                         len(result.rejected),
+                    )
+                    self._record(
+                        depot.id,
+                        sync_id,
+                        at,
+                        "rejected",
+                        rejected=result.rejected,
+                        warnings=result.warnings,
                     )
                     return False
                 lines, checked_cash = check_holdings(
@@ -733,6 +777,8 @@ class DepotService:
                     depot.id,
                     type(error).__name__,
                 )
+                warnings = () if result is None else result.warnings
+                self._record(depot.id, sync_id, at, "failed", warnings=warnings, message=str(error))
                 return False
             version = current.version + 1
             snapshot = Snapshot(
@@ -746,9 +792,20 @@ class DepotService:
                 as_of=at,
             )
             before = self._held()
+            outcome = bank_import(
+                depot.id,
+                sync_id,
+                fetched_at=at,
+                created_at=snapshot.created_at or self._clock(),
+                outcome="saved",
+                version=version,
+                warnings=result.warnings,
+            )
             try:
                 self._store.save_snapshot(
-                    snapshot, event=_changed(depot.id, depot.owner_user_id, "holdings", version)
+                    snapshot,
+                    event=_changed(depot.id, depot.owner_user_id, "holdings", version),
+                    bank_import=outcome,
                 )
             except VersionConflict:
                 continue
@@ -762,7 +819,54 @@ class DepotService:
         log.warning(
             "Depot %s: Stand vom Abruf nach %d Versuchen nicht gespeichert", depot.id, BANK_ATTEMPTS
         )
+        self._record(depot.id, sync_id, at, "failed", message=BANK_CONFLICT)
         return False
+
+    def _record(
+        self,
+        depot_id: int,
+        sync_id: str,
+        fetched_at: datetime,
+        outcome: BankImportOutcome,
+        *,
+        rejected: Sequence[RejectedRow] = (),
+        warnings: Sequence[str] = (),
+        message: str | None = None,
+    ) -> None:
+        """D9.6: ein Ergebnis ohne Depotstand; dieselbe Zustellung noch einmal ergibt keine
+        zweite Zeile. Scheitert das Speichern, bleibt es beim Log (nur der Typ: Gruende und
+        Meldung zitieren die Bank, die Ausnahme der Datenbank nennt sie in den Parametern)."""
+        item = bank_import(
+            depot_id,
+            sync_id,
+            fetched_at=fetched_at,
+            created_at=self._clock(),
+            outcome=outcome,
+            rejected=rejected,
+            warnings=warnings,
+            message=message,
+        )
+        try:
+            self._store.save_bank_import(item)
+        except Exception as error:
+            log.warning(
+                "Depot %s: Ergebnis des Abrufs nicht gespeichert (%s)",
+                depot_id,
+                type(error).__name__,
+            )
+
+    def bank_imports(
+        self,
+        user_id: int,
+        depot_id: int,
+        *,
+        sync_id: str | None = None,
+        limit: int = MAX_BANK_IMPORTS,
+    ) -> list[BankImport]:
+        """D9.6: was aus den Abrufen bei der Bank fuer das Depot wurde, das juengste zuerst;
+        mit ``sync_id`` nur fuer diesen Abruf. Auch fuer archivierte Depots."""
+        depot = self._owned(user_id, depot_id)
+        return self._store.bank_imports(depot.id, sync_id=sync_id, limit=limit)
 
     def _last_with_lines(self, depot_id: int, current: Snapshot) -> Snapshot:
         """Der juengste Depotstand mit Positionen, ohne einen ``current``."""

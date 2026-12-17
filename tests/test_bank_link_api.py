@@ -17,6 +17,9 @@ Die Kette ist echt bis auf Transport und Speicher: depot-gateway mit der Testban
 - Nach dem Verknüpfen bringt jeder Abruf einen Depotstand mit Herkunft ``bank`` und dem
   Zeitpunkt des Abrufs (``as_of``).
 - ``/me/export`` enthält die Verknüpfungen mit allen Änderungen.
+- D9.6: ``GET /depots/{id}/bank-imports`` sagt je Abruf, was aus ihm wurde: übernommen mit
+  Version, abgelehnt mit Zeilen und Gründen (Testbank mit ``-rejected``); nur eigene Depots,
+  ohne portfolio 503. ``/me/export`` enthält die Ergebnisse.
 """
 
 from __future__ import annotations
@@ -45,7 +48,13 @@ from va_contracts.rpc.v1 import (
     BANK_SYNC_START,
     BANK_SYNC_STATUS,
 )
-from va_depot_gateway.adapters.fake import BALANCE, FAKE_BANK, FAKE_PIN, FakeBankSource
+from va_depot_gateway.adapters.fake import (
+    BALANCE,
+    FAKE_BANK,
+    FAKE_PIN,
+    REJECTED,
+    FakeBankSource,
+)
 from va_depot_gateway.adapters.memory import MemoryConnectionStore
 from va_depot_gateway.adapters.state import StateCipher
 from va_depot_gateway.application.bank_syncs import BankSyncs
@@ -357,6 +366,66 @@ class _NoPortfolio:
 
     def cash_accounts(self, user_id: int, connection_id: int) -> list[int]:
         raise PortfolioUnavailable("portfolio.depots.cash_accounts")
+
+    def bank_imports(self, user_id: int, depot_id: int, **kwargs: Any) -> list[Any]:
+        raise PortfolioUnavailable("portfolio.depots.bank_imports")
+
+
+class TestImports:
+    """D9.6: was aus jedem Abruf für das Depot wurde."""
+
+    def _linked(self, anna: Client, login: str) -> tuple[int, int]:
+        connection_id = anna.connection(login)
+        account_id, _ = anna.accounts(connection_id)
+        depot_id = anna.depot()
+        body = {"connection_id": connection_id, "account_id": account_id}
+        assert anna.link(depot_id, body).status_code == 200
+        return connection_id, depot_id
+
+    def test_saved(self, anna):
+        connection_id, depot_id = self._linked(anna, "anna-manual")
+        sync_id = anna.sync(connection_id)["sync_id"]
+        response = anna.get(f"/api/v1/depots/{depot_id}/bank-imports?sync_id={sync_id}")
+        assert response.status_code == 200, response.text
+        [item] = response.json()
+        assert (item["sync_id"], item["outcome"], item["version"]) == (sync_id, "saved", 1)
+        assert (item["rejected"], item["rejected_total"], item["message"]) == ([], 0, None)
+
+    def test_rejected_with_the_reason_of_the_bank(self, anna):
+        connection_id, depot_id = self._linked(anna, "anna-rejected-manual")
+        sync_id = anna.sync(connection_id)["sync_id"]
+        [item] = anna.get(f"/api/v1/depots/{depot_id}/bank-imports").json()
+        assert (item["sync_id"], item["outcome"], item["version"]) == (sync_id, "rejected", None)
+        assert item["rejected"] == [{"line": REJECTED.line, "reason": REJECTED.reason}]
+        assert item["rejected_total"] == 1
+        assert anna.get(f"/api/v1/depots/{depot_id}/holdings").json()["version"] == 0
+        export = anna.get("/api/v1/me/export").json()
+        [depot] = export["depots"]
+        assert [i["outcome"] for i in depot["bank_imports"]] == ["rejected"]
+
+    def test_newest_first_and_limited(self, anna):
+        connection_id, depot_id = self._linked(anna, "anna-manual")
+        first = anna.sync(connection_id)["sync_id"]
+        second = anna.sync(connection_id)["sync_id"]
+        path = f"/api/v1/depots/{depot_id}/bank-imports"
+        assert [i["sync_id"] for i in anna.get(path).json()] == [second, first]
+        assert [i["sync_id"] for i in anna.get(f"{path}?limit=1").json()] == [second]
+
+    def test_a_foreign_depot(self, anna, ben):
+        _, depot_id = self._linked(anna, "anna-manual")
+        response = ben.get(f"/api/v1/depots/{depot_id}/bank-imports")
+        assert response.status_code == 404
+        assert response.json()["detail"] == "Depot nicht gefunden"
+
+    @pytest.mark.parametrize("query", ["sync_id=abc", "sync_id=" + "A" * 32, "limit=0", "limit=11"])
+    def test_invalid_queries(self, anna, query):
+        depot_id = anna.depot()
+        assert anna.get(f"/api/v1/depots/{depot_id}/bank-imports?{query}").status_code == 422
+
+    def test_without_portfolio(self, anna):
+        depot_id = anna.depot()
+        anna.http.app.state.depots = _NoPortfolio()  # type: ignore[attr-defined]
+        assert anna.get(f"/api/v1/depots/{depot_id}/bank-imports").status_code == 503
 
 
 class TestCash:

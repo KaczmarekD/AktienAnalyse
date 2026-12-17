@@ -1360,6 +1360,29 @@ export const zRejectedRow = z.object({
 });
 
 /**
+ * BankImport
+ *
+ * D9.6: was portfolio aus einem Abruf bei der Bank (``sync_id``) fuer das Depot gemacht hat.
+ *
+ * ``saved``: ein neuer Depotstand (``version``). ``rejected``: keiner, weil Zeilen nicht erkannt
+ * wurden (``rejected`` nach Zeile, hoechstens 50; ``rejected_total`` zaehlt alle). ``failed``:
+ * keiner, ``message`` sagt warum. ``outdated``: keiner, ein neuerer Abruf war schon
+ * uebernommen. ``warnings``: die Anmerkungen des Abgleichs. Gruende, Anmerkungen und Meldung
+ * koennen Text der Bank zitieren.
+ */
+export const zBankImport = z.object({
+  created_at: z.iso.datetime({ offset: true }),
+  fetched_at: z.iso.datetime({ offset: true }),
+  message: z.string().nullable(),
+  outcome: z.enum(['saved', 'rejected', 'failed', 'outdated']),
+  rejected: z.array(zRejectedRow),
+  rejected_total: z.int(),
+  sync_id: z.string(),
+  version: z.int().nullable(),
+  warnings: z.array(z.string()),
+});
+
+/**
  * ImportPreview
  *
  * Abgleich mit dem Depotstand ``base_version`` (als ``If-Match`` fuers Uebernehmen).
@@ -1791,6 +1814,7 @@ export const zTargetVersionV1 = z.object({
  */
 export const zDepotExport = z.object({
   acks: z.array(zHintAckV1),
+  bank_imports: z.array(zBankImport).optional(),
   bank_links: z.array(zBankLinkEntryV1).optional(),
   depot: zDepot,
   hint_params: z.array(zHintParamsVersionV1),
@@ -2107,6 +2131,25 @@ export const zArchiveDepotPath = z.object({
  * Successful Response
  */
 export const zArchiveDepotResponse = zDepot;
+
+export const zDepotBankImportsPath = z.object({
+  depot_id: z.int(),
+});
+
+export const zDepotBankImportsQuery = z.object({
+  sync_id: z
+    .string()
+    .regex(/^[0-9a-f]{32}$/)
+    .nullish(),
+  limit: z.int().gte(1).lte(10).optional().default(10),
+});
+
+/**
+ * Response Depot Bank Imports
+ *
+ * Successful Response
+ */
+export const zDepotBankImportsResponse = z.array(zBankImport);
 
 export const zSetBankLinkBody = zSetBankLink;
 

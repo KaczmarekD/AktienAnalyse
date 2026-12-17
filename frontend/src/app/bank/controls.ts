@@ -1,4 +1,4 @@
-import type { BankAccount, BankConnection, BankSync } from '../api/types.gen';
+import type { BankAccount, BankConnection, BankImport, BankSync } from '../api/types.gen';
 
 /** Steht bei jeder Bankverbindung und im Abruf (bankanbindung.md, Oberfläche). */
 export const READ_ONLY = 'Nur lesender Zugriff. Dieses System kann keine Aufträge erteilen.';
@@ -75,6 +75,58 @@ export const SYNC_REASON: Record<FailReason, string> = {
   bank_error: 'Die Bank hat einen Fehler gemeldet. Bitte später noch einmal versuchen.',
   parse_error: 'Die Antwort der Bank war nicht lesbar. Es wurde nichts übernommen.',
 };
+
+/**
+ * D9.6: Was aus einem Abruf im Depot wurde (``GET /depots/{id}/bank-imports``), als Überschrift
+ * und als Erklärung.
+ */
+export const IMPORT_OUTCOME: Record<BankImport['outcome'], { label: string; text: string }> = {
+  saved: {
+    label: 'Übernommen',
+    text: 'Der Bestand der Bank ist ein neuer Depotstand.',
+  },
+  rejected: {
+    label: 'Nicht übernommen',
+    text: 'Das Depot übernimmt einen Bestand nur, wenn es jede Zeile erkennt. Die bisherigen Depotstände bleiben.',
+  },
+  failed: {
+    label: 'Nicht übernommen',
+    text: 'Die bisherigen Depotstände bleiben.',
+  },
+  outdated: {
+    label: 'Nicht übernommen',
+    text: 'Ein neuerer Abruf war schon übernommen; dieser ändert nichts.',
+  },
+};
+
+/** D9.6: Tooltips der Liste nicht erkannter Zeilen. */
+export const IMPORT_CONTROLS = {
+  showRows: 'Die Zeilen mit ihrem Grund zeigen.',
+  hideRows: 'Die Zeilen wieder einklappen.',
+} as const;
+
+/** D9.6: Texte der Liste nicht erkannter Zeilen und der Anmerkungen. */
+export const IMPORT_TEXT = {
+  toggle: (total: number) => `Zeilen (${total})`,
+  line: (line: number) => `Zeile ${line}:`,
+  more: (count: number) => `… und ${count} weitere.`,
+  remarks: 'Anmerkungen zum Abgleich:',
+} as const;
+
+/** „1 Zeile“, „3 Zeilen“. */
+export function rows(count: number): string {
+  return count === 1 ? '1 Zeile' : `${count} Zeilen`;
+}
+
+/** D9.6: Wie viele nicht erkannte Zeilen die Antwort nicht mehr nennt (``rejected_total``). */
+export function moreRows(item: BankImport): number {
+  return Math.max(0, item.rejected_total - item.rejected.length);
+}
+
+/** D9.6: ob es zum Abruf etwas zu sagen gibt: nicht übernommen oder mit Anmerkungen. */
+export function importShown(item: BankImport): boolean {
+  return item.outcome !== 'saved' || item.warnings.length > 0;
+}
 
 /** BANK-07: Ohne Freigabe endet ein Abruf nach fünf Minuten (``SCA_TIMEOUT`` in depot-gateway). */
 export const APPROVAL_MS = 5 * 60_000;
