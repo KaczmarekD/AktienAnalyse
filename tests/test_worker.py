@@ -8,11 +8,15 @@ Datenbank prueft ``tests/db/test_worker_nats.py``.
 
 from __future__ import annotations
 
+import threading
 from datetime import date
 from typing import Any
+from unittest.mock import Mock
 
 import pytest
+from pydantic import SecretStr
 
+from src import worker
 from src.worker import main
 from va_contracts import new_envelope
 from va_contracts.events.v1 import (
@@ -30,10 +34,17 @@ from va_contracts.events.v1 import (
     ScreeningRunRequestedV1,
     UniverseInfoV1,
 )
+from va_contracts.rpc.v1 import RPCS
 from va_platform.bus import DeadLetter
 from va_platform.service import run_failure
+from va_platform.signing import RpcKey
 
 SOURCE = "va/test"
+# D10.1: scoring und notification beantworten nur Anfragen mit ihrem Schluessel, auch im Worker
+KEYS = {
+    "scoring_rpc_key": SecretStr("scoring-und-web-api-teilen-diesen-schluessel"),
+    "notification_rpc_key": SecretStr("notification-und-web-api-teilen-diesen-schluessel"),
+}
 
 
 def _dead(consumer: str, spec: Any, data: Any) -> DeadLetter:
@@ -118,11 +129,61 @@ class TestMain:
             calls.append(settings.nats_url)
             assert not stop.is_set()
 
-        nats = settings.model_copy(update={"nats_url": "nats://nats:4222"})
+        nats = settings.model_copy(update={"nats_url": "nats://nats:4222", **KEYS})
         monkeypatch.setattr("src.worker.load_settings", lambda: nats)
         monkeypatch.setattr("src.worker.serve", serve)
         assert main() == 0
         assert calls == ["nats://nats:4222"]
+
+    @pytest.mark.parametrize(
+        ("missing", "value"),
+        [
+            ("scoring_rpc_key", None),
+            ("notification_rpc_key", None),
+            ("scoring_rpc_key", SecretStr("zu-kurz-GEHEIM")),
+        ],
+    )
+    def test_without_both_keys_the_worker_does_not_start(
+        self, settings, monkeypatch, capsys, missing, value
+    ):
+        """D10.1: Ohne Schluessel beantwortete er keine Anfrage des web-api; Exit 2, der Fehler
+        nennt die Variable, nie den Wert."""
+        nats = settings.model_copy(update={"nats_url": "nats://nats:4222", **KEYS, missing: value})
+        monkeypatch.setattr("src.worker.load_settings", lambda: nats)
+        monkeypatch.setattr("src.worker.serve", lambda *args, **kwargs: pytest.fail("gestartet"))
+        assert main() == 2
+        err = capsys.readouterr().err
+        assert missing.upper() in err
+        assert "GEHEIM" not in err
+
+    def test_serves_scoring_and_notification_with_their_keys(self, settings, monkeypatch):
+        served: dict[str, RpcKey | None] = {}
+
+        class Bus:
+            def serve(self, spec: Any, handler: Any, *, queue: str, key: Any = None) -> None:
+                served[spec.name] = key
+
+            def publish(self, envelope: Any) -> None:
+                pass
+
+        def run_service(*, setup: Any, **kwargs: Any) -> None:
+            setup(Bus(), object())
+
+        monkeypatch.setattr(worker, "run_service", run_service)
+        monkeypatch.setattr(worker, "wire", lambda *args, **kwargs: None)
+        monkeypatch.setattr(worker.notification_service, "wire_digests", lambda *a, **k: None)
+        nats = settings.model_copy(update={"nats_url": "nats://nats:4222", **KEYS})
+        worker.serve(nats, threading.Event(), adapters=Mock())
+        owners = {name.split(".")[0] for name in served}
+        assert owners == {"scoring", "notification"}
+        assert set(served) == {n for n in RPCS if n.split(".")[0] in owners}
+        payload = b"{}"
+        for name, key in served.items():
+            secret = KEYS[f"{name.split('.')[0]}_rpc_key"].get_secret_value()
+            assert key is not None
+            assert key.verify(
+                f"rpc.va.{name}", payload, RpcKey(secret).sign(f"rpc.va.{name}", payload)
+            )
 
 
 @pytest.mark.parametrize("module", ["src.worker"])

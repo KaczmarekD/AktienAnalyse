@@ -23,6 +23,7 @@ from sqlalchemy.engine import make_url
 
 from tests.db.conftest import ROLE_PASSWORDS, _url_for
 from tests.db.test_worker_nats import _finished, _web_client
+from tests.rpc_keys import service_key
 from va_contracts.events.v1 import RunOptionsV1
 from va_market_data.entrypoints import service as market_data
 from va_market_data.entrypoints.settings import MarketDataSettings
@@ -53,10 +54,22 @@ def test_three_services_run_the_chain(db_settings, engine, nats_url):
         "va_market_data",
         nats_url=nats_url,
         replay_source=FIXTURE,
+        rpc_key=service_key("marketdata"),
     )
-    sc = _settings(ScoringSettings, db_settings, "va_scoring", nats_url=nats_url)
+    sc = _settings(
+        ScoringSettings,
+        db_settings,
+        "va_scoring",
+        nats_url=nats_url,
+        rpc_key=service_key("scoring"),
+    )
     nt = _settings(
-        NotificationSettings, db_settings, "va_notification", nats_url=nats_url, smtp_plain=True
+        NotificationSettings,
+        db_settings,
+        "va_notification",
+        nats_url=nats_url,
+        smtp_plain=True,
+        rpc_key=service_key("notification"),
     )
     app_engine = create_db_engine(nt.database_url.get_secret_value())
     send = Mock()

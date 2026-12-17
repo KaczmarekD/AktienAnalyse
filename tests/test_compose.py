@@ -33,6 +33,10 @@ DB_LAN_BIND=192.168.1.10
 UI_LAN_BIND=192.168.1.10
 UI_SERVER_NAMES=nas nas.fritz.box 192.168.1.10
 BANK_RPC_KEY=0f3c9a7e1b5d2c8f4a6e0b9d3c7f1a5e2b8d4c0f6a9e3b7d1c5f8a2e4b0d6c9f
+MARKET_DATA_RPC_KEY=1a5e2b8d4c0f6a9e3b7d1c5f8a2e4b0d6c9f0f3c9a7e1b5d2c8f4a6e0b9d3c7f
+SCORING_RPC_KEY=2b8d4c0f6a9e3b7d1c5f8a2e4b0d6c9f0f3c9a7e1b5d2c8f4a6e0b9d3c7f1a5e
+NOTIFICATION_RPC_KEY=3b7d1c5f8a2e4b0d6c9f0f3c9a7e1b5d2c8f4a6e0b9d3c7f1a5e2b8d4c0f6a9e
+PORTFOLIO_RPC_KEY=4b0d6c9f0f3c9a7e1b5d2c8f4a6e0b9d3c7f1a5e2b8d4c0f6a9e3b7d1c5f8a2e
 """
 # Variablen, die Compose sonst aus der Umgebung des Testlaufs uebernaehme
 _COMPOSE_INPUTS = (
@@ -64,6 +68,10 @@ _COMPOSE_INPUTS = (
     "NATS_PORTFOLIO_PASSWORD",
     "NATS_DEPOT_GATEWAY_PASSWORD",
     "BANK_RPC_KEY",
+    "MARKET_DATA_RPC_KEY",
+    "SCORING_RPC_KEY",
+    "NOTIFICATION_RPC_KEY",
+    "PORTFOLIO_RPC_KEY",
     "E2E_DEPOT_GATEWAY_IMAGE",
     "FINTS_PRODUCT_ID",
     "BANK_STATE_KEY",
@@ -77,6 +85,14 @@ NATS_PASSWORDS = {
     "web-api": "NATS_WEB_API_PASSWORD",
     "batch": "NATS_BATCH_PASSWORD",
     "depot-gateway": "NATS_DEPOT_GATEWAY_PASSWORD",  # D8.3
+}
+# D10.1: je Dienst sein Schluessel der Signaturen aus der .env, beim Dienst als RPC_KEY, beim
+# web-api als WEB_API_<DIENST>_RPC_KEY
+RPC_KEYS = {
+    "market-data": "MARKET_DATA_RPC_KEY",
+    "scoring": "SCORING_RPC_KEY",
+    "notification": "NOTIFICATION_RPC_KEY",
+    "portfolio": "PORTFOLIO_RPC_KEY",
 }
 
 
@@ -279,6 +295,7 @@ class TestLocalWebApi:
             "WEB_API_PRICE_SCHEDULE",  # D2.3: Termin der Tageskurse
             "WEB_API_NEWS_SCHEDULE",  # D6.3: Termine der News
             "WEB_API_BANK_RPC_KEY",  # D8.4: Anfragen an depot-gateway
+            *(f"WEB_API_{name}" for name in RPC_KEYS.values()),  # D10.1: an alle Dienste
         }
         assert env["WEB_API_DATABASE_URL"].startswith("postgresql+psycopg://va_read:")
         assert env["WEB_API_PROJECTIONS_DATABASE_URL"].startswith("postgresql+psycopg://va_web:")
@@ -488,6 +505,7 @@ class TestNasDefinition:
             "WEB_API_PRICE_SCHEDULE",  # D2.3: Termin der Tageskurse
             "WEB_API_NEWS_SCHEDULE",  # D6.3: Termine der News
             "WEB_API_BANK_RPC_KEY",  # D8.4: Anfragen an depot-gateway
+            *(f"WEB_API_{name}" for name in RPC_KEYS.values()),  # D10.1: an alle Dienste
         }
         assert env["WEB_API_DATABASE_URL"].startswith("postgresql+psycopg://va_read:")
         assert env["WEB_API_PROJECTIONS_DATABASE_URL"].startswith("postgresql+psycopg://va_web:")
@@ -529,6 +547,41 @@ class TestNasDefinition:
         lines = (ROOT / ".env.example").read_text(encoding="utf-8").splitlines()
         [value] = [line.split("=", 1)[1] for line in lines if line.startswith("BANK_RPC_KEY=")]
         assert 0 < len(value) < MIN_KEY_LENGTH
+
+    @pytest.mark.parametrize("service", sorted(RPC_KEYS))
+    def test_each_service_and_the_web_api_share_its_key(self, nas, service):
+        """D10.1: Jeder Dienst beantwortet nur Anfragen mit seinem Schluessel. Ihn hat sonst nur
+        das web-api (wie beim Schluessel von depot-gateway, siehe unten); kein anderer Dienst
+        kann so in seinem Namen fragen."""
+        variable = RPC_KEYS[service]
+        key = nas["services"][service]["environment"]["RPC_KEY"]
+        assert len(key) >= 32
+        assert nas["services"]["web-api"]["environment"][f"WEB_API_{variable}"] == key
+        holders = {
+            name
+            for name, other in nas["services"].items()
+            for value in (other.get("environment") or {}).values()
+            if key in str(value) and "run" not in other.get("profiles", [])
+        }
+        assert holders == {service, "web-api"}
+
+    def test_the_placeholder_keys_do_not_start_the_services(self):
+        """D10.1: wie bei ``BANK_RPC_KEY``: Wer die Platzhalter nicht ersetzt, bekommt Exit 2."""
+        from va_platform.signing import MIN_KEY_LENGTH
+
+        lines = (ROOT / ".env.example").read_text(encoding="utf-8").splitlines()
+        for variable in RPC_KEYS.values():
+            [value] = [line.split("=", 1)[1] for line in lines if line.startswith(f"{variable}=")]
+            assert 0 < len(value) < MIN_KEY_LENGTH
+
+    def test_e2e_signs_every_request(self, e2e):
+        """D10.1: Der Wegwerf-Stack laeuft mit Schluesseln aus ``docker/e2e.env``, sonst
+        antworteten die Dienste dem web-api nicht."""
+        api = e2e["services"]["web-api"]["environment"]
+        for service, variable in RPC_KEYS.items():
+            key = e2e["services"][service]["environment"]["RPC_KEY"]
+            assert len(key) >= 32
+            assert api[f"WEB_API_{variable}"] == key
 
     def test_only_depot_gateway_and_web_api_get_the_bank_key(self, nas):
         """D8.4: Das web-api signiert, depot-gateway prueft. Ausgenommen der Batch (Profil run, nur

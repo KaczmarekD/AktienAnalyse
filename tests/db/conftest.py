@@ -20,6 +20,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy.orm import Session
 
 from src.db.migrate import upgrade
+from tests.rpc_keys import worker_keys
 from va_platform.db import create_db_engine, normalize_url
 
 ADMIN_URL = os.environ.get("TEST_DATABASE_URL")
@@ -163,4 +164,6 @@ def db_settings(tmp_path, monkeypatch, db_url):
     from src.config import Settings
 
     s = Settings()  # type: ignore[call-arg]
-    return s.model_copy(update={"data_dir": tmp_path / "data", "logs_dir": tmp_path / "logs"})
+    # D10.1: der Worker (src.worker) beantwortet Anfragen nur mit den Schluesseln
+    update = {"data_dir": tmp_path / "data", "logs_dir": tmp_path / "logs", **worker_keys()}
+    return s.model_copy(update=update)

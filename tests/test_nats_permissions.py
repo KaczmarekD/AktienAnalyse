@@ -586,6 +586,73 @@ class TestRpc:
 
 
 BANK_KEY = "b" * 40
+PORTFOLIO_KEY = "p" * 40  # D10.1
+MARKET_DATA_KEY = "m" * 40
+
+
+class TestSignedRpc:
+    """D10.1: Wie depot-gateway beantworten die anderen Dienste nur Anfragen mit ihrem eigenen
+    Schluessel. Am Beispiel portfolio: Was market-data ueber JetStream an
+    ``rpc.va.portfolio.depots.list`` zustellen laesst, ohne Signatur, mit seinem eigenen Schluessel
+    oder mit der Signatur einer schon beantworteten Anfrage, erreicht keinen Handler."""
+
+    LIST = "rpc.va.portfolio.depots.list"
+
+    def test_a_delivery_from_jetstream_has_no_effect(self):
+        from unittest.mock import Mock
+
+        from nats.js.api import AckPolicy, ConsumerConfig
+
+        from va_contracts.rpc.v1 import DEPOTS_LIST, DepotListRequestV1
+        from va_platform.nats.bus import NatsBus
+        from va_platform.signing import RpcKey
+        from va_portfolio.entrypoints import service as portfolio
+        from va_portfolio.entrypoints.service import QUEUE
+
+        depots = Mock()
+        depots.list.return_value = []
+        payload = DepotListRequestV1(user_id=1).model_dump_json().encode()
+
+        async def scenario() -> None:
+            bus = NatsBus(url("portfolio"), consumers=(), streams=())
+            await asyncio.to_thread(bus.start)
+            try:
+                await asyncio.to_thread(
+                    portfolio.serve, bus, depots, digests=Mock(), key=RpcKey(PORTFOLIO_KEY)
+                )
+                async with Connection("web-api") as web:
+                    used = RpcKey(PORTFOLIO_KEY).sign(self.LIST, payload)
+                    answer = await web.nc.request(
+                        self.LIST, payload, timeout=TIMEOUT * 5, headers=used
+                    )
+                    assert DEPOTS_LIST.reply.model_validate_json(answer.data).depots == []
+                async with Connection("batch") as admin:
+                    await admin.nc.jsm().delete_consumer("VA_EVENTS", "market-data")
+                async with Connection("market-data") as market:
+                    await market.nc.jsm().add_consumer(
+                        "VA_EVENTS",
+                        ConsumerConfig(
+                            durable_name="market-data",
+                            deliver_subject=self.LIST,
+                            deliver_group=QUEUE,
+                            filter_subject="va.marketdata.>",
+                            ack_policy=AckPolicy.NONE,
+                        ),
+                    )
+                    js = market.nc.jetstream()
+                    subject = "va.marketdata.snapshot.completed"
+                    own = RpcKey(MARKET_DATA_KEY).sign(self.LIST, payload)
+                    for headers in (None, own, used):
+                        await js.publish(subject, payload, timeout=TIMEOUT * 3, headers=headers)
+                await asyncio.sleep(1.0)
+                async with Connection("batch") as admin:
+                    info = await admin.nc.jsm().consumer_info("VA_EVENTS", "market-data")
+                    assert info.delivered.stream_seq == 3  # JetStream hat alle zugestellt
+            finally:
+                await asyncio.to_thread(bus.close)
+
+        _run(scenario)
+        depots.list.assert_called_once()  # nur die Anfrage des web-api
 
 
 class SpyRpc:

@@ -26,7 +26,7 @@ from typing import TYPE_CHECKING
 
 from va_contracts import parse_envelope
 from va_platform.messaging import Outbox, ReliableBus, drain_outbox
-from va_platform.service import service_main
+from va_platform.service import rpc_key, service_main
 
 from ..adapters.postgres.market import PostgresMarketStore
 from ..adapters.postgres.models import PortfolioInbox, PortfolioOutbox
@@ -42,6 +42,7 @@ if TYPE_CHECKING:
     from sqlalchemy import Engine
 
     from va_platform.nats import NatsBus
+    from va_platform.signing import RpcKey
 
 log = logging.getLogger(__name__)
 
@@ -105,6 +106,12 @@ def _keep_flushing(
             failures = 0
 
 
+def serve(bus: NatsBus, service: DepotService, *, digests: DigestBuilder, key: RpcKey) -> None:
+    """Request/Reply von portfolio, seit D10.1 nur mit Signatur (``PORTFOLIO_RPC_KEY``)."""
+    for spec, handler in rpc.handlers(service, digests=digests).items():
+        bus.serve(spec, handler, queue=QUEUE, key=key)
+
+
 def setup(
     bus: NatsBus,
     engine: Engine,
@@ -112,8 +119,8 @@ def setup(
     settings: PortfolioSettings,
     interval: float = OUTBOX_INTERVAL,
 ) -> None:
-    """``settings``: heute nur fuer die Verbindungen, die ``run_service`` schon gebaut hat."""
-    del settings
+    """``settings``: die Verbindungen baut ``run_service``, hier nur noch der Schluessel."""
+    key = rpc_key(settings)
     flush = outbox_flusher(bus, engine)
     market = PostgresMarketStore(engine)
     store = PostgresDepotStore(engine)
@@ -133,9 +140,7 @@ def setup(
     # D9.3b: Bestaende aus Abrufen bei der Bank, ueber dieselbe Inbox
     bank.HoldingsFetchedHandler(reliable, service).subscribe()
     # D7.6: dieselben Bausteine per Request/Reply fuer die Vorschau im web-api
-    builder = DigestBuilder(store, market)
-    for spec, handler in rpc.handlers(service, digests=builder).items():
-        bus.serve(spec, handler, queue=QUEUE)
+    serve(bus, service, digests=DigestBuilder(store, market), key=key)
     try:
         service.announce_coverage()  # D3.3: legt das Event an und leert dabei die Outbox
     except Exception:

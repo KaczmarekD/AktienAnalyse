@@ -126,6 +126,9 @@ services:
   # die Runs ueber NATS aus und beantworten Request/Reply des web-api; seit P5.4 der Standard.
   # Jeder sieht nur seine Variablen, SMTP nur notification, und seit P5.3 seine eigene Rolle
   # (nur das eigene Schema). Leer heisst Standardwert. Zuerst laeuft die Migration (migrate).
+  # D10.1: Jeder beantwortet nur Anfragen mit seinem eigenen Schluessel (RPC_KEY aus
+  # <DIENST>_RPC_KEY); ausser ihm hat ihn nur das web-api, das damit signiert, und der Batch
+  # (value-analyzer, die ganze .env, ohnehin mit allen Rechten in NATS und Datenbank).
   market-data:
     image: ${REG:-ghcr.io/kaczmarekd}/va-market-data:${VERSION:-latest}
     container_name: value-analyzer-market-data
@@ -142,6 +145,7 @@ services:
       DATABASE_URL: postgresql+psycopg://va_market_data:${VA_MARKET_DATA_PASSWORD:?VA_MARKET_DATA_PASSWORD in .env setzen}@db:5432/value_analyzer
       # D1.5: eigener NATS-Nutzer, nur die eigenen Subjects (docker/nats/nats.conf)
       NATS_URL: nats://market-data:${NATS_MARKET_DATA_PASSWORD:?NATS_MARKET_DATA_PASSWORD in .env setzen}@nats:4222
+      RPC_KEY: ${MARKET_DATA_RPC_KEY:?MARKET_DATA_RPC_KEY in .env setzen (mindestens 32 Zeichen)}
       RUN_TIMEOUT_MINUTES: ${RUN_TIMEOUT_MINUTES:-}
       OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER:-}
       UNIVERSE: ${UNIVERSE:-}
@@ -168,6 +172,7 @@ services:
       TZ: Europe/Berlin
       DATABASE_URL: postgresql+psycopg://va_scoring:${VA_SCORING_PASSWORD:?VA_SCORING_PASSWORD in .env setzen}@db:5432/value_analyzer
       NATS_URL: nats://scoring:${NATS_SCORING_PASSWORD:?NATS_SCORING_PASSWORD in .env setzen}@nats:4222
+      RPC_KEY: ${SCORING_RPC_KEY:?SCORING_RPC_KEY in .env setzen (mindestens 32 Zeichen)}
       RUN_TIMEOUT_MINUTES: ${RUN_TIMEOUT_MINUTES:-}
       OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER:-}
       # Nur Startwerte fuer das Profil "Standard" (ADR-0009)
@@ -184,6 +189,7 @@ services:
       TZ: Europe/Berlin
       DATABASE_URL: postgresql+psycopg://va_notification:${VA_NOTIFICATION_PASSWORD:?VA_NOTIFICATION_PASSWORD in .env setzen}@db:5432/value_analyzer
       NATS_URL: nats://notification:${NATS_NOTIFICATION_PASSWORD:?NATS_NOTIFICATION_PASSWORD in .env setzen}@nats:4222
+      RPC_KEY: ${NOTIFICATION_RPC_KEY:?NOTIFICATION_RPC_KEY in .env setzen (mindestens 32 Zeichen)}
       RUN_TIMEOUT_MINUTES: ${RUN_TIMEOUT_MINUTES:-}
       OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER:-}
       SMTP_HOST: ${SMTP_HOST:-}
@@ -212,6 +218,7 @@ services:
       TZ: Europe/Berlin
       DATABASE_URL: postgresql+psycopg://va_portfolio:${VA_PORTFOLIO_PASSWORD:?VA_PORTFOLIO_PASSWORD in .env setzen}@db:5432/value_analyzer
       NATS_URL: nats://portfolio:${NATS_PORTFOLIO_PASSWORD:?NATS_PORTFOLIO_PASSWORD in .env setzen}@nats:4222
+      RPC_KEY: ${PORTFOLIO_RPC_KEY:?PORTFOLIO_RPC_KEY in .env setzen (mindestens 32 Zeichen)}
       RUN_TIMEOUT_MINUTES: ${RUN_TIMEOUT_MINUTES:-}
       OTEL_TRACES_EXPORTER: ${OTEL_TRACES_EXPORTER:-}
 
@@ -277,6 +284,11 @@ services:
       WEB_API_WATCHDOG_FETCH_MINUTES: ${WATCHDOG_FETCH_MINUTES:-45}
       # D8.4: signiert die Anfragen an depot-gateway (Dateien in fremdem Format)
       WEB_API_BANK_RPC_KEY: ${BANK_RPC_KEY:?BANK_RPC_KEY in .env setzen (mindestens 32 Zeichen)}
+      # D10.1: signiert jede Anfrage an die Dienste, je Dienst mit seinem Schluessel
+      WEB_API_MARKET_DATA_RPC_KEY: ${MARKET_DATA_RPC_KEY:?MARKET_DATA_RPC_KEY in .env setzen (mindestens 32 Zeichen)}
+      WEB_API_SCORING_RPC_KEY: ${SCORING_RPC_KEY:?SCORING_RPC_KEY in .env setzen (mindestens 32 Zeichen)}
+      WEB_API_NOTIFICATION_RPC_KEY: ${NOTIFICATION_RPC_KEY:?NOTIFICATION_RPC_KEY in .env setzen (mindestens 32 Zeichen)}
+      WEB_API_PORTFOLIO_RPC_KEY: ${PORTFOLIO_RPC_KEY:?PORTFOLIO_RPC_KEY in .env setzen (mindestens 32 Zeichen)}
 
   frontend:
     # Einziger Einstieg im LAN (P3.6, ADR-0005/0007): Angular-Build und /api/ an das web-api.

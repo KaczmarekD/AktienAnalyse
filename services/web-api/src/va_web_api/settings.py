@@ -74,8 +74,21 @@ class WebApiSettings(BaseSettings):
     # D8.4: Schluessel der Signaturen an depot-gateway (BANK_RPC_KEY, mindestens 32 Zeichen).
     # Ohne oder zu kurz: keine Dateien in fremdem Format (503), das eigene Format geht weiter
     bank_rpc_key: SecretStr | None = None
+    # D10.1: je Dienst sein Schluessel der Signaturen (in Compose aus <DIENST>_RPC_KEY, mindestens
+    # 32 Zeichen). Ohne oder zu kurz antworten die Endpunkte des Dienstes mit 503
+    scoring_rpc_key: SecretStr | None = None
+    notification_rpc_key: SecretStr | None = None
+    market_data_rpc_key: SecretStr | None = None
+    portfolio_rpc_key: SecretStr | None = None
 
-    @field_validator("bank_rpc_key", mode="before")
+    @field_validator(
+        "bank_rpc_key",
+        "scoring_rpc_key",
+        "notification_rpc_key",
+        "market_data_rpc_key",
+        "portfolio_rpc_key",
+        mode="before",
+    )
     @classmethod
     def _blank_is_none(cls, value: object) -> object:
         # leer wie nicht gesetzt (etwa eine leere Variable bei ``make api``); docker-compose.yml

@@ -29,9 +29,9 @@ from src.web import create_app
 from src.worker import serve
 from tests.db.conftest import ROLE_PASSWORDS, _url_for
 from tests.db.test_replay_run_db import _replay_run
+from tests.rpc_keys import SignedBus, web_api_keys
 from va_contracts.events.v1 import RunOptionsV1
 from va_contracts.profile import ProfileParamsV1
-from va_platform.nats import NatsBus
 from va_web_api.events import open_event_consumer
 from va_web_api.ports import ScoringUnavailable
 from va_web_api.rpc import RemoteScoring
@@ -60,6 +60,7 @@ def _web_client(db_settings, nats_url: str | None = None) -> Iterator[TestClient
         database_url=SecretStr(read),
         nats_url=nats_url,
         projections_database_url=None if nats_url is None else SecretStr(web),
+        **web_api_keys(),  # D10.1
     )
     with TestClient(create_app(settings)) as client:
         if nats_url is not None:
@@ -151,7 +152,7 @@ def test_profile_commands_over_nats_reach_the_open_tabs(db_settings, engine, web
     worker.start()
     recorder = Recorder()
     consumer = open_event_consumer(nats_url, web_engine, recorder)
-    client = NatsBus(nats_url)
+    client = SignedBus(nats_url, "scoring")  # D10.1: wie das web-api
     client.start()
     try:
         scoring = RemoteScoring(lambda: client)

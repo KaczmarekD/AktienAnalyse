@@ -176,7 +176,8 @@ offenen NAS-Punkte der Roadmap in einem Durchgang, Dauer etwa eine Stunde.
 - Den Namen des UI und den Weg zum Zertifikat (Let's Encrypt oder eigene CA, siehe
   [HTTPS](#https-über-den-reverse-proxy-von-dsm)).
 - Das App-Passwort für SMTP, den Namen und die Mail-Adresse des ersten Admins.
-- Die Passwörter und `BANK_RPC_KEY` laut [Die `.env` auf einen Blick](#die-env-auf-einen-blick).
+- Die Passwörter und die Schlüssel der Signaturen (`BANK_RPC_KEY` und je Dienst einer) laut
+  [Die `.env` auf einen Blick](#die-env-auf-einen-blick).
 - Optional: die URL von Healthchecks.io und das [Postfach der
   EQS-Alarme](#postfach-der-eqs-alarme-optional-seit-d67). Die FinTS-Produktnummer kommt später
   dazu (D9.5b): bis dahin `FINTS_PRODUCT_ID` leer lassen, `BANK_STATE_KEY` darf schon gesetzt
@@ -245,6 +246,7 @@ einem Hinweis wie „VA_WEB_PASSWORD in .env setzen“ ab.
 | `NATS_PORTFOLIO_PASSWORD` | ja | D3.1 | | `nats`, portfolio |
 | `NATS_DEPOT_GATEWAY_PASSWORD` | ja | D8.3 | | `nats`, depot-gateway |
 | `BANK_RPC_KEY` | ja | D8.3 | mindestens 32 Zeichen: `openssl rand -hex 32`. Der Platzhalter aus `.env.example` ist zu kurz, mit ihm startet depot-gateway nicht | depot-gateway, web-api (signiert seine Anfragen, D8.4) |
+| `MARKET_DATA_RPC_KEY`, `SCORING_RPC_KEY`, `NOTIFICATION_RPC_KEY`, `PORTFOLIO_RPC_KEY` | ja | D10.1 | je Dienst ein eigener, mindestens 32 Zeichen: je einmal `openssl rand -hex 32`. Mit dem Platzhalter startet der Dienst nicht | der Dienst (`RPC_KEY`), web-api (signiert jede Anfrage an ihn) |
 | `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_TO` | ja | – | bei Gmail ein App-Passwort; `SMTP_HOST`, `SMTP_PORT`, `SMTP_USE_TLS`, `MAIL_FROM` wie in `.env.example`. Fehlt einer, startet `notification` nicht und nennt das Feld im Log | notification |
 | `UI_SERVER_NAMES`, `UI_ORIGINS` | ja | D1.5 | `<name>` und `https://<name>`, siehe [HTTPS](#https-über-den-reverse-proxy-von-dsm) | frontend, web-api |
 | `UI_LAN_BIND` | nicht setzen | D1.5 | sonst kommen Geräte im LAN am Proxy vorbei | frontend |
@@ -389,6 +391,7 @@ ohne Admin-Konto zuerst `create-user --admin` (oben). Stream und Consumer in `./
 | UI meldet 503 „… nicht erreichbar“ | Der zuständige Service läuft nicht. `docker compose ps`, dann `docker compose up -d <dienst>`. |
 | Mail „FEHLER beim Batch-Run“ | Eine Stufe ist gescheitert. Die Mail nennt den Grund, die Logs des Dienstes den Rest. |
 | Ein Dienst startet nicht, `migrate` „exited (1)“ | `docker compose logs migrate`. Meist fehlt eine Variable oder die Datenbank war nicht bereit; `make up` erneut. |
+| market-data, scoring, notification oder portfolio startet immer wieder neu | `docker compose logs <dienst>` nennt „RPC_KEY fehlt oder hat weniger als 32 Zeichen“: `<DIENST>_RPC_KEY` in der `.env` setzen (D10.1), dann `make up`. |
 | `depot-gateway` startet immer wieder neu | `docker compose logs depot-gateway` nennt das Feld, nie den Wert: `BANK_RPC_KEY` kürzer als 32 Zeichen, `BANK_STATE_KEY` kein Fernet-Schlüssel oder `FINTS_PRODUCT_ID` mit anderen Zeichen als Buchstaben und Ziffern. Bis dahin meldet das UI bei Dateien in fremdem Format und unter „Banken“ 503, das eigene Dateiformat geht weiter. |
 | Unter „Banken“ lässt sich keine Verbindung anlegen | depot-gateway bietet keine Bank an: `FINTS_PRODUCT_ID` oder `BANK_STATE_KEY` fehlt (D9.5b). |
 | Keine Mail und kein Ping am Samstag | Healthchecks.io meldet den fehlenden Ping. `docker compose logs web-api` zeigt, ob der Run angelegt wurde. |

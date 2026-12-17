@@ -355,6 +355,10 @@ Spezifikation: [depot/README.md](depot/README.md). Details:
     - [x] D9.5a Spike-Werkzeug mit Anonymisierung (`3aee88e`; `python -m va_depot_gateway.spike` im Terminal des Users, getestet gegen die nachgebildete Bank; keine Migration, keine Änderung an API, Events oder `nats.conf`; NAS: nichts zu tun)
     - [ ] D9.5b Spike und Abnahme an der DKB (Produktnummer, User am Gerät)
   - [ ] D9.6 Grund bei abgelehnten Zeilen eines Bankabrufs (offen aus D9.3b, vermerkt am 09.12.2026, noch nicht geschnitten: portfolio übernimmt einen Bestand nur, wenn es jede Zeile erkennt, und schreibt den Grund nur ins Log; der Dialog sagt nur, dass kein neuer Depotstand kam. Danach sieht der Nutzer, welche Zeilen warum fehlen; hilft bei der Abnahme an der DKB)
+- [ ] D10 Härtung 🔒 (geschnitten am 17.12.2026, Implementierungsplan; offen aus D1.5, D3.2 und D7.6)
+  - [ ] D10.1 Signaturen für alle RPCs (je Dienst ein Schlüssel, nur beim Dienst und beim web-api)
+  - [ ] D10.2 Streams mit fremden Subjects (`StreamTampered` statt Warnung)
+  - [ ] D10.3 Große Antworten in Teilen (`/me/export` mit vielen Depotständen, bis 16 MiB)
 - [ ] NAS (du): mit der Erstinstallation (HTTPS, alle Passwörter der Rollen in der `.env`)
 
 **Fertig, wenn:** Nutzer ihre Depots angelegt haben, Analyse, Hinweise, News und Berichte darauf

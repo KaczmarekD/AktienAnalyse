@@ -21,6 +21,7 @@ from sqlalchemy import text
 
 from tests.db.test_portfolio_nats import _events
 from tests.db.test_services_nats import _settings
+from tests.rpc_keys import service_key
 from va_contracts import new_envelope
 from va_contracts.digest import DigestDepotV1
 from va_contracts.events.v1 import DIGEST_PREPARED, DigestPreparedV1
@@ -34,7 +35,12 @@ from va_platform.service import run_service
 
 def test_a_digest_from_portfolio_is_sent_once(db_settings, engine, nats_url):
     nt = _settings(
-        NotificationSettings, db_settings, "va_notification", nats_url=nats_url, smtp_plain=True
+        NotificationSettings,
+        db_settings,
+        "va_notification",
+        nats_url=nats_url,
+        smtp_plain=True,
+        rpc_key=service_key("notification"),  # D10.1
     )
     app_engine = create_db_engine(nt.database_url.get_secret_value())
     send = Mock()

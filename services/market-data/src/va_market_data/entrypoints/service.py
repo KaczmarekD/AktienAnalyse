@@ -16,7 +16,7 @@ from functools import cached_property, partial
 from typing import TYPE_CHECKING, Any
 
 from va_platform.messaging import ReliableBus
-from va_platform.service import service_main
+from va_platform.service import rpc_key, service_main
 
 from ..adapters.bundesbank import BundesbankPrices
 from ..adapters.csv_universe import load_fallback
@@ -82,6 +82,7 @@ if TYPE_CHECKING:
 
     from va_platform.bus import EventBus
     from va_platform.nats import NatsBus
+    from va_platform.signing import RpcKey
 
     from ..application.coverage import CoverageStore
     from ..application.ports import Fetch, FundamentalsProvider, SnapshotStore
@@ -345,9 +346,12 @@ def value_histories(engine: Engine) -> ValueHistoryService:
     return ValueHistoryService(PostgresValueInputs(engine))
 
 
-def serve(bus: NatsBus, service: rpc.Securities, values: rpc.ValueHistories) -> None:
+def serve(
+    bus: NatsBus, service: rpc.Securities, values: rpc.ValueHistories, *, key: RpcKey
+) -> None:
+    """Request/Reply von market-data, seit D10.1 nur mit Signatur (``MARKET_DATA_RPC_KEY``)."""
     for spec, handler in rpc.handlers(service, values).items():
-        bus.serve(spec, handler, queue=QUEUE)
+        bus.serve(spec, handler, queue=QUEUE, key=key)
 
 
 def setup(
@@ -359,8 +363,14 @@ def setup(
     securities_service: rpc.Securities | None = None,
     value_service: rpc.ValueHistories | None = None,
 ) -> None:
+    key = rpc_key(settings)  # D10.1: zuerst, ohne Schluessel wird nichts verdrahtet
     wire(reliable(bus, engine, settings), adapters or build_adapters(settings, engine), settings)
-    serve(bus, securities_service or securities(engine), value_service or value_histories(engine))
+    serve(
+        bus,
+        securities_service or securities(engine),
+        value_service or value_histories(engine),
+        key=key,
+    )
 
 
 def main() -> int:

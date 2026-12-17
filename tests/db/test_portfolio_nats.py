@@ -20,11 +20,13 @@ from decimal import Decimal
 from functools import partial
 from unittest.mock import Mock
 
+import pytest
 from pydantic import SecretStr
 from sqlalchemy.engine import make_url
 
 from tests.db.conftest import ROLE_PASSWORDS, _url_for
 from tests.db.test_services_nats import _settings
+from tests.rpc_keys import SignedBus, service_key
 from va_contracts import new_envelope
 from va_contracts.events.v1 import PRICES_COMPLETED, DailyCloseV1, PricesCompletedV1
 from va_contracts.portfolio import HoldingLineV1
@@ -86,6 +88,7 @@ def _portfolio(db_url: str, nats_url: str, stop: threading.Event) -> threading.T
     settings = PortfolioSettings(
         database_url=SecretStr(_url_for(database, "va_portfolio", ROLE_PASSWORDS["va_portfolio"])),
         nats_url=nats_url,
+        rpc_key=service_key("portfolio"),  # D10.1
     )
     return threading.Thread(
         target=run_service,
@@ -116,10 +119,15 @@ def test_depots_over_nats(db_url, nats_url):
     stop = threading.Event()
     service = _portfolio(db_url, nats_url, stop)
     service.start()
-    client = NatsBus(nats_url, consumers=())
+    client = SignedBus(nats_url, "portfolio", consumers=())
     client.start()
     try:
         _wait_for_portfolio(client)
+        # D10.1: ohne Signatur keine Antwort und keine Wirkung (kein Event "created" unten)
+        with pytest.raises(RpcUnavailable):
+            NatsBus.call(
+                client, DEPOTS_CREATE, DepotCreateRequestV1(user_id=ANNA, name="X"), timeout=2.0
+            )
         created = client.call(
             DEPOTS_CREATE, DepotCreateRequestV1(user_id=ANNA, name="Geheimes Depot")
         ).depot
@@ -157,7 +165,13 @@ def test_depots_over_nats(db_url, nats_url):
 def test_holdings_reach_the_coverage_of_market_data(db_url, db_settings, nats_url):
     """D3.3: portfolio meldet die Menge, market-data speichert sie als neue Fassung (ohne Netz:
     die eigenen Wertpapiere kennen SAP, die Aufloesung ist ein Fake)."""
-    md = _settings(MarketDataSettings, db_settings, "va_market_data", nats_url=nats_url)
+    md = _settings(
+        MarketDataSettings,
+        db_settings,
+        "va_market_data",
+        nats_url=nats_url,
+        rpc_key=service_key("marketdata"),
+    )
     md_engine = create_db_engine(md.database_url.get_secret_value())
     store = PostgresSnapshotStore(md_engine, provider="test", provider_version=None)
     sap = SecurityHit(SAP, "SAP SE", "equity", (Listing("SAP.DE", exchange="GY"),), "catalog")
@@ -192,7 +206,7 @@ def test_holdings_reach_the_coverage_of_market_data(db_url, db_settings, nats_ur
     ]
     for service in services:
         service.start()
-    client = NatsBus(nats_url, consumers=())
+    client = SignedBus(nats_url, "portfolio", consumers=())
     client.start()
     try:
         _wait_for_portfolio(client)
@@ -230,7 +244,7 @@ def test_prices_reach_the_valuation(db_url, nats_url):
     stop = threading.Event()
     service = _portfolio(db_url, nats_url, stop)
     service.start()
-    client = NatsBus(nats_url, consumers=())
+    client = SignedBus(nats_url, "portfolio", consumers=())
     client.start()
     try:
         _wait_for_portfolio(client)
@@ -287,7 +301,7 @@ def test_a_digest_request_comes_back_prepared(db_url, nats_url):
     stop = threading.Event()
     service = _portfolio(db_url, nats_url, stop)
     service.start()
-    client = NatsBus(nats_url, consumers=())
+    client = SignedBus(nats_url, "portfolio", consumers=())
     client.start()
     now = datetime.now(UTC)
     try:
@@ -348,7 +362,7 @@ def test_the_largest_file_fits_through_nats(db_url, nats_url):
     stop = threading.Event()
     service = _portfolio(db_url, nats_url, stop)
     service.start()
-    client = NatsBus(nats_url, consumers=())
+    client = SignedBus(nats_url, "portfolio", consumers=())
     client.start()
     try:
         _wait_for_portfolio(client)

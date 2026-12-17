@@ -82,6 +82,8 @@ from .realtime.replay import NatsReplayer
 from .reports.slots import ReportScheduler
 from .reports.subscriptions import ReportSubscriptions
 from .rpc import (
+    KEY_SETTINGS,
+    KeyedCaller,
     RemoteBank,
     RemoteDepots,
     RemoteDigests,
@@ -96,6 +98,7 @@ from .settings import WebApiSettings
 
 if TYPE_CHECKING:
     from fastapi.routing import APIRoute
+    from pydantic import SecretStr
     from sqlalchemy import Engine
 
     from va_contracts import Envelope
@@ -210,6 +213,42 @@ def bank_gateway(settings: WebApiSettings, rpc: Callable[[], NatsBus | None]) ->
     return RemoteBank(rpc, key)
 
 
+def rpc_keys(settings: WebApiSettings) -> dict[str, RpcKey]:
+    """D10.1: je Dienst der Schluessel, mit dem das web-api seine Anfragen signiert. Fehlt einer
+    oder ist er zu kurz, fehlt er hier; die Endpunkte des Dienstes antworten dann mit 503. Das Log
+    nennt die Variable, nie den Wert. Gleiche Schluessel (auch ``BANK_RPC_KEY``) sind eine Warnung:
+    Dann kann jeder der Dienste fuer den anderen signieren."""
+    keys: dict[str, RpcKey] = {}
+    for owner, field in KEY_SETTINGS.items():
+        secret: SecretStr | None = getattr(settings, field)
+        if secret is None or len(secret.get_secret_value()) < MIN_KEY_LENGTH:
+            log.warning(
+                "WEB_API_%s fehlt oder hat weniger als %d Zeichen: %s antwortet mit 503",
+                field.upper(),
+                MIN_KEY_LENGTH,
+                owner,
+            )
+            continue
+        keys[owner] = RpcKey(secret.get_secret_value())
+    _warn_on_shared_keys(settings)
+    return keys
+
+
+def _warn_on_shared_keys(settings: WebApiSettings) -> None:
+    fields: dict[str, list[str]] = {}
+    for field in (*KEY_SETTINGS.values(), "bank_rpc_key"):
+        secret: SecretStr | None = getattr(settings, field)
+        if secret is not None and secret.get_secret_value():
+            fields.setdefault(secret.get_secret_value(), []).append(f"WEB_API_{field.upper()}")
+    for names in fields.values():
+        if len(names) > 1:
+            log.warning(
+                "%s haben denselben Wert: jeder dieser Dienste kann fuer die anderen signieren; "
+                "je Dienst einen eigenen Schluessel setzen",
+                " und ".join(names),
+            )
+
+
 def _publisher(app: FastAPI) -> Callable[[Envelope[Any]], None] | None:
     """Senden ueber den Bus des Event-Consumers, sobald er laeuft."""
     bus: NatsBus | None = app.state.events
@@ -244,23 +283,23 @@ def create_app(
             None if profiles_url is None else create_db_engine(profiles_url.get_secret_value())
         )
         app.state.rpc = None
+        # D10.1: jede Anfrage signiert mit dem Schluessel ihres Dienstes (ohne ihn 503)
+        signed = KeyedCaller(lambda: app.state.rpc, rpc_keys(settings) if settings.nats_url else {})
         # D2.1: Wertpapiere bei market-data, nur ueber NATS (ohne antworten /securities mit 503)
-        app.state.securities = (
-            RemoteSecurities(lambda: app.state.rpc) if settings.nats_url else None
-        )
+        app.state.securities = RemoteSecurities(lambda: signed) if settings.nats_url else None
         # F3.2b: Wertlinie bei market-data, nur ueber NATS (ohne antwortet sie mit 503)
         app.state.value_histories = (
-            RemoteValueHistories(lambda: app.state.rpc) if settings.nats_url else None
+            RemoteValueHistories(lambda: signed) if settings.nats_url else None
         )
         # D3.2: Depots bei portfolio, nur ueber NATS (ohne antworten /depots mit 503)
-        app.state.depots = RemoteDepots(lambda: app.state.rpc) if settings.nats_url else None
+        app.state.depots = RemoteDepots(lambda: signed) if settings.nats_url else None
         # D7.6: Vorschau und Archiv der Depotberichte bei portfolio und notification
-        app.state.digests = RemoteDigests(lambda: app.state.rpc) if settings.nats_url else None
+        app.state.digests = RemoteDigests(lambda: signed) if settings.nats_url else None
         # D8.4: depot-gateway, nur ueber NATS und mit Schluessel (ohne antworten /bank mit 503)
         app.state.bank = bank_gateway(settings, lambda: app.state.rpc)
         if settings.nats_url:
-            # P4.8: Vorschau und Profil-Befehle beantwortet der Worker ueber NATS
-            app.state.preview = app.state.commands = RemoteScoring(lambda: app.state.rpc)
+            # P4.8: Vorschau und Profil-Befehle beantwortet scoring ueber NATS
+            app.state.preview = app.state.commands = RemoteScoring(lambda: signed)
         else:
             app.state.preview = None if preview is None else preview(app.state.engine)
             app.state.commands = (
@@ -356,9 +395,7 @@ def create_app(
         app.state.reader = (
             TableReadModel(app.state.engine)
             if app.state.projections_engine is None
-            else ProjectionReadModel(
-                app.state.projections_engine, RemoteReads(lambda: app.state.rpc)
-            )
+            else ProjectionReadModel(app.state.projections_engine, RemoteReads(lambda: signed))
         )
         try:
             yield

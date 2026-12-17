@@ -308,12 +308,12 @@ Nutzername in der `NATS_URL` des Dienstes.
 
 | Nutzer | Sendet | Liest | RPC |
 |---|---|---|---|
-| `market-data` | `va.marketdata.>`, `live.va.marketdata.>`, `va.screening.run.failed` | Consumer `market-data` | seit D2.1 antwortet auf `rpc.va.marketdata.>` |
-| `portfolio` (D3.1) | `va.portfolio.>`, `va.screening.run.failed`, seit D7.3 `va.digest.run.failed`, seit D7.4 `priv.va.portfolio.digest.prepared` | Consumer `portfolio` (seit D3.4, seit D4.2 auch `va.scoring.run.completed`, seit D6.4 `va.marketdata.news.collected`), seit D7.3 `portfolio-private`, seit D9.3b `portfolio-bank` (beide `VA_PRIVATE`) | antwortet auf `rpc.va.portfolio.>` |
-| `scoring` | `va.scoring.>`, `va.screening.run.failed` | Consumer `scoring` | antwortet auf `rpc.va.scoring.>` |
-| `notification` | `va.notification.>`, `va.screening.run.failed`, seit D7.3 `va.digest.run.failed` | Consumer `notification`, seit D1.6 `notification-private` (`VA_PRIVATE`) | antwortet auf `rpc.va.notification.>` |
+| `market-data` | `va.marketdata.>`, `live.va.marketdata.>`, `va.screening.run.failed` | Consumer `market-data` | seit D2.1 antwortet auf `rpc.va.marketdata.>`, seit D10.1 nur mit Signatur |
+| `portfolio` (D3.1) | `va.portfolio.>`, `va.screening.run.failed`, seit D7.3 `va.digest.run.failed`, seit D7.4 `priv.va.portfolio.digest.prepared` | Consumer `portfolio` (seit D3.4, seit D4.2 auch `va.scoring.run.completed`, seit D6.4 `va.marketdata.news.collected`), seit D7.3 `portfolio-private`, seit D9.3b `portfolio-bank` (beide `VA_PRIVATE`) | antwortet auf `rpc.va.portfolio.>`, seit D10.1 nur mit Signatur |
+| `scoring` | `va.scoring.>`, `va.screening.run.failed` | Consumer `scoring` | antwortet auf `rpc.va.scoring.>`, seit D10.1 nur mit Signatur |
+| `notification` | `va.notification.>`, `va.screening.run.failed`, seit D7.3 `va.digest.run.failed` | Consumer `notification`, seit D1.6 `notification-private` (`VA_PRIVATE`) | antwortet auf `rpc.va.notification.>`, seit D10.1 nur mit Signatur |
 | `depot-gateway` (D8.3) | seit D9.3a `live.va.bank.>` und `priv.va.bank.holdings.fetched`, sonst nur Antworten | nichts (kein Consumer) | antwortet auf `rpc.va.bank.>`, nur mit Signatur |
-| `web-api` | `va.screening.run.requested`, `va.screening.run.failed`, seit D1.6 `priv.va.identity.>`, seit D2.3 `va.marketdata.prices.requested`, seit D6.3 `va.marketdata.news.requested`, seit D7.3 `priv.va.digest.run.requested` | Consumer `web-api`, `live.va.>`, einzelne Nachrichten aus `VA_EVENTS` (Nachspielen); nichts aus `VA_PRIVATE` | fragt `rpc.va.scoring.>`, `rpc.va.notification.>`, seit D2.1 `rpc.va.marketdata.>`, seit D3.1 `rpc.va.portfolio.>`, seit D8.3 `rpc.va.bank.>` (signiert) |
+| `web-api` | `va.screening.run.requested`, `va.screening.run.failed`, seit D1.6 `priv.va.identity.>`, seit D2.3 `va.marketdata.prices.requested`, seit D6.3 `va.marketdata.news.requested`, seit D7.3 `priv.va.digest.run.requested` | Consumer `web-api`, `live.va.>`, einzelne Nachrichten aus `VA_EVENTS` (Nachspielen); nichts aus `VA_PRIVATE` | fragt `rpc.va.scoring.>`, `rpc.va.notification.>`, seit D2.1 `rpc.va.marketdata.>`, seit D3.1 `rpc.va.portfolio.>`, seit D8.3 `rpc.va.bank.>` (signiert, seit D10.1 alle je Dienst mit dessen Schlüssel) |
 | `batch` | alles | alles | alles |
 
 - **Inbox:** Antworten (JetStream-API, RPC) gehen an `_INBOX.<nutzer>`; jeder darf nur seine

@@ -13,6 +13,8 @@ Richtungen liegen deshalb hier, das Format steht neutral in ``va_contracts.rpc.v
 - ``RemoteDepots`` (D3.2): Depots bei portfolio, die Fehlercodes werden Ausnahmen des Ports.
 - ``RemoteBank`` (D8.4): depot-gateway, jede Anfrage signiert mit ``BANK_RPC_KEY``; seit D9.1
   auch die Bankverbindungen.
+- ``KeyedCaller`` (D10.1): signiert fuer die uebrigen Remote-Ports jede Anfrage mit dem Schluessel
+  des Dienstes, dem die RPC gehoert (``owner_of``); ohne Schluessel geht keine raus.
 - Den Server fuer scoring stellt seit P5.1a scoring selbst (``va_scoring.entrypoints.rpc``).
   ``scoring_handlers`` bleibt als Server fuer beliebige Umsetzungen der Ports, etwa die Fakes
   der API-Tests.
@@ -180,7 +182,7 @@ from .ports import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Sequence
+    from collections.abc import Callable, Mapping, Sequence
     from datetime import datetime
 
     from pydantic import SecretStr
@@ -299,6 +301,43 @@ def _request[Q: Contract, R: RpcReplyV1](
         return bus.call(spec, request)
     except RpcUnavailable as e:
         raise unavailable(spec.name) from e
+
+
+# D10.1: Wem eine RPC gehoert, steht vorn in ihrem Namen (``portfolio.depots.list``). Jeder
+# Dienst prueft Anfragen mit seinem eigenen Schluessel; depot-gateway (``bank``) ueber RemoteBank
+OWNERS = ("scoring", "notification", "marketdata", "portfolio", "bank")
+# Feld in ``WebApiSettings`` je Dienst (``WEB_API_<DIENST>_RPC_KEY``), depot-gateway hat
+# ``bank_rpc_key`` (D8.4)
+KEY_SETTINGS = {
+    "scoring": "scoring_rpc_key",
+    "notification": "notification_rpc_key",
+    "marketdata": "market_data_rpc_key",
+    "portfolio": "portfolio_rpc_key",
+}
+
+
+def owner_of(spec: RpcSpec[Any, Any]) -> str | None:
+    """Der Dienst, dem die RPC gehoert; ``None`` fuer einen unbekannten Namen."""
+    owner = spec.name.split(".", 1)[0]
+    return owner if owner in OWNERS else None
+
+
+class KeyedCaller:
+    """D10.1: ``RpcCaller`` der Remote-Ports, der jede Anfrage mit dem Schluessel ihres Besitzers
+    signiert. Ohne Verbindung oder ohne dessen Schluessel geht nichts raus (``RpcUnavailable``,
+    also 503); ein Dienst beantwortet ohnehin nur Anfragen mit seinem Schluessel."""
+
+    def __init__(self, bus: Callable[[], SignedCaller | None], keys: Mapping[str, RpcKey]) -> None:
+        self._bus = bus
+        self._keys = dict(keys)
+
+    def call[Q: Contract, R: RpcReplyV1](self, spec: RpcSpec[Q, R], request: Q) -> R:
+        owner = owner_of(spec)
+        key = None if owner is None else self._keys.get(owner)
+        bus = self._bus()
+        if bus is None or key is None:
+            raise RpcUnavailable(spec.name)
+        return bus.call(spec, request, key=key)
 
 
 class RemoteReads:

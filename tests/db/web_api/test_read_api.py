@@ -26,6 +26,7 @@ from src.db.backfill import backfill_projections
 from src.worker import serve
 from tests.db.conftest import ROLE_PASSWORDS, _url_for
 from tests.db.test_pipeline_db import _patched_run
+from tests.rpc_keys import web_api_keys
 from va_contracts.profile import ValueFactorKey
 from va_web_api.main import create_app
 from va_web_api.settings import WebApiSettings
@@ -44,6 +45,7 @@ def _read_client(db_url: str, nats_url: str | None = None) -> TestClient:
         database_url=SecretStr(url),
         nats_url=nats_url,
         projections_database_url=None if nats_url is None else SecretStr(web),
+        **web_api_keys(),  # D10.1
     )
     return TestClient(create_app(settings))
 

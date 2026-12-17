@@ -68,6 +68,10 @@ class Settings(MarketDataSettings, ScoringSettings, NotificationSettings, _Owner
     # in_process: die Kette laeuft im Batch-Prozess (Standard, auch auf der NAS).
     # nats: ueber NATS JetStream; seit P4.3b verarbeitet jeder Service ein Event nur einmal.
     event_bus: Literal["in_process", "nats"] = "in_process"
+    # D10.1: Schluessel, mit denen ``src.worker`` die Anfragen an scoring und notification prueft
+    # (wie RPC_KEY in deren Containern). Der Batch im Prozess braucht sie nicht
+    scoring_rpc_key: SecretStr | None = None
+    notification_rpc_key: SecretStr | None = None
 
     @model_validator(mode="after")
     def _nats_needs_a_url(self) -> Settings:

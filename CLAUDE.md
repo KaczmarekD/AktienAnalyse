@@ -55,7 +55,12 @@ Container. Betrieb und Updates: [betrieb-synology.md](docs/architecture/betrieb-
   NATS prüft die Antwortadresse nicht, ein Push-Consumer von JetStream kann an jedes Subject
   zustellen. Anfragen an depot-gateway tragen deshalb seit D8.3 eine Signatur
   (`va_platform.signing.RpcKey`, `NatsBus.call/serve(..., key=)`, `BANK_RPC_KEY`, im web-api
-  `WEB_API_BANK_RPC_KEY`; `LocalCaller(key=)` prüft sie ebenso).
+  `WEB_API_BANK_RPC_KEY`; `LocalCaller(key=)` prüft sie ebenso). Seit D10.1 beantwortet jeder
+  Dienst nur signierte Anfragen, je Dienst mit eigenem Schlüssel: im Dienst `RPC_KEY`
+  (`ServiceSettings.rpc_key`, ohne gültigen startet `service_main` nicht), in Compose aus
+  `<DIENST>_RPC_KEY`; das web-api hat alle (`WEB_API_<DIENST>_RPC_KEY`) und signiert über
+  `KeyedCaller` mit dem Schlüssel des Besitzers (`owner_of`, aus dem Namen der RPC), ohne ihn
+  503. Der Worker prüft mit `SCORING_RPC_KEY` und `NOTIFICATION_RPC_KEY`.
 - Private Events seit D1.6: `EventSpec(private=True)` ergibt das Subject `priv.va.<typ>` im Stream
   `VA_PRIVATE` (nur im Speicher, 24 h, nicht im Backup). Ihn sehen nur Sender und Empfänger, heute
   web-api (sendet die Bestätigungsmail und seit D7.3 die Anfragen der Depotberichte), notification

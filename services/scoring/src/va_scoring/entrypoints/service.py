@@ -13,7 +13,7 @@ from importlib.metadata import version as package_version
 from typing import TYPE_CHECKING
 
 from va_platform.messaging import ReliableBus
-from va_platform.service import service_main
+from va_platform.service import rpc_key, service_main
 
 from ..adapters.postgres.models import ScoringInbox, ScoringOutbox
 from ..adapters.postgres.store import PostgresScoringStore
@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 
     from va_platform.bus import EventBus
     from va_platform.nats import NatsBus
+    from va_platform.signing import RpcKey
 
     from ..application.ports import ScoringAdapter
 
@@ -59,10 +60,11 @@ def reliable(bus: EventBus, engine: Engine, settings: ScoringSettings) -> EventB
     return ReliableBus(bus, engine, inbox=ScoringInbox, outbox=ScoringOutbox, max_age=max_age)
 
 
-def serve(bus: NatsBus, engine: Engine) -> None:
-    """Request/Reply von scoring; Profil-Events gehen direkt an den Bus."""
+def serve(bus: NatsBus, engine: Engine, *, key: RpcKey) -> None:
+    """Request/Reply von scoring; Profil-Events gehen direkt an den Bus. Seit D10.1 nur Anfragen,
+    die das web-api mit ``key`` signiert (``SCORING_RPC_KEY``)."""
     for spec, handler in rpc.handlers(engine, notify=bus.publish).items():
-        bus.serve(spec, handler, queue=QUEUE)
+        bus.serve(spec, handler, queue=QUEUE, key=key)
 
 
 def setup(
@@ -72,9 +74,10 @@ def setup(
     settings: ScoringSettings,
     store: ScoringAdapter | None = None,
 ) -> None:
+    key = rpc_key(settings)  # D10.1: zuerst, ohne Schluessel wird nichts verdrahtet
     store = store or PostgresScoringStore(engine, app_version=package_version("va-scoring"))
     wire(reliable(bus, engine, settings), store, settings)
-    serve(bus, engine)
+    serve(bus, engine, key=key)
 
 
 def main() -> int:

@@ -8,6 +8,8 @@
   ``run_stateless_service`` (D8.3): ohne Datenbank, Stream und Consumer, nur Request/Reply.
 - ``service_main`` und ``stateless_main``: der Einstieg von ``python -m va_<service>``, mit
   SIGTERM und Exit-Codes. ``rpc_main`` (D9.1): mit Datenbank, aber ohne Stream und Consumer.
+- ``rpc_key`` (D10.1): der Schluessel, mit dem ein Service die Anfragen des web-api prueft
+  (``RPC_KEY``); ohne startet ``service_main`` nicht.
 - ``LocalCaller``: beantwortet Request/Reply ohne NATS mit denselben Handlern wie ``serve``.
 """
 
@@ -31,6 +33,7 @@ from .bus import follow_up
 from .db import create_db_engine
 from .nats import MAX_DELIVER, NatsBus, RpcUnavailable, answer_request
 from .redaction import install_redaction
+from .signing import MIN_KEY_LENGTH, RpcKey
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Mapping
@@ -41,7 +44,6 @@ if TYPE_CHECKING:
     from va_contracts.rpc.v1 import RpcReplyV1, RpcSpec
 
     from .bus import DeadLetter
-    from .signing import RpcKey
 
 log = logging.getLogger(__name__)
 
@@ -81,6 +83,20 @@ class ServiceSettings(RpcServiceSettings):
     # Aeltere Events sind Reste abgebrochener Laeufe (P4.3b); so lange wartet auch der Batch
     run_timeout_minutes: float = Field(default=120, gt=0)
     logs_dir: Path = Path("/app/logs")
+    # D10.1: Schluessel der Signaturen, mindestens 32 Zeichen; der Service beantwortet nur
+    # Anfragen, die das web-api damit signiert. In Compose aus <DIENST>_RPC_KEY der .env. Ohne
+    # startet ``service_main`` nicht; der Batch im Prozess braucht ihn nicht
+    rpc_key: SecretStr | None = None
+
+
+def rpc_key(settings: ServiceSettings) -> RpcKey:
+    """D10.1: Der Schluessel aus ``RPC_KEY``. ``ValueError`` ohne oder mit zu kurzem; die
+    Meldung nennt die Variable, nie den Wert."""
+    secret = settings.rpc_key
+    if secret is None or len(secret.get_secret_value()) < MIN_KEY_LENGTH:
+        msg = f"RPC_KEY fehlt oder hat weniger als {MIN_KEY_LENGTH} Zeichen"
+        raise ValueError(msg)
+    return RpcKey(secret.get_secret_value())
 
 
 def config_error(error: ValidationError) -> str:
@@ -205,14 +221,15 @@ def service_main(
     *,
     consumers: tuple[str, ...] | None = None,
 ) -> int:
-    """``python -m va_<service>``: Settings laden, bis SIGTERM laufen. Exit 2 bei Konfiguration."""
+    """``python -m va_<service>``: Settings laden, bis SIGTERM laufen. Exit 2 bei Konfiguration,
+    seit D10.1 auch ohne gueltigen ``RPC_KEY`` (``rpc_key``)."""
 
     def run(settings: ServiceSettings, stop: threading.Event) -> None:
         run_service(
             name=name, settings=settings, setup=setup(settings), stop=stop, consumers=consumers
         )
 
-    return _main(name, load, run)
+    return _main(name, load, run, check=rpc_key)
 
 
 def stateless_main[S: BusSettings](
@@ -256,8 +273,14 @@ def rpc_main[S: RpcServiceSettings](
 
 
 def _main[S: BusSettings](
-    name: str, load: Callable[[], S], run: Callable[[S, threading.Event], None]
+    name: str,
+    load: Callable[[], S],
+    run: Callable[[S, threading.Event], None],
+    *,
+    check: Callable[[S], object] | None = None,
 ) -> int:
+    """``check``: prueft die Settings nach dem Laden; ein ``ValueError`` ist ein
+    Konfigurationsfehler mit seiner Meldung (die nie einen Wert nennt)."""
     try:
         settings = load()
     except ValidationError as e:
@@ -266,6 +289,12 @@ def _main[S: BusSettings](
     if not settings.nats_url:
         sys.stderr.write(f"Konfigurationsfehler: {name} braucht NATS_URL\n")
         return EXIT_CONFIG
+    if check is not None:
+        try:
+            check(settings)
+        except ValueError as e:
+            sys.stderr.write(f"Konfigurationsfehler: {e}\n")
+            return EXIT_CONFIG
     logging.basicConfig(
         level=logging.INFO, format="%(asctime)s | %(levelname)-7s | %(name)-22s | %(message)s"
     )

@@ -3,7 +3,8 @@
 Speichern und Vorschau rechnet in Phase 3 der Code von scoring im selben Prozess (``src.web``),
 ab Phase 4 per Request/Reply (P4.8). Die API bleibt dabei gleich: Jeder Test mit ``client`` laeuft
 zweimal, im Prozess und ueber NATS (``RemoteScoring`` gegen ``scoring_handlers`` mit denselben
-Fakes). Die NATS-Variante braucht ``TEST_NATS_URL``.
+Fakes). Die NATS-Variante braucht ``TEST_NATS_URL``; seit D10.1 signiert das web-api mit dem
+Schluessel von scoring, ohne ihn antworten die Endpunkte mit 503.
 """
 
 from __future__ import annotations
@@ -19,6 +20,7 @@ from pydantic import SecretStr
 
 from va_contracts.profile import ProfileParamsV1
 from va_platform.nats import NatsBus
+from va_platform.signing import RpcKey
 from va_web_api.main import create_app
 from va_web_api.models import Factor
 from va_web_api.ports import (
@@ -38,6 +40,7 @@ SETTINGS = WebApiSettings(
     database_url=SecretStr(NO_DB), profiles_database_url=SecretStr(NO_DB), auth_required=False
 )
 PARAMS = ProfileParamsV1().model_dump(mode="json")
+SCORING_KEY = "scoring-und-web-api-teilen-diesen-schluessel"
 
 
 def _title(symbol: str, rank: int | None, *, trap: bool = False) -> RankedTitle:
@@ -132,8 +135,9 @@ def client(request, preview, commands):
     server.start()
     try:
         for spec, handler in scoring_handlers(preview, commands).items():
-            server.serve(spec, handler, queue="scoring")
-        with TestClient(create_app(SETTINGS.model_copy(update={"nats_url": url}))) as c:
+            server.serve(spec, handler, queue="scoring", key=RpcKey(SCORING_KEY))
+        update = {"nats_url": url, "scoring_rpc_key": SecretStr(SCORING_KEY)}
+        with TestClient(create_app(SETTINGS.model_copy(update=update))) as c:
             _wait_for_rpc(c)
             yield c
     finally:
@@ -256,6 +260,28 @@ class TestPreview:
 
 class TestWithoutBackend:
     """Ohne Schreibzugang oder ohne Scoring-Code antworten die Endpunkte mit 503."""
+
+    def test_over_nats_without_the_key_of_scoring_503(self, nats_url, preview, commands):
+        """D10.1: Ohne ``WEB_API_SCORING_RPC_KEY`` geht keine Anfrage an scoring raus, auch nicht
+        an einen Server, der jede beantworten wuerde."""
+        asked: list[str] = []
+        server = NatsBus(nats_url)
+        server.start()
+        try:
+            for spec, handler in scoring_handlers(preview, commands).items():
+
+                def counted(request: Any, handler: Any = handler, name: str = spec.name) -> Any:
+                    asked.append(name)
+                    return handler(request)
+
+                server.serve(spec, counted, queue="scoring")
+            update = {"nats_url": nats_url, "scoring_rpc_key": None}
+            with TestClient(create_app(SETTINGS.model_copy(update=update))) as c:
+                _wait_for_rpc(c)
+                assert c.get("/api/v1/scoring/factors").status_code == 503
+        finally:
+            server.close()
+        assert asked == []
 
     def test_without_profiles_url_saving_is_503(self, preview, commands):
         # Ausdruecklich None: eine lokale .env mit WEB_API_PROFILES_DATABASE_URL zaehlt nicht

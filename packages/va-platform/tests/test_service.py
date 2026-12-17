@@ -42,12 +42,15 @@ from va_platform.service import (
     RpcServiceSettings,
     ServiceSettings,
     config_error,
+    rpc_key,
     rpc_main,
     run_failure,
     run_service,
     run_stateless_service,
+    service_main,
     stateless_main,
 )
+from va_platform.signing import RpcKey
 
 
 def _request(run_id: int = 4) -> Envelope[ScreeningRunRequestedV1]:
@@ -361,6 +364,68 @@ class TestConfigError:
         assert "Konfigurationsfehler" in err
         assert "token" in err
         assert "GEHEIM" not in err
+
+
+class TestRpcKey:
+    """D10.1: Jeder Dienst beantwortet nur Anfragen, die das web-api mit seinem Schluessel
+    signiert (``RPC_KEY``, in Compose aus ``<DIENST>_RPC_KEY``). Ohne oder mit zu kurzem
+    Schluessel startet er nicht; der Fehler nennt die Variable, nie den Wert."""
+
+    SECRET = "k" * 40
+    SUBJECT = "rpc.va.scoring.factors"
+
+    def _env(self, monkeypatch, tmp_path, key: str | None) -> None:
+        monkeypatch.chdir(tmp_path)  # keine .env
+        monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://x:x@127.0.0.1:1/none")
+        monkeypatch.setenv("NATS_URL", "nats://scoring:NATS-GEHEIM@nats:4222")
+        if key is None:
+            monkeypatch.delenv("RPC_KEY", raising=False)
+        else:
+            monkeypatch.setenv("RPC_KEY", key)
+
+    @staticmethod
+    def _load() -> ServiceSettings:
+        return ServiceSettings()  # type: ignore[call-arg] - Pflichtfelder aus der Umgebung
+
+    def test_the_key_checks_what_the_web_api_signs(self, monkeypatch, tmp_path):
+        self._env(monkeypatch, tmp_path, self.SECRET)
+        key = rpc_key(ServiceSettings())  # type: ignore[call-arg]
+        signed = RpcKey(self.SECRET).sign(self.SUBJECT, b"{}")
+        assert key.verify(self.SUBJECT, b"{}", signed)
+        foreign = RpcKey("f" * 40).sign(self.SUBJECT, b"{}")
+        assert not key.verify(self.SUBJECT, b"{}", foreign)
+
+    def test_empty_is_not_set(self, monkeypatch, tmp_path):
+        """Compose reicht eine fehlende Variable als leeren Text durch (``env_ignore_empty``)."""
+        self._env(monkeypatch, tmp_path, "")
+        assert ServiceSettings().rpc_key is None  # type: ignore[call-arg]
+
+    @pytest.mark.parametrize("secret", [None, "", "zu-kurz-GEHEIM"])
+    def test_without_a_valid_key_there_is_none(self, monkeypatch, tmp_path, secret):
+        self._env(monkeypatch, tmp_path, secret)
+        with pytest.raises(ValueError, match="RPC_KEY") as caught:
+            rpc_key(ServiceSettings())  # type: ignore[call-arg]
+        assert "GEHEIM" not in str(caught.value)
+
+    @pytest.mark.parametrize("secret", [None, "zu-kurz-GEHEIM"])
+    def test_main_ends_with_2(self, monkeypatch, tmp_path, capsys, secret):
+        self._env(monkeypatch, tmp_path, secret)
+        started: list[str] = []
+        monkeypatch.setattr(service_module, "run_service", lambda **kw: started.append(kw["name"]))
+        assert service_main("scoring", self._load, lambda s: lambda bus, engine: None) == 2
+        err = capsys.readouterr().err
+        assert "Konfigurationsfehler" in err
+        assert "RPC_KEY" in err
+        assert "GEHEIM" not in err
+        assert started == []
+
+    def test_main_starts_with_a_valid_key(self, monkeypatch, tmp_path):
+        self._env(monkeypatch, tmp_path, self.SECRET)
+        started: list[str] = []
+        monkeypatch.setattr(service_module, "run_service", lambda **kw: started.append(kw["name"]))
+        monkeypatch.setattr(service_module, "install_redaction", lambda *names: None)
+        assert service_main("scoring", self._load, lambda s: lambda bus, engine: None) == 0
+        assert started == ["scoring"]
 
 
 @contextlib.contextmanager

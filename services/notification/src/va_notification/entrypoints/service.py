@@ -18,7 +18,7 @@ from importlib.metadata import version as package_version
 from typing import TYPE_CHECKING
 
 from va_platform.messaging import ReliableBus
-from va_platform.service import service_main
+from va_platform.service import rpc_key, service_main
 
 from ..adapters.healthchecks import HealthchecksHeartbeat, ping_target
 from ..adapters.postgres.digest_models import DigestInbox, DigestOutbox
@@ -37,6 +37,7 @@ if TYPE_CHECKING:
 
     from va_platform.bus import EventBus
     from va_platform.nats import NatsBus
+    from va_platform.signing import RpcKey
 
     from ..application.ports import Heartbeat, ReportSender, ReportStore
 
@@ -119,10 +120,11 @@ def wire_digests(bus: EventBus, engine: Engine, *, sender: ReportSender, version
     ).subscribe()
 
 
-def serve(bus: NatsBus, engine: Engine) -> None:
+def serve(bus: NatsBus, engine: Engine, *, key: RpcKey) -> None:
+    """Request/Reply von notification, seit D10.1 nur mit Signatur (``NOTIFICATION_RPC_KEY``)."""
     version = package_version("va-notification")
     for spec, handler in rpc.handlers(engine, version=version).items():
-        bus.serve(spec, handler, queue=QUEUE)
+        bus.serve(spec, handler, queue=QUEUE, key=key)
 
 
 def setup(
@@ -133,12 +135,13 @@ def setup(
     adapters: NotificationAdapters | None = None,
     version: str | None = None,
 ) -> None:
+    key = rpc_key(settings)  # D10.1: zuerst, ohne Schluessel wird nichts verdrahtet
     adapters = adapters or build_adapters(settings, engine)
     version = version or package_version("va-notification")
     wire(reliable(bus, engine, settings), adapters, settings, version=version)
     # D7.5: Depotberichte; Inbox und Outbox im Schema digest, Hoechstalter 24 h am Event
     wire_digests(bus, engine, sender=adapters.sender, version=version)
-    serve(bus, engine)
+    serve(bus, engine, key=key)
 
 
 def main() -> int:

@@ -27,6 +27,7 @@ from pydantic import ValidationError
 from va_notification.entrypoints import service as notification_service
 from va_platform import tracing
 from va_platform.service import config_error, run_service
+from va_platform.signing import MIN_KEY_LENGTH, RpcKey
 from va_scoring.entrypoints import service as scoring_service
 
 from . import __version__
@@ -51,16 +52,34 @@ def serve(settings: Settings, stop: threading.Event, *, adapters: Adapters | Non
     """Haengt alle drei Services an NATS und kehrt erst zurueck, wenn ``stop`` gesetzt ist."""
     adapters = adapters or build_adapters(settings)
 
+    scoring_key, notification_key = keys(settings)
+
     def setup(bus: NatsBus, engine: Engine) -> None:
         wire(bus, adapters, settings, version=__version__)
-        # P4.8/P4.9, beim Besitzer seit P5.1a: Request/Reply fuer das web-api
-        scoring_service.serve(bus, engine)
-        notification_service.serve(bus, engine)
+        # P4.8/P4.9, beim Besitzer seit P5.1a: Request/Reply fuer das web-api, seit D10.1 nur
+        # signiert, je Service mit seinem Schluessel
+        scoring_service.serve(bus, engine, key=scoring_key)
+        notification_service.serve(bus, engine, key=notification_key)
         # D7.5: Depotberichte, sonst bestaetigte der Bus sie ohne Handler (notification-private)
         notification_service.wire_digests(bus, engine, sender=adapters.sender, version=__version__)
 
     # Alle drei Consumer: mit NATS-Nutzern (D1.5) als Nutzer batch, der sie anlegen darf
     run_service(name="worker", settings=settings, setup=setup, stop=stop, all_consumers=True)
+
+
+def keys(settings: Settings) -> tuple[RpcKey, RpcKey]:
+    """D10.1: die Schluessel von scoring und notification. ``ValueError`` ohne oder mit zu
+    kurzem; die Meldung nennt die Variable, nie den Wert."""
+    found: list[RpcKey] = []
+    for name, secret in (
+        ("SCORING_RPC_KEY", settings.scoring_rpc_key),
+        ("NOTIFICATION_RPC_KEY", settings.notification_rpc_key),
+    ):
+        if secret is None or len(secret.get_secret_value()) < MIN_KEY_LENGTH:
+            msg = f"{name} fehlt oder hat weniger als {MIN_KEY_LENGTH} Zeichen"
+            raise ValueError(msg)
+        found.append(RpcKey(secret.get_secret_value()))
+    return found[0], found[1]
 
 
 def main() -> int:
@@ -72,6 +91,11 @@ def main() -> int:
         return EXIT_CONFIG
     if not settings.nats_url:
         sys.stderr.write("Konfigurationsfehler: Der Worker braucht NATS_URL\n")
+        return EXIT_CONFIG
+    try:
+        keys(settings)
+    except ValueError as e:
+        sys.stderr.write(f"Konfigurationsfehler: {e}\n")
         return EXIT_CONFIG
 
     setup_logging(settings.logs_dir)

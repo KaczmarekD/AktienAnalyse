@@ -25,6 +25,7 @@ from src.web import create_app
 from src.worker import serve
 from tests.db.conftest import ROLE_PASSWORDS, _url_for
 from tests.db.test_replay_run_db import FIXTURE, _replay_run, seed_standard_v1
+from tests.rpc_keys import web_api_keys
 from va_web_api.settings import WebApiSettings
 
 
@@ -38,6 +39,7 @@ def _client(db_url: str, nats_url: str | None = None) -> TestClient:
         database_url=SecretStr(read),
         profiles_database_url=SecretStr(write),
         nats_url=nats_url,
+        **web_api_keys(),  # D10.1
     )
     return TestClient(create_app(settings))
 

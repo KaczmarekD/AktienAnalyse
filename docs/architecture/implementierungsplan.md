@@ -5733,3 +5733,92 @@ nicht geschnitten)
   Track F abstimmen) und wie lange sie gilt.
 
 **Fertig, wenn:** ein Abruf mit Freigabe in der DKB-App einen Depotstand erzeugt (D9.5).
+
+**D10 Härtung** (geschnitten am 17.12.2026; offen aus D1.5, D3.2 und D7.6)
+
+**D10.1 Signaturen für alle RPCs 🔒** (Regel 11, offen aus D1.5)
+- **Ausgangslage:** Seit D8.3 beantwortet depot-gateway nur signierte Anfragen. portfolio,
+  scoring, notification und market-data beantworten jede Anfrage auf ihren Subjects. NATS prüft
+  die Antwortadresse nicht: Ein kompromittierter Dienst (etwa market-data, der als einziger viele
+  fremde Quellen abruft) kann JetStream eine Nachricht aus seinem eigenen Stream an
+  `rpc.va.portfolio.holdings.save` zustellen lassen. Die Antwort geht an die Bestätigungsadresse
+  von JetStream, die Wirkung bleibt: Depotstände, Verknüpfungen und Profile ändern, für jeden
+  Nutzer.
+- **Test:**
+  - Je Dienst ein eigener Schlüssel (`MARKET_DATA_RPC_KEY`, `SCORING_RPC_KEY`,
+    `NOTIFICATION_RPC_KEY`, `PORTFOLIO_RPC_KEY`, mindestens 32 Zeichen). Ihn haben nur der Dienst
+    (`RPC_KEY`) und das web-api (`WEB_API_<DIENST>_RPC_KEY`). Ein Dienst ohne oder mit zu kurzem
+    Schlüssel startet nicht (Exit 2).
+  - Unsigniert, falsch signiert oder mit dem Schlüssel eines anderen Dienstes: keine Antwort, keine
+    Wirkung, auch nicht über JetStream zugestellt (NATS-Integrationstest).
+  - Das web-api signiert jede Anfrage mit dem Schlüssel des Besitzers (aus dem Namen der RPC).
+    Fehlt er, antworten dessen Endpunkte sofort mit 503, ohne Anfrage.
+  - Der Worker (`src.worker`) beantwortet scoring und notification mit deren Schlüsseln;
+    `make api` ohne NATS (`LocalCaller`) bleibt ohne Schlüssel.
+  - Compose verlangt die Schlüssel wie `BANK_RPC_KEY` (`tests/test_compose.py`), dazu
+    `docker/e2e.env`, `.env.example` (Platzhalter zu kurz) und das Runbook („Die `.env` auf einen
+    Blick“).
+- **Review:** `/code-review high`, `/security-review`.
+- **NAS:** vier Schlüssel in die `.env` (Erstinstallation).
+- **Umgesetzt D10.1 (17.12.2026):** wie geschnitten, dazu:
+  - `ServiceSettings.rpc_key` (`RPC_KEY`) und `va_platform.service.rpc_key`; `service_main`
+    prüft ihn vor dem Start (`_main(..., check=)`), die Meldung nennt die Variable, nie den Wert.
+    Jeder Dienst hat eine Funktion `serve(..., key=)` für alle seine RPCs (portfolio neu), `setup`
+    holt den Schlüssel als Erstes.
+  - Im web-api `KeyedCaller` vor allen Remote-Ports außer `RemoteBank`; `owner_of` liest den
+    Dienst aus dem Namen der RPC (`OWNERS`), `rpc_keys` baut die Schlüssel aus
+    `WEB_API_<DIENST>_RPC_KEY` und warnt bei fehlenden oder zu kurzen.
+  - Die Settings des Batches (`src.config.Settings`) bekommen `scoring_rpc_key` und
+    `notification_rpc_key` für den Worker; der Batch im Prozess braucht keinen.
+  - Tests: `tests/test_rpc_signing.py` (jede RPC hat genau einen Besitzer, jeder Dienst bedient
+    alle seine mit seinem Schlüssel), `services/web-api/tests/test_rpc_keys.py`, Start ohne
+    Schlüssel (`test_service.py`, `test_worker.py`), Compose. Die Tests mit Datenbank und NATS
+    laufen mit Schlüsseln aus `tests/rpc_keys.py`; `test_portfolio_nats.py` prüft, dass eine
+    unsignierte Anfrage keine Antwort und keine Wirkung hat, `test_scoring_api.py`, dass ohne
+    Schlüssel keine Anfrage rausgeht. `tests/test_nats_permissions.py` (`TestSignedRpc`) lässt
+    market-data über JetStream an `rpc.va.portfolio.depots.list` zustellen: ohne Signatur, mit
+    seinem eigenen Schlüssel und mit einer schon benutzten Signatur, kein Aufruf.
+  - Review: Gleiche Schlüssel (auch `BANK_RPC_KEY`) meldet das web-api beim Start als Warnung
+    mit den Namen der Variablen. Offen, nicht Teil von D10: Antworten sind nicht signiert. Ein
+    kompromittierter Dienst könnte über JetStream eine gefälschte Antwort an eine vorhergesagte
+    Antwortadresse des web-api zustellen lassen (die Adresse kennt er nur bis auf einen
+    Zufallsteil); abhelfen würde eine Signatur der Antwort, gebunden an die Nonce der Anfrage.
+
+**D10.2 Streams mit fremden Subjects 🔒** (offen aus D1.5)
+- **Ausgangslage:** Ein Dienst darf seinen Stream anlegen, aber nicht umstellen (D1.5). Findet
+  er beim Start einen Stream mit anderen Subjects, anderer Aufbewahrung oder Deduplizierung,
+  meldet er das und läuft weiter. Legt ein kompromittierter Dienst nach einem Neustart von NATS
+  `VA_PRIVATE` (nur im Speicher) zuerst an, mit `priv.va.>` und dazu `rpc.va.>` oder `_INBOX.>`,
+  speichert der Stream Anfragen und Antworten mit persönlichen Daten, auch die PIN eines Abrufs.
+  Für `VA_EVENTS` gälte dasselbe, dort auf der Platte.
+- **Test:**
+  - Ein Stream mit einem Subject, das nicht unter den vorgegebenen liegt (`va.>` bzw.
+    `priv.va.>`), ist `StreamTampered`, auch wenn der Dienst ihn nicht umstellen darf.
+  - Ebenso `VA_PRIVATE` mit längerer oder unbegrenzter Aufbewahrung als 24 h.
+  - Engere Subjects und andere Werte von `VA_EVENTS` bleiben eine Abweichung mit Warnung, wie
+    bisher; `make nats-provision` gleicht an.
+  - Unit-Tests mit einem nachgebildeten `JetStreamManager`, Integrationstest gegen NATS.
+- **Review:** `/code-review high`, `/security-review`.
+
+**D10.3 Große Antworten in Teilen** (offen aus D3.2 und D7.6)
+- **Ausgangslage:** NATS nimmt je Nachricht höchstens `max_payload` (1 MiB). Eine größere Antwort
+  ersetzt der Bus seit D8.3 durch `internal` („Antwort zu groß“). Betroffen sind `/me/export`
+  mit vielen Depotständen (offen seit D3.2; jeder Abruf bei der Bank legt einen an), die Vorschau
+  eines Berichts mit vielen News (D7.6) und ein Depot mit sehr vielen Positionen.
+- **Test:**
+  - `NatsBus.serve` schickt eine Antwort über `max_payload` in Teilen an dieselbe Antwortadresse
+    (Header `Va-Part`, `Va-Parts`), höchstens `MAX_REPLY_BYTES` (16 MiB); darüber `internal` wie
+    bisher.
+  - `NatsBus.call` sammelt die Teile über eine eigene Inbox (`_INBOX.<nutzer>.…`), prüft
+    Reihenfolge und Anzahl und gibt die ganze Antwort zurück. Fehlt ein Teil, kommt
+    `RpcUnavailable` nach dem Timeout.
+  - Signatur, Zeitlimit und `RpcUnavailable` ohne Server bleiben wie bisher.
+  - `nats.conf`: `allow_responses` mit `max` je Dienst (so viele Teile, wie höchstens nötig).
+  - Integrationstest: ein Export über 1 MiB über NATS; `test_nats_permissions.py` mit der echten
+    `nats.conf`.
+- **Review:** `/code-review high`, `/security-review`.
+- **NAS:** `docker compose restart nats` wegen der geänderten `nats.conf`.
+
+**Fertig, wenn:** jeder Dienst nur signierte Anfragen des web-api beantwortet, kein Dienst einen
+Stream mit fremden Subjects nutzt und der Export eines Nutzers mit vielen Depotständen
+vollständig ankommt.
