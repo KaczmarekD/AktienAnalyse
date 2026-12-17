@@ -33,7 +33,7 @@ ADR-0007 nennt diesen Fall selbst als Auslöser für einen Login.
 | NUT-11 | Soll | Ein Nutzer ändert selbst Passwort und Anzeigename, sieht seine Sitzungen und beendet sie („überall abmelden“). |
 | NUT-12 | Soll | Ein Nutzer exportiert alle seine Daten als JSON (Depots, Verlauf, Abos, Hinweise). |
 | NUT-13 | Kann | Depot mit einem anderen Nutzer teilen, nur lesend. |
-| NUT-14 | Kann | Zweiter Faktor (TOTP) oder Passkeys. |
+| NUT-14 | Kann | Zweiter Faktor (TOTP) oder Passkeys. Entwurf seit 17.12.2026: YubiKey als Sicherheitsschlüssel über WebAuthn, Anforderungen `MFA-01` bis `MFA-15` in [zweiter-faktor.md](zweiter-faktor.md), [ADR-0015](../../adr/0015-zweiter-faktor-mit-sicherheitsschluessel.md) (akzeptiert 17.12.2026: Pflicht für Admins, ein Schlüssel genügt). |
 | NUT-15 | Kann | Anmeldung über OIDC, z. B. den SSO Server von DSM. Dafür steht die Anmeldung hinter dem Port `IdentityProvider`. |
 
 ## Rollen

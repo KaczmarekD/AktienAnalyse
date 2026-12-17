@@ -272,6 +272,7 @@ Jede Frage mit Empfehlung. Die Antworten fließen in die ADRs und hier in die Ab
 | Dokument | Inhalt | Stufe |
 |---|---|---|
 | [nutzer.md](nutzer.md) | Anmeldung, Rollen, Sitzungen, Sicherheitsregeln, personenbezogene Daten | D1 |
+| [zweiter-faktor.md](zweiter-faktor.md) | Zweiter Faktor mit YubiKey (WebAuthn), Wiederherstellung | D11 |
 | [wertpapiere.md](wertpapiere.md) | Aktien, ETFs, Anleihen über die ISIN, Quellen, Suche, Abdeckung, Tageskurse | D2 |
 | [depots.md](depots.md) | Depots, Depotstände, Erfassung, Import, Verlauf | D3 |
 | [analyse.md](analyse.md) | Einordnung ins Referenzuniversum, ETF, Anleihen, Depot-Analyse, Hinweise | D4, D5 |
@@ -281,7 +282,7 @@ Jede Frage mit Empfehlung. Die Antworten fließen in die ADRs und hier in die Ab
 
 ## Pflege dieser Spezifikation
 
-- **IDs** (`NUT-`, `WP-`, `DEP-`, `ANA-`, `HIN-`, `NEWS-`, `BER-`, `BANK-`) werden nie neu vergeben.
+- **IDs** (`NUT-`, `MFA-`, `WP-`, `DEP-`, `ANA-`, `HIN-`, `NEWS-`, `BER-`, `BANK-`) werden nie neu vergeben.
   Eine gestrichene Anforderung bleibt mit „gestrichen am …“ stehen.
 - **Prioritäten:** Muss (Stufe ist ohne nicht fertig), Soll (gehört in die Stufe, darf mit
   Begründung später kommen), Kann (Idee, eigene Entscheidung).
@@ -298,3 +299,4 @@ Jede Frage mit Empfehlung. Die Antworten fließen in die ADRs und hier in die Ab
 | 06.11.2026 | User nimmt ADR-0012 bis ADR-0014 an und entscheidet die Fragen 1, 2, 3 und 6 (lokale Konten, HTTPS über DSM, Löschkommando, Einstand als Anzeige). Stufe D1 in Pakete geschnitten ([Implementierungsplan](../implementierungsplan.md#d1-mehrere-nutzer--paketschnitt)). |
 | 06.11.2026 | Live-Prüfung von yfinance 1.8 (News, ETF-Daten), OpenFIGI und ESMA FIRDS eingearbeitet: Relevanzregel für News (NEWS-13), FIRDS als Quelle für Anleihe-Stammdaten und LEI (HIN-K06 damit machbar), ETF-Länder und -Volumen nur aus Anbieterdateien; Begriff „Herkunft“ statt „Quelle“ beim Depotstand |
 | 04.11.2026 | Review eingearbeitet: eigene Events für Depotberichte, Höchstalter je Event-Art, persönliche Schemas außerhalb von `SCHEMAS`, NATS-Nutzer, mehrere Listings je ISIN, `role` der Snapshots, Composite-Perzentil, Tageskurse in eigenen Tabellen |
+| 17.12.2026 | Entwurf: zweiter Faktor mit YubiKey über WebAuthn ([zweiter-faktor.md](zweiter-faktor.md), Stufe D11). Am selben Tag nimmt der User ADR-0015 an und entscheidet die neun Fragen dort: Pflicht für Admins, ein Schlüssel genügt (zwei empfohlen), sonst die Empfehlungen. |

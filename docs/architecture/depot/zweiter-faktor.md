@@ -1,0 +1,576 @@
+# Zweiter Faktor mit YubiKey
+
+> **Status:** Entwurf vom 17.12.2026, am selben Tag vom User angenommen, nichts umgesetzt. Teil der
+> [Depot-Spezifikation](README.md), ergänzt [nutzer.md](nutzer.md) (NUT-14). Grundsatzentscheidung:
+> [ADR-0015](../../adr/0015-zweiter-faktor-mit-sicherheitsschluessel.md) (akzeptiert 17.12.2026),
+> die offenen Fragen sind [entschieden](#offene-fragen). Die Arbeitspakete heißen D11 und werden
+> vor dem Start im [Implementierungsplan](../implementierungsplan.md) geschnitten.
+
+## Ausgangslage
+
+Der User will die Anmeldung zusätzlich zum Passwort mit einem YubiKey schützen. Heute gilt
+(Stand `origin/main`, `4f6ba55`):
+
+| Was | Heute | Wo |
+|---|---|---|
+| Passwort | `hashlib.scrypt` (N = 2¹⁷, r = 8, p = 1, 128 MiB), Format `scrypt$n$r$p$salt$hash`, höchstens zwei Hashes zugleich (`HASH_SLOTS`). Mindestens 12 Zeichen, Liste häufiger Passwörter, nicht der Name. Unbekannter Name prüft einen Dummy-Hash. | `va_web_api.identity.domain.PasswordHasher`, `identity.service` |
+| Sitzung | Zufällige ID mit 256 Bit im Cookie `__Host-va_session` (`HttpOnly`, `Secure`, `SameSite=Strict`, Pfad `/`; lokal `va_session`). In `identity.session` nur ihr SHA-256. Aktivität in `session_seen` höchstens alle 10 Minuten, Ablauf nach 12 h ohne Aktivität, spätestens nach 30 Tagen. Widerruf als Zeile in `session_revocation`. | `identity.service.IdentityService.login`, `api/auth.py` |
+| Sperre | Gezählt aus `login_event`: falsches Passwort und unbekannter Name, je Konto seit dessen letztem Erfolg und je IP seit dem letzten Erfolg dort, höchstens 15 Minuten zurück. Ab 5 gilt 15 Minuten 429, auch mit richtigem Passwort. Beim Passwort ändern zählt ein falsches bisheriges Passwort nur je Konto. | `domain.LockoutPolicy`, `adapters/postgres/identity_store.py` (`_FAILURES`) |
+| Antworten | 401 sagt nicht, was falsch war. Ein 422 wiederholt unter `/auth/`, `/me/`, `/admin/` und `/bank/` keine Eingabe (`PASSWORD_PATHS`). | `api/auth.py`, `main.py` |
+| Einmal-Passwort | `must_change`: Alle Endpunkte außer `/me` antworten 403, der WebSocket nimmt nichts an. | `api/auth.current_user` |
+| Deaktivieren | `user_status`, widerruft alle Sitzungen des Kontos. | `IdentityService.set_active` |
+| Kommandos | `create-user` (Passwort per `getpass` oder `--password-stdin`), `erase-user` (Rolle des Besitzers, Container `value-analyzer`). | `va_web_api.admin` |
+| Frontend | `AuthStore` fragt beim Start `/health` und `/auth/session`, Guards je Route, `authInterceptor` macht aus 401 „Sitzung abgelaufen“. Anmelden, Konto und Nutzer laden nach. | `frontend/src/app/shared/auth/`, `login/`, `account/`, `admin/` |
+| Betrieb | DSM terminiert TLS für `https://<name>`, nginx übernimmt die Client-Adresse nur vom Proxy, Port 8080 nur auf der NAS. | [betrieb-synology.md](../betrieb-synology.md#https-über-den-reverse-proxy-von-dsm) |
+| Tests | `test_authz.py` (Tabellen offen/Admin), E2E-Admin `e2e-admin` per `create-user --password-stdin`, Playwright gegen `http://127.0.0.1:18080`. | `services/web-api/tests/`, `docker/e2e.sh` |
+
+Alle Tabellen in `identity` sind nur zum Anfügen, gültig ist jeweils die jüngste Zeile. Nur die
+Rolle `va_identity` liest und schreibt dort.
+
+## Ziel und Abgrenzung
+
+**Ziel:** Ein Konto kann einen oder mehrere YubiKeys als zweiten Faktor registrieren. Danach
+braucht die Anmeldung Passwort **und** Schlüssel. Für Admins lässt sich das zur Pflicht machen. Wer
+seinen Schlüssel verliert, kommt mit einem Wiederherstellungscode oder über einen Admin wieder
+hinein, ohne dass der Schutz für alle anderen leidet.
+
+**Nicht Teil dieses Plans:**
+- Anmeldung ohne Passwort (Passkey als einziger Faktor). Das Datenmodell lässt es später zu
+  (MFA-14).
+- TOTP, SMS oder ein Code per Mail als zweiter Faktor.
+- API-Tokens für Skripte.
+- „Gerät merken“: Die Sitzung hält ohnehin bis zu 30 Tage.
+- Zweiter Faktor beim Abruf der Bank: Dort gibt die Bank selbst frei (TAN in der App).
+
+## Optionen
+
+Ein YubiKey 5 kann alle drei, die Security-Key-Serie nur WebAuthn (FIDO2/U2F).
+
+| Kriterium | **WebAuthn (FIDO2)** | Yubico OTP | TOTP (Yubico Authenticator) |
+|---|---|---|---|
+| Schutz gegen Phishing | ✅ Der Browser bindet die Antwort an die Herkunft | ❌ Code lässt sich abgreifen und weiterreichen | ❌ wie OTP |
+| Geheimnis auf dem Server | ✅ nur öffentliche Schlüssel | AES-Schlüssel (eigener Validierungsserver) oder keiner (YubiCloud) | ❌ gemeinsames Geheimnis, lesbar gespeichert, braucht einen weiteren Schlüssel in der `.env` |
+| Internet nötig | ✅ nein | ❌ YubiCloud, sonst ein eigener Validierungsserver | ✅ nein |
+| YubiKey-Modelle | ✅ alle mit FIDO2 | nur Serie 5 | nur Serie 5, dazu die App auf jedem Gerät |
+| Handy | ✅ NFC oder USB-C (Android, iOS) | NFC, Code als Tastatureingabe | App liest den Schlüssel per NFC |
+| Bedienung | Schlüssel berühren | Schlüssel berühren, Code landet im Feld | App öffnen, Code abtippen |
+| Uhr der NAS | egal | egal | muss stimmen |
+| Bedingungen | sicherer Kontext (HTTPS ohne Zertifikatsfehler oder `localhost`), feste RP-ID | – | – |
+| Abhängigkeiten | `fido2` (reines Python) + `cryptography` | HTTP-Client und YubiCloud-Schlüssel | Standardbibliothek + Verschlüsselung |
+
+**Empfehlung: WebAuthn.** Es ist die einzige Option ohne Geheimnis auf dem Server und mit Schutz
+gegen Phishing, braucht keinen Dienst im Internet und keine App. Die Bedingungen (HTTPS, fester
+Name) erfüllt der Betrieb seit D1.5 ohnehin. Begründung und verworfene Alternativen:
+[ADR-0015](../../adr/0015-zweiter-faktor-mit-sicherheitsschluessel.md).
+
+## Randbedingungen
+
+### Sicherer Kontext, RP-ID und Zertifikat
+
+- WebAuthn geht nur in einem sicheren Kontext: HTTPS ohne Zertifikatsfehler oder
+  `http://localhost`. Chrome verweigert den Schlüssel auf einer Seite mit Zertifikatsfehler, auch
+  wenn man die Warnung weggeklickt hat.
+- Die **RP-ID** ist ein Domainname, nie eine IP-Adresse. Jeder Schlüssel gilt nur für seine RP-ID.
+  Auf der NAS ist sie der Name des UI (`<name>` aus `https://<name>`, ohne Schema und Port), etwa
+  `va.example.de`. Bewusst nicht die übergeordnete Domain (`example.de`): Der Schlüssel soll nur
+  hier gelten.
+- **Der Name ist danach fest.** Ändert er sich, gilt kein registrierter Schlüssel mehr. Dann braucht
+  jedes Konto einen Wiederherstellungscode oder einen Reset. Das Runbook bekommt dafür einen
+  Abschnitt.
+- **Zertifikat:** Beide Wege aus dem Runbook gehen. Mit eigener Domain und Let's Encrypt ist nichts
+  weiter zu tun. Mit eigener CA muss sie auf jedem Gerät vertrauenswürdig sein (auf iOS zusätzlich
+  „Volles Vertrauen“ einschalten), sonst bietet der Browser den Schlüssel nicht an. Das ist für
+  Handys ein Grund mehr für die eigene Domain (entschieden, Frage 7).
+- **Herkunft:** Erlaubt sind nur die Origins aus `WEB_API_ALLOWED_ORIGINS` (auf der NAS
+  `UI_ORIGINS=https://<name>`), deren Host die RP-ID ist. Eine eigene Prüffunktion ersetzt die der
+  Bibliothek, damit die Liste die einzige Quelle bleibt.
+- **Weitere Namen** aus `UI_SERVER_NAMES` (etwa `nas.fritz.box` oder die IP) liefern das UI weiter
+  aus, aber ohne Schlüssel. Ein Konto mit Schlüssel meldet sich dort nicht an; das UI sagt, unter
+  welcher Adresse es geht.
+- **Lokal** (`make local-*`): `http://localhost:8080` ist ein sicherer Kontext, RP-ID `localhost`.
+  Über `http://127.0.0.1:8080` geht es nicht (IP-Adresse).
+- **E2E-Stack:** Playwright ruft heute `http://127.0.0.1:18080` auf. Die Tests mit Schlüssel
+  laufen gegen `http://localhost:18080` (eigener Browser-Kontext, eigenes Cookie), RP-ID
+  `localhost`.
+
+### Bibliothek und J4125
+
+- **`fido2`** (python-fido2 von Yubico, 2.3.0 vom 08.12.2026): reines Python, verlangt nur
+  `cryptography` (≥ 40, < 54). Der Lock hat `cryptography` 47.0.0 für depot-gateway; es bleibt
+  dabei, kein Upgrade nötig. Genutzt wird `fido2.server.Fido2Server` (`register_begin` und
+  `…_complete`, `authenticate_begin` und `…_complete`) mit eigener Prüfung der Herkunft.
+- Verworfen: `webauthn` (py_webauthn 3.0.1) verlangt `cryptography` ≥ 49, dazu pyOpenSSL, pyasn1 und
+  `cbor2` mit C-Erweiterung ([ADR-0015](../../adr/0015-zweiter-faktor-mit-sicherheitsschluessel.md)).
+- **Neu im Image des web-api und im App-Image:** `cryptography` (Rust und OpenSSL), `cffi`,
+  `pycparser`, `fido2`. Das App-Image hat `cffi` schon über yfinance. `cryptography` besteht die
+  Prüfung ohne AVX bereits im Image von depot-gateway.
+- `make lock`, dann `make check-j4125`. Die Prüfung des App-Image (`check_imports.py`) importiert
+  jede native Erweiterung von selbst; Schritt 3 rechnet zusätzlich eine Prüfung mit ES256 (P-256)
+  und Ed25519 wie bei einer Anmeldung.
+- import-linter: Nur `va_web_api.adapters.webauthn` importiert `fido2` (wie `python-fints` in
+  depot-gateway).
+- Vor dem Paket die Versionen erneut prüfen (PyPI), die Angaben hier sind vom 17.12.2026.
+
+### Frontend und CSP
+
+- Im Browser reicht `navigator.credentials.create()` und `.get()`. Kein Paket aus dem Netz, keine
+  neue Ausnahme in der CSP (`connect-src 'self'` genügt, der Schlüssel spricht mit dem Browser,
+  nicht mit dem Netz). `Permissions-Policy` erlaubt WebAuthn für die eigene Herkunft schon von
+  sich aus.
+- Die Umwandlung zwischen JSON (base64url) und `ArrayBuffer` macht eine kleine eigene Hilfsdatei.
+  `PublicKeyCredential.parseCreationOptionsFromJSON()` und `toJSON()` (WebAuthn Level 3) können
+  noch nicht alle Browser.
+- Safari verlangt für WebAuthn in der Regel eine Nutzeraktion. Deshalb startet ein Klick („Mit
+  Sicherheitsschlüssel bestätigen“) die Abfrage, nicht das Laden der Seite.
+- Der Code liegt nur in Seiten, die nachladen (Anmelden, Konto, Nutzer). Das Start-Bundle bleibt
+  gleich.
+
+### Datenbank, API und Migration
+
+- Nichts wird gelöscht oder geändert: Registrieren, Umbenennen, Widerrufen, Benutzen sind neue
+  Zeilen. Keine neue Ausnahme in `MUTABLE_TABLES`, keine Spalte, die ein `UPDATE` bräuchte. Jede
+  neue Tabelle bekommt `protect_table()`.
+- Die API ändert sich nur additiv: neue Endpunkte, neue optionale Felder, eine neue Antwort 200 an
+  `POST /auth/login`. `make api-breaking` (oasdiff) muss das im Paket bestätigen; eine neue
+  Erfolgsantwort gilt dort als Info, nicht als Bruch. Snapshot und Client im selben Commit
+  (`make ui-api`).
+- **Migration:** die nächste freie Nummer, vorher mit den anderen Sessions abstimmen (0044 hat
+  D9.6, Track F nimmt ab 0045). Hier ist keine Nummer reserviert.
+
+## Anforderungen
+
+| ID | Prio | Anforderung |
+|---|---|---|
+| MFA-01 | Muss | Ein Konto registriert einen oder mehrere Sicherheitsschlüssel (WebAuthn), jeden mit Bezeichnung, höchstens 10 aktive. Derselbe Schlüssel nur einmal (`excludeCredentials`, eindeutige Credential-ID über alle Konten). |
+| MFA-02 | Muss | Hat ein Konto mindestens einen aktiven Schlüssel, braucht die Anmeldung nach dem Passwort einen davon oder einen Wiederherstellungscode. Vorher gibt es keine Sitzung. |
+| MFA-03 | Muss | Pflicht je Rolle über `WEB_API_SECOND_FACTOR` (`optional`, `admins`, `all`). Ein Konto mit Pflicht ohne Schlüssel darf nach der Anmeldung nur sein Konto bearbeiten (wie das Einmal-Passwort, D1.4), bis ein Schlüssel registriert ist. |
+| MFA-04 | Muss | Wiederherstellungscodes: zehn je Satz, je 16 Zeichen Base32 (80 Bit), gespeichert nur als SHA-256, jeder einmal. Ein neuer Satz ersetzt den alten. Codes gelten nur, solange ein Schlüssel aktiv ist. |
+| MFA-05 | Muss | Den ersten Schlüssel registriert nur, wer das aktuelle Passwort eingibt. Jeder weitere Schlüssel, das Entfernen und neue Codes brauchen eine frische Bestätigung mit einem Schlüssel oder Code in dieser Sitzung (höchstens 10 Minuten alt). |
+| MFA-06 | Muss | Fehlversuche im zweiten Schritt zählen für die Sperre wie falsche Passwörter (je Konto und IP, 5 in 15 Minuten). Ein richtiges Passwort allein ist kein Erfolg und setzt den Zähler nicht zurück. |
+| MFA-07 | Muss | Reset durch einen Admin im UI (nicht am eigenen Konto) und per Kommando im Container: Alle Schlüssel und Codes des Kontos werden widerrufen, alle seine Sitzungen beendet. |
+| MFA-08 | Muss | Prüfprotokoll: wer wann welchen Schlüssel registriert, umbenannt oder entfernt, Codes erzeugt oder benutzt, zurückgesetzt hat, und Auffälligkeiten (Zähler). Der Nutzer sieht das eigene, Admins den Status je Konto. |
+| MFA-09 | Muss | Fail closed: Ohne RP-ID oder ohne Bibliothek meldet sich ein Konto mit Schlüssel nicht an (503), nie ohne zweiten Faktor. Pflicht ohne RP-ID verhindert den Start des web-api. |
+| MFA-10 | Muss | Keine Codes, Tickets, Challenges oder Antworten des Schlüssels in Logs und Traces. Der Export enthält Schlüssel und Protokoll ohne öffentliche Schlüssel und Hashes; das Löschkommando umfasst alle neuen Tabellen. |
+| MFA-11 | Muss | Signaturzähler: Meldet ein Schlüssel einen Zähler über 0, der nicht größer ist als der zuletzt gesehene, wird die Anmeldung abgelehnt, der Schlüssel widerrufen (Grund `clone_suspected`) und das als „möglicherweise kopiert“ protokolliert. Weiter geht es mit einem anderen Schlüssel oder einem Code. |
+| MFA-12 | Soll | Sicherheitsmeldung per Mail an die bestätigte Adresse: Schlüssel hinzugefügt oder entfernt, Code benutzt, Reset. |
+| MFA-13 | Soll | Mit dem ersten Schlüssel, beim Entfernen eines Schlüssels und beim Reset enden alle anderen Sitzungen des Kontos. |
+| MFA-14 | Kann | Anmeldung ohne Passwort mit Passkey (auffindbarer Schlüssel mit PIN). Eigenes ADR. |
+| MFA-15 | Kann | TOTP als weiterer Faktor. Nicht geplant (siehe Optionen). |
+
+## Abläufe
+
+### Anmelden
+
+1. `POST /api/v1/auth/login` mit Name und Passwort, wie heute.
+2. Das web-api prüft Sperre, Passwort und Status wie heute. Ein Konto ohne aktiven Schlüssel
+   bekommt seine Sitzung wie bisher (204 mit Cookie).
+3. Ein Konto mit Schlüssel bekommt **kein** Sitzungs-Cookie, sondern ein Anmelde-Ticket: 256 Bit im
+   Cookie `__Host-va_login` (`HttpOnly`, `Secure`, `SameSite=Strict`, Pfad `/`, 5 Minuten; lokal
+   `va_login`), in der Datenbank sein SHA-256 mit einer Challenge von 32 Byte. `login_event`
+   bekommt `second_factor_pending`. Antwort 200 mit den Optionen für `navigator.credentials.get`:
+   `challenge`, `rpId`, `allowCredentials` (die aktiven Schlüssel des Kontos mit Transporten),
+   `userVerification: discouraged`, `timeout` 120 s, `hints: ["security-key"]`.
+4. Das UI zeigt „YubiKey einstecken und berühren“; ein Klick startet die Abfrage im Browser.
+5. `POST /api/v1/auth/login/second-factor` mit der Antwort des Schlüssels (oder einem
+   Wiederherstellungscode), das Ticket kommt als Cookie mit.
+6. Das web-api prüft die Sperre, dann das Ticket (bekannt, nicht abgelaufen, nicht benutzt) und
+   vermerkt es als benutzt (Primärschlüssel, auch bei gleichzeitigen Anfragen nur einmal). Dann die
+   Antwort: Typ `webauthn.get`, Challenge, Herkunft aus der Liste, Hash der RP-ID, Flag „Nutzer
+   anwesend“, Schlüssel gehört dem Konto des Tickets und ist nicht widerrufen, Signatur, Zähler.
+7. Erfolg: Nutzung in `webauthn_assertion`, Sitzung wie heute, dazu `session_verification`
+   (Methode `webauthn`), `login_event` `ok`. Antwort 204 mit Sitzungs-Cookie, das Ticket-Cookie
+   wird gelöscht.
+8. Fehlschlag: `login_event` `wrong_second_factor` bzw. `wrong_recovery_code`, Antwort 401. Das
+   Ticket ist verbraucht, das UI geht zurück zum Passwort. Unbekanntes oder abgelaufenes Ticket:
+   401 „Anmeldung abgelaufen“, ohne Fehlversuch. Bricht der Nutzer im Browser ab, geht keine Anfrage
+   raus; er kann es mit demselben Ticket erneut versuchen.
+
+Ob ein Konto einen Schlüssel hat, erfährt nur, wer das richtige Passwort kennt. Name und Passwort
+falsch sieht aus wie heute.
+
+### Schlüssel registrieren
+
+1. Konto → „YubiKey hinzufügen“, Bezeichnung (etwa „YubiKey blau“, „Ersatz im Schrank“).
+2. `POST /me/second-factor/keys/options`: beim ersten Schlüssel mit dem aktuellen Passwort (falsch
+   zählt wie beim Passwort ändern, nur je Konto), sonst mit frischer Bestätigung (ohne sie 428,
+   das UI holt sie und versucht es erneut). Antwort: Optionen für `navigator.credentials.create`
+   mit `rp` (RP-ID, Name „Value-Analyzer“), `user` (zufälliges Handle des Kontos mit 32 Byte, Name,
+   Anzeigename), `challenge`, `pubKeyCredParams` ES256 (−7) und EdDSA (−8), `excludeCredentials`
+   (alle aktiven), `authenticatorSelection` (`cross-platform`, `residentKey: discouraged`,
+   `userVerification: discouraged`), `attestation: none`, `hints: ["security-key"]`, `timeout`
+   120 s, dazu die ID der Challenge (an diese Sitzung gebunden, 5 Minuten, einmal).
+3. Der Browser fragt nach dem Schlüssel, der Nutzer berührt ihn.
+4. `POST /me/second-factor/keys` mit ID der Challenge, Bezeichnung und Antwort. Geprüft: Typ
+   `webauthn.create`, Challenge dieser Sitzung, Herkunft, Hash der RP-ID, Flag „Nutzer anwesend“,
+   Format `none`, erlaubter Algorithmus, Credential-ID noch nirgends registriert. Gespeichert:
+   Credential-ID, öffentlicher Schlüssel (COSE), Algorithmus, Zähler, AAGUID (falls geliefert,
+   nur zur Anzeige), Transporte. Antwort 201.
+5. Beim ersten Schlüssel enden alle anderen Sitzungen des Kontos (MFA-13); diese Sitzung gilt als
+   bestätigt. Das UI erzeugt gleich danach die Wiederherstellungscodes und empfiehlt einen
+   Ersatzschlüssel. Ein Schlüssel genügt (entschieden 17.12.2026); ohne zweiten sind die Codes
+   der einzige Weg zurück ohne Admin, das UI sagt das so.
+
+### Frische Bestätigung
+
+Für Änderungen am zweiten Faktor (MFA-05). `POST /me/second-factor/confirm/options` liefert
+Optionen wie bei der Anmeldung (Challenge an die Sitzung gebunden), `POST /me/second-factor/confirm`
+prüft die Antwort oder einen Code und schreibt `session_verification`. Sie gilt 10 Minuten
+(`CONFIRM_WINDOW`). Die Anmeldung selbst zählt als Bestätigung.
+
+### Entfernen, umbenennen, Codes
+
+- **Umbenennen:** neue Zeile in `webauthn_credential_label`, ohne Bestätigung.
+- **Entfernen** (frische Bestätigung): Widerruf mit Grund `user`, alle anderen Sitzungen enden.
+  Den letzten Schlüssel entfernt nur, wer keine Pflicht hat (sonst 409); dann ist der zweite
+  Faktor aus, und der Satz Codes wird mit widerrufen.
+- **Neue Codes** (frische Bestätigung): Die Codes entstehen im Browser (`crypto.getRandomValues`),
+  wie das Einmal-Passwort seit D1.4: Der Server schickt kein Geheimnis zurück. Er prüft Anzahl,
+  Format und Eindeutigkeit und speichert nur SHA-256. Das UI zeigt sie einmal, zum Kopieren,
+  Herunterladen als Textdatei und Drucken.
+
+### Pflicht und Einrichtung
+
+- `optional`: Jeder kann einen Schlüssel einrichten, niemand muss.
+- `admins`: Admins müssen, Nutzer können. `all`: alle müssen.
+- Ein Konto mit Pflicht ohne aktiven Schlüssel ist nach der Anmeldung im Zustand „Einrichtung
+  nötig“ (`must_enroll_second_factor` in `GET /me`): Alle Endpunkte außer `/me` antworten 403, der
+  WebSocket nimmt nichts an, das UI führt zum Konto. Nach dem Einmal-Passwort kommt erst das neue
+  Passwort, dann der Schlüssel.
+- Der erste Schlüssel eines Kontos braucht nur das Passwort. Wer das Passwort eines noch nicht
+  eingerichteten Kontos kennt, könnte seinen eigenen Schlüssel registrieren. Abhilfe: neue Konten
+  starten mit Einmal-Passwort, die Sicherheitsmeldung (MFA-12) geht an die bestätigte Adresse, und
+  der Admin richtet sein Konto gleich nach `create-user` ein (entschieden, Frage 9).
+
+### Wiederherstellen
+
+| Fall | Weg |
+|---|---|
+| Ein Schlüssel verloren, ein zweiter da | Mit dem zweiten anmelden, den verlorenen entfernen. |
+| Alle Schlüssel weg, Codes da | Passwort, dann „Wiederherstellungscode verwenden“. Die Sitzung gilt als bestätigt (Methode `recovery_code`); das UI führt zu „Schlüssel entfernen, neuen registrieren, neue Codes“. |
+| Schlüssel und Codes weg | Ein Admin setzt im UI zurück (nicht am eigenen Konto). Hat die Person auch das Passwort vergessen, setzt er zusätzlich ein Einmal-Passwort. |
+| Der einzige Admin ist ausgesperrt | Kommando im Container: `docker compose exec web-api python -m va_web_api.admin reset-second-factor <name> --by <name> --yes`. Wer die NAS verwaltet, ist die letzte Instanz (NUT-03). |
+
+Kein Reset per Link in einer Mail: Das Postfach wäre sonst der schwächste Faktor.
+
+### Sitzungen
+
+- `GET /me/sessions` zeigt je Sitzung, womit sie angemeldet wurde (Passwort, Schlüssel, Code).
+- Eine Sitzung gibt es nur nach vollständiger Anmeldung; WebSocket, Topics und Widerruf bleiben wie
+  seit D1.3.
+- Wird die Pflicht später eingeschaltet, sind Konten ohne Schlüssel bei der nächsten Anfrage im
+  Zustand „Einrichtung nötig“.
+
+## Sperren und Grenzen
+
+| Regel | Wert |
+|---|---|
+| Ticket der Anmeldung | 5 Minuten, einmal; ein Fehlversuch verbraucht es |
+| Challenge für Registrieren und Bestätigen | 5 Minuten, einmal, an die Sitzung gebunden; höchstens 20 je Konto und Stunde (429) |
+| Fehlversuche | `wrong_second_factor` und `wrong_recovery_code` zählen in `FAILURE_REASONS` wie `wrong_password` |
+| Kein Erfolg | `second_factor_pending` ist weder Erfolg noch Fehlversuch; `ok` erst nach dem zweiten Schritt |
+| Sperre im zweiten Schritt | dieselbe Prüfung wie beim Passwort, vor der Prüfung der Antwort |
+| Aktive Schlüssel je Konto | höchstens 10 (422) |
+| Frische Bestätigung | 10 Minuten |
+| Zeitlimit im Browser | 120 s |
+
+Wer das Passwort kennt, kann mit fünf falschen zweiten Schritten das Konto für 15 Minuten sperren.
+Das gilt mit falschen Passwörtern schon heute und bleibt so.
+
+## Datenmodell
+
+Alles im Schema `identity`, Besitzer web-api, Rolle `va_identity`, jede Tabelle mit
+`protect_table()`, nur anfügen. Fremdschlüssel nur innerhalb von `identity`.
+
+| Tabelle | Inhalt | Schreibweise |
+|---|---|---|
+| `webauthn_user` | user_id (Schlüssel), handle (32 Byte zufällig, eindeutig), created_at | einmal je Konto, beim ersten Registrieren |
+| `webauthn_credential` | id, user_id, credential_id (Bytes, eindeutig), public_key (COSE), algorithm, sign_count bei der Registrierung, aaguid, transports, created_at | anfügen |
+| `webauthn_credential_label` | credential (id), label, at | anfügen, gültig die jüngste |
+| `webauthn_credential_revocation` | credential (id, Schlüssel), reason (`user`, `admin`, `cli`, `clone_suspected`), by_user_id, at | einmal je Schlüssel |
+| `webauthn_assertion` | id, credential, sign_count, purpose (`login`, `confirm`), at | anfügen; höchster Zähler und „zuletzt benutzt“ daraus |
+| `webauthn_challenge` | id, purpose (`login`, `register`, `confirm`), user_id, ticket_hash (bei `login`) oder session_hash (sonst), challenge, expires_at, created_at | anfügen |
+| `webauthn_challenge_used` | challenge (id, Schlüssel), ok, at | einmal je Challenge |
+| `recovery_code_set` | id, user_id, created_at | anfügen, gültig der jüngste nicht widerrufene |
+| `recovery_code_set_revocation` | set (id, Schlüssel), reason (`replaced`, `last_key_removed`, `admin`, `cli`), at | einmal je Satz |
+| `recovery_code` | id, set_id, code_hash (SHA-256, eindeutig) | anfügen, zehn je Satz |
+| `recovery_code_used` | code (id, Schlüssel), at | einmal je Code |
+| `session_verification` | id, session (id_hash), method (`password`, `webauthn`, `recovery_code`), credential, at | anfügen |
+| `second_factor_event` | id, user_id, action, credential, actor_user_id, actor_name (beim Kommando `--by`), via (`self`, `admin`, `cli`), at | anfügen, das Prüfprotokoll |
+
+`login_event` bekommt die Gründe `second_factor_pending`, `wrong_second_factor` und
+`wrong_recovery_code` (Check-Constraint neu, keine neue Spalte). Aktionen in `second_factor_event`:
+`key_added`, `key_renamed`, `key_revoked`, `recovery_codes_created`, `recovery_code_used`, `reset`,
+`sign_count_regression`.
+
+Ein Schlüssel ist aktiv, wenn er keinen Widerruf hat. Der zweite Faktor ist an, wenn das Konto
+mindestens einen aktiven Schlüssel hat. Der Reset schreibt je Schlüssel einen Widerruf, einen
+Widerruf des Satzes, ein Ereignis und widerruft die Sitzungen, alles in einer Transaktion.
+
+Die Challenge selbst ist kein Geheimnis (ohne den privaten Schlüssel wertlos) und steht roh in
+der Tabelle; das Ticket nur als SHA-256 wie die Sitzungs-ID.
+
+## API
+
+| Methode und Pfad | Zweck | Rolle |
+|---|---|---|
+| `POST /api/v1/auth/login` | wie heute; mit Schlüssel 200 `LoginChallenge` (Optionen, Methoden) und Ticket-Cookie statt 204 | – |
+| `POST /api/v1/auth/login/second-factor` | zweiter Schritt: Antwort des Schlüssels oder Code; 204 mit Sitzungs-Cookie, 401, 429, 503 | – (Ticket) |
+| `GET /api/v1/me/second-factor` | Status: Pflicht, Schlüssel (Bezeichnung, registriert, zuletzt benutzt, Transporte), Codes übrig, Bestätigung gültig bis, Protokoll | angemeldet, auch bei „Einrichtung nötig“ |
+| `POST /api/v1/me/second-factor/confirm/options`, `POST …/confirm` | frische Bestätigung | angemeldet |
+| `POST /api/v1/me/second-factor/keys/options` | Optionen zum Registrieren; erster Schlüssel mit Passwort, sonst 428 ohne frische Bestätigung | angemeldet |
+| `POST /api/v1/me/second-factor/keys` | Schlüssel speichern, 201 | angemeldet |
+| `PUT /api/v1/me/second-factor/keys/{key_id}` | umbenennen | angemeldet |
+| `POST /api/v1/me/second-factor/keys/{key_id}/revoke` | entfernen (frische Bestätigung; der letzte nur ohne Pflicht, sonst 409) | angemeldet |
+| `POST /api/v1/me/second-factor/recovery-codes` | neuen Satz speichern (frische Bestätigung, nur mit aktivem Schlüssel) | angemeldet |
+| `GET /api/v1/admin/users` | zusätzlich je Konto `second_factor`: Pflicht, Anzahl Schlüssel, Codes übrig, zuletzt benutzt | Admin |
+| `POST /api/v1/admin/users/{id}/reset-second-factor` | Reset (nicht am eigenen Konto, sonst 409 wie beim Einmal-Passwort) | Admin |
+
+- Fremder Schlüssel: 404. Keine RP-ID: 503 an allen neuen Endpunkten und beim Anmelden eines Kontos
+  mit Schlüssel.
+- `GET /me` und `GET /auth/session` bekommen die optionalen Felder `second_factor_required` und
+  `must_enroll_second_factor`; `GET /me/sessions` je Sitzung `method`.
+- Optionen und Antworten als Modelle nach WebAuthn Level 3 (`PublicKeyCredentialCreationOptionsJSON`
+  usw., Bytes als base64url), damit der Client typisiert bleibt.
+- Rechte: `POST /auth/login/second-factor` kommt in `OPEN`, der Reset in `ADMIN_ONLY`
+  (`services/web-api/tests/test_authz.py`); `/me/second-factor/*` braucht wie `/me` eine echte
+  Sitzung. Alle Pfade liegen unter `PASSWORD_PATHS`: Ein 422 wiederholt keinen Code.
+- `/me/export` bekommt `second_factor`: Schlüssel (Bezeichnung, Daten, Transporte, Widerruf),
+  Sätze mit Anzahl benutzt, Protokoll. Ohne öffentliche Schlüssel, Credential-IDs, Hashes und
+  Challenges.
+
+## Oberfläche
+
+- **Anmelden** (`/login`): Nach dem Passwort der zweite Schritt in derselben Seite: Text „YubiKey
+  einstecken und berühren“, Knopf „Mit Sicherheitsschlüssel bestätigen“, Link „Wiederherstellungscode
+  verwenden“ (Feld mit Format `XXXX-XXXX-XXXX-XXXX`), „Abbrechen“ zurück zum Passwort. Meldungen:
+  abgebrochen oder Zeit abgelaufen (`NotAllowedError`), falscher Schlüssel, Anmeldung abgelaufen,
+  gesperrt, nicht erreichbar, „Diese Adresse unterstützt keinen Sicherheitsschlüssel, bitte über
+  https://<name> anmelden“ (`SecurityError` oder kein sicherer Kontext).
+- **Konto** (`/account`): Bereich „Sicherheitsschlüssel“ mit Liste (Bezeichnung, registriert,
+  zuletzt benutzt), „YubiKey hinzufügen“ (Dialog mit Bezeichnung, beim ersten Schlüssel mit
+  Passwort), „Umbenennen“, „Entfernen“ mit Rückfrage; Bereich „Wiederherstellungscodes“ (übrig,
+  „Neue Codes erzeugen“, Anzeige einmalig mit Kopieren, Herunterladen und Drucken); Protokoll der
+  letzten Änderungen; die Sitzungen mit Anmeldeweg. Bei „Einrichtung nötig“ steht der Bereich oben
+  mit einer Erklärung.
+- **Nutzer** (`/admin/users`): Spalte „Zweiter Faktor“ (aus, Pflicht nicht eingerichtet, Anzahl
+  Schlüssel und Codes), Aktion „Zweiten Faktor zurücksetzen“ mit Rückfrage, nicht am eigenen Konto.
+- `AuthStore` und Guards: `must_enroll_second_factor` behandelt wie `must_change_password` (Ziel
+  `/account`, kein WebSocket).
+- Texte in `shared/auth/controls.ts`, Begriffe im Glossar („Sicherheitsschlüssel“, „Zweiter
+  Faktor“, „Wiederherstellungscode“), Gestaltung nach dem
+  [Styleguide](../styleguide.md) (Dialoge und Rückfragen aus `shared/ui/`).
+- Hilfsdatei `shared/auth/webauthn.ts`: Prüfung auf `PublicKeyCredential` und `isSecureContext`,
+  Umwandlung JSON ↔ Optionen und Antwort, Zuordnung der Fehler zu Meldungen.
+
+## Kommandos und Werkzeuge ohne Browser
+
+- `python -m va_web_api.admin second-factor-status <name>`: Pflicht, Anzahl Schlüssel mit
+  Bezeichnung und „zuletzt benutzt“, Codes übrig. Nichts Geheimes.
+- `python -m va_web_api.admin reset-second-factor <name> --by <admin> --yes`: Reset wie im UI, auch
+  am eigenen Konto; im Container des web-api (Rolle `va_identity` genügt, es wird nur angefügt).
+  Ohne `--yes` passiert nichts. Exit-Code wie `erase-user`.
+- `create-user` bleibt: Ein neuer Admin richtet bei der ersten Anmeldung seinen Schlüssel ein.
+- `erase-user` löscht auch die neuen Tabellen (Reihenfolge der Fremdschlüssel in
+  `identity_erasure.py`).
+- **Dienste** sprechen über NATS mit eigenen Nutzern und Signaturen (D1.5, D10.1), nicht über die
+  Anmeldung. Sie sind nicht betroffen.
+- **Skripte gegen die API** (`docker/e2e_run.py`, `tests/e2e`, `make local-check`, Swagger am
+  web-api): Sie melden sich mit einem Konto ohne Schlüssel an. Der E2E-Stack läuft deshalb mit
+  `optional`; der Admin `e2e-admin` bleibt ohne Schlüssel. Auf der NAS heißt das: Mit `admins`
+  meldet sich kein Skript mehr als Admin an. API-Tokens sind nicht Teil dieses Plans.
+- `make api` (ohne NATS) nutzt denselben Code und dieselben Einstellungen.
+
+## Protokoll, Export, Löschen und Logs
+
+- Jede Änderung am zweiten Faktor schreibt in derselben Transaktion eine Zeile in
+  `second_factor_event`: wer (Konto, Admin oder `--by` beim Kommando), was, welcher Schlüssel,
+  wann.
+- `login_event` hält jeden Versuch fest, wie heute ohne Geheimnisse.
+- Logs: nie Codes, Tickets, Challenges, Credential-IDs oder Antworten des Schlüssels.
+  `va_platform.redaction` schwärzt zusätzlich alles im Format eines Wiederherstellungscodes; ein
+  Test meldet sich mit Code an und sucht ihn in allen Logs.
+- Export und Löschkommando siehe [API](#api) und
+  [Kommandos](#kommandos-und-werkzeuge-ohne-browser).
+- Das Backup enthält nur öffentliche Schlüssel und Hashes; die `.env` bekommt kein neues
+  Geheimnis.
+
+## Einstellungen
+
+| Setting | Standard | Bedeutung |
+|---|---|---|
+| `WEB_API_WEBAUTHN_RP_ID` | leer | RP-ID, auf der NAS `<name>`; leer heißt: kein zweiter Faktor. In Compose aus `UI_RP_ID`. |
+| `WEB_API_WEBAUTHN_RP_NAME` | `Value-Analyzer` | Name im Dialog des Browsers |
+| `WEB_API_SECOND_FACTOR` | `optional` | `optional`, `admins` oder `all`. In Compose aus `SECOND_FACTOR`. |
+| `WEB_API_ALLOWED_ORIGINS` | (besteht) | erlaubte Herkunft; mit RP-ID muss mindestens eine Origin mit diesem Host darin stehen |
+
+Prüfung beim Start: Pflicht ohne RP-ID oder RP-ID ohne passende Origin → das web-api startet nicht,
+die Meldung nennt die Variable. Die RP-ID wird bewusst nicht aus `UI_ORIGINS` abgeleitet: Eine
+stille Änderung machte alle Schlüssel ungültig.
+
+| Umgebung | RP-ID | Origins | Pflicht |
+|---|---|---|---|
+| NAS | `<name>` | `https://<name>` | `admins` (entschieden 17.12.2026), bis zur Abnahme `optional` |
+| lokal (`docker-compose.local.yml`) | `localhost` | `http://localhost:8080`, `http://127.0.0.1:8080` | `optional` |
+| E2E (`docker/e2e.env`) | `localhost` | `http://localhost:18080`, `http://127.0.0.1:18080` | `optional` |
+
+Lokal und im E2E-Stack nennt die Liste beide Adressen: Ist sie gesetzt, lässt
+`va_web_api.security.origin_allowed` schreibende Anfragen nur von genau diesen Origins zu, ohne
+Liste vergleicht es mit dem `Host`. Der Schlüssel selbst geht nur über `localhost`.
+
+## Tests
+
+- **Unit, Domäne:** Pflicht je Rolle, „Einrichtung nötig“, Fenster der Bestätigung, Format und
+  Hash der Codes, Ablauf und einmalige Nutzung von Ticket und Challenge, neue Gründe der Sperre
+  („richtiges Passwort setzt nicht zurück“).
+- **Unit, Adapter, mit nachgebildetem Schlüssel:** `SoftAuthenticator` in den Tests des web-api
+  (mit `cryptography`: P-256 und Ed25519, baut `attestationObject` im Format `none`,
+  `authenticatorData` mit Flags und Zähler, `clientDataJSON`, signiert). Fälle: gültig (ES256,
+  EdDSA), falsche Herkunft, falsche RP-ID, falsche oder wiederverwendete Challenge, Typ `create`
+  statt `get`, Flag „anwesend“ fehlt, Zähler zurück, widerrufener oder fremder Schlüssel,
+  Credential-ID schon registriert, Algorithmus nicht erlaubt.
+- **Store:** `identity/memory.py` und Postgres mit denselben Tests.
+- **DB** (`tests/db/`): neue Tabellen mit Löschschutz (`test_protection.py`), `va_read` und
+  `va_app` lesen sie nicht (die Liste aller Tabellen in `identity` in
+  `tests/db/web_api/test_identity_db.py` ergänzen), einmalige Nutzung über den Primärschlüssel
+  auch bei gleichzeitigen Transaktionen, `erase_user` erfasst jede Tabelle, Migration nur additiv
+  (`alembic check`).
+- **API:** ganzer Ablauf über den `TestClient` mit `SoftAuthenticator`: Anmeldung mit und ohne
+  Schlüssel, Attribute des Ticket-Cookies, Code statt Schlüssel, Ticket abgelaufen, doppelt oder
+  fremd, Sperre, fail closed (503), „Einrichtung nötig“ (403 überall außer `/me`, WebSocket
+  abgelehnt), Registrieren mit Passwort und mit Bestätigung (428), Entfernen des letzten mit
+  Pflicht (409), andere Sitzungen enden, Reset durch Admin, Export ohne Geheimnisse, Tabellen in
+  `test_authz.py`, 422 ohne Eingabe, Log-Filter.
+- **Kommando:** `second-factor-status`, `reset-second-factor` mit und ohne `--yes`.
+- **OpenAPI:** Snapshot, Client (`make ui-api`), `make api-breaking`.
+- **Frontend (Unit):** `webauthn.ts` (Umwandlung, Fehler), zweiter Schritt der Anmeldung, Bereich
+  im Konto, Spalte in der Nutzerverwaltung, Guard bei „Einrichtung nötig“; `navigator.credentials`
+  nachgebildet.
+- **E2E (Playwright, Chromium):** virtueller Schlüssel über das DevTools-Protokoll
+  (`WebAuthn.enable`, `WebAuthn.addVirtualAuthenticator` mit `ctap2`, `usb`, Anwesenheit
+  automatisch) gegen `http://localhost:18080`. Ablauf: Admin legt ein Konto an, Nutzer setzt sein
+  Passwort, registriert einen Schlüssel, erzeugt Codes, meldet sich ab, mit Schlüssel an, mit Code
+  an; ein zweiter virtueller Schlüssel wird abgelehnt; der Admin setzt zurück, die Anmeldung geht
+  wieder nur mit Passwort. Die Konsole bleibt leer (CSP).
+- **J4125:** `make check-j4125` (App-Image mit `cryptography`, Rechnung mit ES256 und Ed25519).
+- **Abnahme (User, D11.6):** echter YubiKey am Rechner (Chrome, Firefox, USB), am Handy (NFC oder
+  USB-C), Ersatzschlüssel, Code, Reset per UI und per Kommando, Anmeldung über eine zweite Adresse
+  scheitert verständlich.
+
+## Rollout auf der NAS
+
+Die NAS bekommt eine [Erstinstallation](../betrieb-synology.md#erstinstallation); sie muss nicht
+auf D11 warten.
+
+- **Kommt D11 vor der Erstinstallation:** „Bereitlegen“ bekommt den endgültigen Namen des UI und
+  je Admin einen YubiKey, besser zwei. In die `.env`: `UI_RP_ID=<name>` und `SECOND_FACTOR=admins`
+  (oder zunächst `optional`). Nach `create-user --admin` und der ersten Anmeldung führt das UI zum
+  Schlüssel: ersten registrieren, falls vorhanden den Ersatzschlüssel, Codes ausdrucken und
+  getrennt von den Schlüsseln aufbewahren. Probe: abmelden, mit Schlüssel anmelden;
+  `docker compose exec web-api python -m va_web_api.admin second-factor-status <name>`.
+- **Kommt D11 danach:** `make pull`, die beiden Werte in die `.env`, `make up` (`migrate` legt die
+  Tabellen an). Mit `admins` führt die nächste Anmeldung jedes Admins zur Einrichtung. Empfohlen:
+  erst `optional`, Schlüssel einrichten und prüfen, dann `admins`.
+- **Vor dem Deployment** `make check-j4125` (die CI tut es bei jedem Push).
+- **Runbook** bekommt: Zeilen in „Die `.env` auf einen Blick“, „Zweiter Faktor einrichten“, „Name des
+  UI ändern“ (alle Schlüssel neu, vorher Codes bereithalten oder per Kommando zurücksetzen), „Reset“
+  und unter Störungen „Der Browser bietet den Schlüssel nicht an“ (Adresse `https://<name>`?
+  Zertifikat ohne Fehler? RP-ID gleich dem Namen?).
+- **Backup:** nichts Neues; eine Wiederherstellung bringt die Schlüssel mit.
+
+## Arbeitspakete
+
+Im Format der [Roadmap](../roadmap.md), Track D. Reihenfolge D11.1 → D11.2 → D11.3 und D11.4
+(parallel möglich) → D11.5 → D11.6. Berührt nur `identity`, Auth-Router, Konto und Nutzerverwaltung;
+Überschneidung mit anderen Paketen nur bei Migrationsnummer, OpenAPI-Snapshot und Roadmap. Zyklus
+wie immer ([Implementierungsplan](../implementierungsplan.md#der-zyklus-test--implementierung--grün--review)),
+🔒 heißt `/security-review` ist Pflicht.
+
+- [ ] D11 Zweiter Faktor mit YubiKey (WebAuthn) 🔒 (Entwurf 17.12.2026, noch nicht geschnitten)
+  - [x] D11.0 Entscheidung (du): ADR-0015 angenommen, offene Fragen 1 bis 9 entschieden
+        (17.12.2026: Pflicht für Admins, ein Schlüssel genügt, sonst die Empfehlungen)
+  - [ ] D11.1 Domäne, Datenmodell, Adapter `fido2`, J4125-Prüfung 🔒
+  - [ ] D11.2 Anmeldung in zwei Schritten, Schlüssel und Codes verwalten (API) 🔒
+  - [ ] D11.3 Admin: Status und Reset im UI und per Kommando, Runbook 🔒
+  - [ ] D11.4 Oberfläche: zweiter Schritt, Konto, Nutzerverwaltung, E2E mit virtuellem Schlüssel
+  - [ ] D11.5 Sicherheitsmeldungen per Mail (Soll, MFA-12)
+  - [ ] D11.6 Abnahme mit echtem YubiKey (du, NAS oder lokal)
+
+**D11.1 Domäne, Datenmodell, Adapter 🔒** (MFA-01, 04, 09, 10, 11)
+- **Test:** Domäne und Adapter mit `SoftAuthenticator` (siehe [Tests](#tests)); DB: Tabellen mit
+  Löschschutz, Rechte, einmalige Nutzung, `erase_user`; Settings und Prüfung beim Start.
+- **Implementierung:** Migration (nächste freie Nummer, vorher abstimmen), Modelle in
+  `identity_models.py`, Port in `identity/ports.py` (Verifier und Store-Erweiterung),
+  `identity/memory.py`, Postgres-Store, Adapter `adapters/webauthn.py` mit `Fido2Server` und eigener
+  Prüfung der Herkunft, import-linter-Vertrag, `fido2` in `services/web-api/pyproject.toml`,
+  `make lock`, Rechnung in `docker/j4125-check/check_imports.py`, `identity_erasure.py`.
+- **Review:** `/code-review high`, `/security-review`.
+- **NAS:** nichts (`migrate` legt die Tabellen an, ohne RP-ID bleibt alles aus).
+
+**D11.2 Anmeldung in zwei Schritten, Verwaltung 🔒** (MFA-02, 03, 05, 06, 07 API, 08, 13)
+- **Test:** API wie unter [Tests](#tests), Sperre mit den neuen Gründen, WebSocket bei „Einrichtung
+  nötig“, Export, Log-Filter, OpenAPI.
+- **Implementierung:** `IdentityService` (Ticket, zweiter Schritt, Registrieren, Bestätigen,
+  Entfernen, Codes, Reset), Router `api/second_factor.py`, Änderungen in `api/auth.py`
+  (`login`, `current_user`, `depot_owner`, `session_admin`), `models.py`, Handshake des WebSocket,
+  Snapshot und Client (`make ui-api`). Compose: `WEB_API_WEBAUTHN_RP_ID` und
+  `WEB_API_SECOND_FACTOR` beim web-api, `.env.example`, `docker/e2e.env`,
+  `docker-compose.local.yml`, `tests/test_compose.py`.
+- **Review:** `/code-review high`, `/security-review`.
+- **NAS:** `.env` um `UI_RP_ID` und `SECOND_FACTOR` ergänzen, sobald der zweite Faktor genutzt
+  werden soll.
+
+**D11.3 Admin und Kommandos 🔒** (MFA-07, 08)
+- **Test:** `GET /admin/users` mit Status, Reset (nicht am eigenen Konto, Sitzungen enden,
+  Protokoll mit Admin), Kommandos `second-factor-status` und `reset-second-factor`.
+- **Implementierung:** `api/admin.py`, `va_web_api.admin`, Runbook (siehe
+  [Rollout](#rollout-auf-der-nas)).
+- **Review:** `/code-review high`, `/security-review`.
+
+**D11.4 Oberfläche und E2E**
+- **Test:** Unit-Tests im Frontend, Playwright mit virtuellem Schlüssel, leere Konsole,
+  Start-Bundle unter 500 kB.
+- **Implementierung:** `shared/auth/webauthn.ts`, Anmeldeseite, Konto, Nutzerverwaltung,
+  `AuthStore` und Guards, Glossar, `frontend/e2e/second-factor.spec.ts` gegen `localhost`.
+- **Review:** `/code-review high`.
+
+**D11.5 Sicherheitsmeldungen per Mail** (MFA-12, Soll)
+- **Test:** Event je Ereignis (nur IDs und Art), Mail an die bestätigte Adresse, nichts ohne
+  bestätigte Adresse, `nats.conf` erlaubt es nur web-api und notification.
+- **Implementierung:** privates Event über die Outbox in `identity` (wie die Bestätigungsmail
+  seit D1.6), Contract mit Golden-File, Handler und Template in notification.
+- **Review:** `/code-review high`, `/security-review`.
+- **NAS:** `docker compose restart nats` wegen der geänderten `nats.conf`.
+
+**D11.6 Abnahme (du)**
+- Echter YubiKey wie unter [Tests](#tests), danach auf der NAS die Pflicht für Admins
+  einschalten (`SECOND_FACTOR=admins`).
+
+**Fertig, wenn:** sich ein Admin auf der NAS nur mit Passwort und YubiKey anmeldet, ein verlorener
+Schlüssel sich mit Ersatzschlüssel, Code oder Reset ersetzen lässt und jede Änderung im Protokoll
+steht.
+
+## Offene Fragen
+
+Alle neun am 17.12.2026 entschieden: Pflicht für Admins, ein Schlüssel genügt, sonst die
+Empfehlungen. Sie stehen so in ADR-0015 und in den Abschnitten oben.
+
+| Nr. | Frage | Entscheidung |
+|---|---|---|
+| 1 | Für wen ist der zweite Faktor Pflicht? | ✅ **Entschieden 17.12.2026:** `admins`: Admins müssen, Nutzer können. `all` bleibt möglich, etwa wenn weitere Familienmitglieder Depots mit Bankverbindung haben. |
+| 2 | Wie viele YubiKeys gibt es, welche Modelle (USB-A/USB-C, NFC)? | ✅ **Entschieden 17.12.2026:** zwei, es muss aber auch mit einem gehen. Ein Schlüssel genügt; das UI empfiehlt einen Ersatzschlüssel und sagt, dass ohne ihn nur die Codes oder ein Admin helfen. NFC, wenn am Handy angemeldet wird. |
+| 3 | Nur Sicherheitsschlüssel oder auch Passkeys auf Handy und Rechner (Windows Hello, Touch ID, Passkeys bei Apple oder Google) als zweiter Faktor? | ✅ **Entschieden 17.12.2026:** Das UI lenkt auf Sicherheitsschlüssel, der Server prüft den Hersteller nicht (`attestation: none`). |
+| 4 | PIN am YubiKey zusätzlich verlangen? | ✅ **Entschieden 17.12.2026:** nein. Das Passwort ist der Wissensfaktor, die Berührung reicht. |
+| 5 | Reset durch einen Admin auch im UI oder nur per Kommando? | ✅ **Entschieden 17.12.2026:** beides; im UI nie am eigenen Konto. |
+| 6 | Sicherheitsmeldung per Mail (D11.5)? | ✅ **Entschieden 17.12.2026:** ja. |
+| 7 | Welcher Name und welches Zertifikat gelten endgültig? | ✅ **Entschieden 17.12.2026:** eigene Domain mit Let's Encrypt (Handys brauchen dann keine CA). Den Namen selbst legt der User vor dem ersten Schlüssel fest. |
+| 8 | Wann umsetzen? | ✅ **Entschieden 17.12.2026:** nach D9.6 (auf `main` seit 68c9633) und D10. Die Erstinstallation wartet nicht; auf der NAS zuerst `optional`, nach der Abnahme `admins`. |
+| 9 | Reicht für den ersten Schlüssel das Passwort, oder braucht es einen Einrichtungscode vom Admin? | ✅ **Entschieden 17.12.2026:** Passwort reicht; neue Konten starten mit Einmal-Passwort, dazu die Sicherheitsmeldung. |
+
+## Quellen
+
+- W3C, Web Authentication Level 3: <https://www.w3.org/TR/webauthn-3/>
+- Yubico, WebAuthn für Entwickler: <https://developers.yubico.com/WebAuthn/>
+- python-fido2: <https://github.com/Yubico/python-fido2>, PyPI `fido2` 2.3.0
+- py_webauthn: <https://github.com/duo-labs/py_webauthn>, PyPI `webauthn` 3.0.1
+- Chrome DevTools Protocol, Domain WebAuthn (virtueller Schlüssel):
+  <https://chromedevtools.github.io/devtools-protocol/tot/WebAuthn/>
