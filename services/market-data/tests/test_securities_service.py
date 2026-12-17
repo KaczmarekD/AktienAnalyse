@@ -11,6 +11,7 @@ Die Quellen sind Fakes hinter den Ports; die Abrufe selbst laufen nicht in den T
 
 from __future__ import annotations
 
+from collections.abc import Collection
 from dataclasses import dataclass, field
 from datetime import UTC, date, datetime, timedelta
 
@@ -45,10 +46,17 @@ class FakeCatalog:
 
     hits: dict[str, SecurityHit] = field(default_factory=dict)
     saved: list[tuple[SecurityMaster, tuple[Listing, ...]]] = field(default_factory=list)
+    symbols: dict[str, str] = field(default_factory=dict)  # Symbol -> ISIN
+    symbol_error: Exception | None = None
 
     def find(self, text: str, limit: int) -> list[SecurityHit]:
         found = [h for h in self.hits.values() if text.lower() in h.name.lower()]
         return found[:limit]
+
+    def isins_of(self, symbols: Collection[str]) -> dict[str, str]:
+        if self.symbol_error:
+            raise self.symbol_error
+        return {s: self.symbols[s] for s in symbols if s in self.symbols}
 
     def get(self, isin: str) -> SecurityHit | None:
         return self.hits.get(isin)
@@ -259,6 +267,44 @@ class TestSearch:
         world.text.error = None
         world.text.hits = [_yahoo_hit("EUNL.DE")]
         assert len(service.search("MSCI World")) == 1
+
+
+class TestKnownSymbols:
+    """Yahoo nennt keine ISIN. Kennt market-data das Symbol (Universum oder Listing), bringt der
+    Treffer die ISIN mit und laesst sich hinzufuegen."""
+
+    def test_a_known_symbol_brings_its_isin(self, world):
+        world.catalog.symbols["SAP.DE"] = SAP
+        world.text.hits = [_yahoo_hit("SAP", name="SAP SE"), _yahoo_hit("SAP.DE", name="SAP SE")]
+        hits = world.service().search("SAP")
+        assert [(h.listings[0].symbol, h.isin, h.source) for h in hits] == [
+            ("SAP", None, "yahoo"),
+            ("SAP.DE", SAP, "yahoo"),
+        ]
+
+    def test_each_isin_appears_once(self, world):
+        world.catalog.hits[SAP] = SecurityHit(
+            isin=SAP, name="SAP SE", asset_class="equity", listings=(), source="catalog"
+        )
+        world.catalog.symbols |= {"SAP.DE": SAP, "SAP.F": SAP, "APC.DE": APPLE, "AAPL": APPLE}
+        world.text.hits = [
+            _yahoo_hit("SAP.DE", name="SAP SE"),  # schon unter den eigenen
+            _yahoo_hit("AAPL", name="Apple Inc."),
+            _yahoo_hit("APC.DE", name="Apple Inc."),  # dieselbe ISIN wie AAPL
+        ]
+        hits = world.service().search("SAP SE")
+        assert [(h.source, h.isin) for h in hits] == [("catalog", SAP), ("yahoo", APPLE)]
+        assert hits[1].listings[0].symbol == "AAPL"
+
+    def test_unreadable_symbols_leave_the_hits_but_are_not_kept(self, world):
+        world.catalog.symbols["SAP.DE"] = SAP
+        world.catalog.symbol_error = ConnectionError("Postgres weg")
+        world.text.hits = [_yahoo_hit("SAP.DE", name="SAP SE")]
+        service = world.service()
+        assert [h.isin for h in service.search("SAP")] == [None]
+        world.catalog.symbol_error = None
+        assert [h.isin for h in service.search("SAP")] == [SAP]
+        assert world.text.calls == ["SAP", "SAP"]
 
 
 class TestResolve:

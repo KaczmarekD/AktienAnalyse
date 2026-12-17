@@ -134,6 +134,34 @@ class TestFind:
         assert catalog.master(APPLE) is None
 
 
+class TestIsinsOf:
+    """Symbol -> ISIN aus den eigenen Listings und dem Universum (Treffer der Yahoo-Suche)."""
+
+    def _universe(self, engine: Engine, members: dict[str, str | None]) -> None:
+        with engine.begin() as conn:
+            for symbol, isin in members.items():
+                conn.execute(
+                    text("INSERT INTO market_data.instrument (symbol, isin) VALUES (:s, :i)"),
+                    {"s": symbol, "i": isin},
+                )
+
+    def test_listings_and_universe(self, catalog, engine):
+        catalog.save(APPLE_MASTER, APPLE_LISTINGS, at=T0)
+        self._universe(engine, {"SAP.DE": "DE0007164600", "HAG.DE": None})
+        assert catalog.isins_of(["APC.DE", "SAP.DE", "HAG.DE", "MSFT"]) == {
+            "APC.DE": APPLE,
+            "SAP.DE": "DE0007164600",
+        }
+
+    def test_the_own_listing_goes_first(self, catalog, engine):
+        catalog.save(APPLE_MASTER, APPLE_LISTINGS, at=T0)
+        self._universe(engine, {"APC.DE": "US0000000000"})
+        assert catalog.isins_of(["APC.DE"]) == {"APC.DE": APPLE}
+
+    def test_no_symbols(self, catalog):
+        assert catalog.isins_of([]) == {}
+
+
 class TestProtection:
     @pytest.mark.parametrize("table", ["security", "security_master", "listing"])
     def test_nothing_is_deleted(self, catalog, engine, table):

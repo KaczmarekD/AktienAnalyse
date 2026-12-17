@@ -301,12 +301,64 @@ describe('DepotPage', () => {
         ]);
       await settle(fixture);
       const hits = query(fixture, '[data-hits] button[data-action="add"]') as HTMLButtonElement[];
-      expect(hits[1].disabled).toBe(true); // ohne ISIN
+      expect(hits[1].getAttribute('aria-disabled')).toBe('true'); // ohne ISIN
+      expect(hits[0].getAttribute('aria-disabled')).not.toBe('true');
       hits[0].click();
       await settle(fixture);
       const row = query(fixture, 'tr[data-row="DE0001102580"]')[0];
       expect(row.textContent).toContain('Bund 2033');
       expect(row.querySelector<HTMLSelectElement>('[data-field="unit"]')?.value).toBe('nominal');
+    });
+
+    it('says why a hit without ISIN cannot be added', async () => {
+      const fixture = await render();
+      await edit(fixture);
+      type(fixture, '[data-field="search"]', 'sap');
+      await settle(fixture);
+      const yahoo = (symbol: string, isin: string | null) => ({
+        isin,
+        name: 'SAP SE',
+        asset_class: 'equity' as const,
+        listings: [{ symbol, ticker: symbol, exchange: null, currency: null }],
+        source: 'yahoo',
+      });
+      http()
+        .expectOne((r) => r.urlWithParams === '/api/v1/securities/search?q=sap')
+        .flush([yahoo('SAP', null)]);
+      await settle(fixture);
+      // Der Grund steht sichtbar unter den Treffern, nicht nur im Tooltip (Styleguide)
+      expect(query(fixture, '[data-hint="no-isin"]')[0].textContent).toContain(
+        'Suche nach ISIN oder WKN',
+      );
+      // Gesperrt mit disabledInteractive: Der Tooltip zeigt den Grund, ein Klick tut nichts
+      const add = query(fixture, '[data-hits] button[data-action="add"]')[0] as HTMLButtonElement;
+      expect(add.disabled).toBe(false);
+      add.click();
+      await settle(fixture);
+      expect(query(fixture, 'tr[data-row]')).toHaveLength(2);
+
+      type(fixture, '[data-field="search"]', 'sap se');
+      await settle(fixture);
+      http()
+        .expectOne((r) => r.urlWithParams === '/api/v1/securities/search?q=sap%20se')
+        .flush([yahoo('SAP.DE', 'DE0007164600')]);
+      await settle(fixture);
+      expect(query(fixture, '[data-hint="no-isin"]')).toHaveLength(0);
+    });
+
+    it('searches from three characters, as the API demands', async () => {
+      const fixture = await render();
+      await edit(fixture);
+      type(fixture, '[data-field="search"]', 'sa');
+      await settle(fixture);
+      http().expectNone((r) => r.url.startsWith('/api/v1/securities/search'));
+      type(fixture, '[data-field="search"]', 'sap');
+      await settle(fixture);
+      http()
+        .expectOne((r) => r.urlWithParams === '/api/v1/securities/search?q=sap')
+        .flush([]);
+      await settle(fixture);
+      expect(text(fixture)).toContain('Kein Treffer.');
     });
 
     it('keeps the input when the depot reloads in between, e.g. after renaming', async () => {

@@ -85,7 +85,12 @@ market-data: eigene Wertpapiere → OpenFIGI (ISIN/WKN → Listings) → yfinanc
   (`DE000` + WKN + Prüfziffer), daraus rechnet market-data die ISIN aus. Für ausländische
   Papiere mit WKN findet die Suche so nichts; dann hilft die ISIN oder der Name.
 - **Treffer der Yahoo-Suche** haben keine ISIN (Yahoo nennt keine). Sie zeigen Name,
-  Anlageklasse und Symbol; übernommen wird ein Wertpapier über seine ISIN.
+  Anlageklasse und Symbol; übernommen wird ein Wertpapier über seine ISIN. Kennt market-data das
+  Symbol, trägt der Treffer dessen ISIN und lässt sich übernehmen: zuerst aus den eigenen
+  Listings, sonst aus dem Universum (`market_data.instrument`, die 90 Werte aus DAX und MDAX).
+  Jede ISIN steht dann nur einmal in der Liste. So findet die Namenssuche „SAP“ den Titel
+  `SAP.DE` mit ISIN, schon bevor ihn jemand über die ISIN angelegt hat. Bleiben Treffer ohne
+  ISIN, sagt das UI sichtbar unter der Liste, warum sie sich nicht übernehmen lassen.
 - Die Suche schreibt nichts. Gespeichert wird ein Wertpapier erst, wenn es in die Abdeckung kommt.
 - Ergebnisse werden 24 h im Speicher gehalten, damit Tippen im Suchfeld keine Rate-Limits trifft.
   Das UI sucht erst ab drei Zeichen und wartet 300 ms nach der letzten Taste.

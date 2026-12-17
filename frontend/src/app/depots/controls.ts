@@ -26,7 +26,9 @@ export const DEPOT_CONTROLS = {
   add: 'Fügt das Wertpapier dem Depot hinzu.',
   addDisabled: 'Ohne ISIN lässt sich das Wertpapier nicht hinzufügen. Suche nach ISIN oder WKN.',
   addPresent: 'Das Wertpapier steht schon im Depot.',
-  search: 'Sucht nach ISIN, WKN, Name oder Symbol; ab zwei Zeichen.',
+  noIsin:
+    'Treffer ohne ISIN kommen aus der Namenssuche und lassen sich nicht hinzufügen. Suche nach ISIN oder WKN.',
+  search: 'Sucht nach ISIN, WKN, Name oder Symbol; ab drei Zeichen.',
   unit: 'Stück; bei Anleihen der Nennwert in Euro.',
   csv: 'Lädt die Positionen des neuesten Depotstands als CSV-Datei im eigenen Format herunter.',
   chooseFile:

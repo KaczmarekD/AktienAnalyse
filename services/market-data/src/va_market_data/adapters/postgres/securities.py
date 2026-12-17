@@ -18,6 +18,7 @@ from .models import Listing as ListingRow
 from .models import Security, SecurityMasterVersion
 
 if TYPE_CHECKING:
+    from collections.abc import Collection
     from datetime import datetime
 
     from sqlalchemy import Connection, Engine
@@ -49,6 +50,16 @@ WHERE s.isin ILIKE :prefix ESCAPE '\'
        WHERE m.isin = s.isin ORDER BY m.id DESC LIMIT 1) ILIKE :pattern ESCAPE '\'
 ORDER BY s.id
 LIMIT :limit
+"""
+
+
+# Symbol -> ISIN: eigene Listings (OpenFIGI) vor dem Universum (iShares, Deka, Fallback-CSV)
+_ISINS_OF = """
+SELECT symbol, isin, 0 AS rank FROM market_data.listing WHERE symbol = ANY(:symbols)
+UNION ALL
+SELECT symbol, isin, 1 AS rank FROM market_data.instrument
+WHERE symbol = ANY(:symbols) AND isin IS NOT NULL
+ORDER BY rank
 """
 
 
@@ -160,6 +171,16 @@ class PostgresSecurityCatalog:
                 {"prefix": f"{needle}%", "pattern": f"%{needle}%", "limit": limit},
             ).scalars()
             return [hit for isin in list(isins) if (hit := self._hit(conn, isin)) is not None]
+
+    def isins_of(self, symbols: Collection[str]) -> dict[str, str]:
+        wanted = sorted(set(symbols))
+        if not wanted:
+            return {}
+        found: dict[str, str] = {}
+        with self._engine.connect() as conn:
+            for row in conn.execute(sql(_ISINS_OF), {"symbols": wanted}):
+                found.setdefault(row.symbol, row.isin)
+        return found
 
     @staticmethod
     def _hit(conn: Connection, isin: str) -> SecurityHit | None:

@@ -26,6 +26,9 @@ import { AppSection } from '../shared/ui/section';
 import { Term } from '../shared/ui/term';
 import { DEPOT_CONTROLS, detailOf, parseAmount, toInput, UNIT } from './controls';
 
+/** Die API sucht ab drei Zeichen (`q` mit `min_length=3`), kürzer gäbe 422. */
+const MIN_QUERY = 3;
+
 /** Wartezeit der Suche nach dem letzten Tastendruck (ms); Tests setzen 0. */
 export const SEARCH_DEBOUNCE_MS = new InjectionToken<number>('SEARCH_DEBOUNCE_MS', {
   factory: () => 300,
@@ -184,14 +187,17 @@ interface RowErrors {
         </mat-form-field>
         @if (hits(); as hits) {
           <ul class="divided-list hits" data-hits>
-            @for (hit of hits; track hit.isin ?? hit.name) {
+            <!-- $index: Treffer ohne ISIN können denselben Namen tragen (SAP an zwei Börsen) -->
+            @for (hit of hits; track $index) {
               <li [attr.data-hit]="hit.isin">
                 <span class="name">{{ hit.name }}</span>
                 <span class="hint">{{ hit.isin ?? 'ohne ISIN' }}</span>
+                <!-- disabledInteractive: Der Tooltip zeigt den Grund, ein Klick tut nichts -->
                 <button
                   matButton
                   type="button"
                   data-action="add"
+                  disabledInteractive
                   [disabled]="!canAdd(hit)"
                   [matTooltip]="addTip(hit)"
                   (click)="add(hit)"
@@ -203,6 +209,9 @@ interface RowErrors {
               <li class="hint">Kein Treffer.</li>
             }
           </ul>
+          @if (withoutIsin()) {
+            <p class="hint" data-hint="no-isin">{{ controls.noIsin }}</p>
+          }
         }
       </div>
 
@@ -345,10 +354,14 @@ export class HoldingsEditor {
   private readonly debounced = signal('');
   private readonly searchResource = searchSecuritiesResource(() => {
     const q = this.debounced().trim();
-    return q.length >= 2 ? { query: { q } } : undefined;
+    return q.length >= MIN_QUERY ? { query: { q } } : undefined;
   });
   protected readonly hits = computed<SecurityHit[] | undefined>(() =>
-    this.debounced().trim().length >= 2 ? loaded(this.searchResource) : undefined,
+    this.debounced().trim().length >= MIN_QUERY ? loaded(this.searchResource) : undefined,
+  );
+  /** Treffer der Namenssuche ohne ISIN: Der Grund steht sichtbar unter der Liste */
+  protected readonly withoutIsin = computed(() =>
+    (this.hits() ?? []).some((hit) => hit.isin === null),
   );
 
   protected readonly errors = computed<RowErrors[]>(() =>

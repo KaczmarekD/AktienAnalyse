@@ -295,6 +295,9 @@ Spezifikation: [depot/README.md](depot/README.md). Details:
         0017, Stream `VA_PRIVATE`; NAS: nichts Neues in der `.env`)
 - [x] D2 Wertpapiere über ISIN, Suche, Abdeckung, Tageskurse
   - [x] D2.1 Wertpapiere und Suche (`1b295f3`; Migration 0018, `/securities`)
+    - Nachtrag aus der UI-Sichtung (17.12.2026): Treffer der Namenssuche mit bekanntem Symbol
+      tragen die ISIN (eigene Listings, Universum), Grund für Treffer ohne ISIN sichtbar, UI sucht
+      wie die API ab drei Zeichen (ohne Migration; NAS: nichts Neues in der `.env`)
   - [x] D2.2 Abdeckung im Wochenlauf (`647a9b5`; Migration 0019, `covered[]`, Kommando bis D3)
   - [x] D2.3 Tageskurse (`2966508`; Migration 0020, Scheduler im web-api; NAS: nichts Neues in der `.env`)
   - [x] D2.4 ETF-Daten und Stammdaten im Wochenlauf (`a313371`; Migration 0021, `marketdata.securities.updated`; NAS: nichts Neues in der `.env`)

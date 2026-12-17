@@ -1,9 +1,10 @@
 """Wertpapiere suchen und aufloesen (D2.1, WP-02, WP-03, WP-04, WP-07).
 
 - **Suche:** eigene Wertpapiere zuerst, dann OpenFIGI (ISIN, WKN), dann die Suche von Yahoo
-  (Name, Symbol). Faellt eine Quelle aus, kommen die Treffer der anderen. Treffer bleiben 24 h im
-  Speicher (Tippen im Suchfeld trifft so keine Rate-Limits), Fehler nicht. Die Suche schreibt
-  nichts.
+  (Name, Symbol). Ein Treffer von Yahoo traegt die ISIN, wenn market-data sein Symbol kennt
+  (eigenes Listing oder Universum). Faellt eine Quelle aus, kommen die Treffer der anderen.
+  Treffer bleiben 24 h im Speicher (Tippen im Suchfeld trifft so keine Rate-Limits), Fehler
+  nicht. Die Suche schreibt nichts.
 - **Aufloesung:** Stammdaten aus ESMA FIRDS (Name, Anlageklasse, LEI, Anleihe-Ausstattung),
   Listings aus OpenFIGI. Fehlt FIRDS, nennt OpenFIGI Name und Anlageklasse. Gespeichert werden
   Wertpapier, Stammdaten und Listings. Ohne beide Quellen ist die ISIN unbekannt. Seit D2.4
@@ -17,8 +18,8 @@ from __future__ import annotations
 import logging
 import threading
 import time
-from collections.abc import Callable, Sequence
-from dataclasses import dataclass, field
+from collections.abc import Callable, Collection, Sequence
+from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from typing import TYPE_CHECKING, Protocol
 
@@ -81,6 +82,10 @@ class SecurityCatalog(Protocol):
     """Die eigenen Wertpapiere im Schema ``market_data``."""
 
     def find(self, text: str, limit: int) -> list[SecurityHit]: ...
+
+    def isins_of(self, symbols: Collection[str]) -> dict[str, str]:
+        """Symbol -> ISIN, soweit bekannt: eigene Listings vor dem Universum."""
+        ...
 
     def get(self, isin: str) -> SecurityHit | None: ...
 
@@ -246,8 +251,44 @@ class SecurityService:
             for hit in external
             if not any(listing.symbol in known for listing in hit.listings if listing.symbol)
         ]
+        extra, complete = self._with_known_isins(extra, own)
         # Ohne Treffer von Yahoo nicht behalten: yfinance meldet manche Fehler als leere Liste
-        return (own + extra)[: self._limit], bool(external)
+        return (own + extra)[: self._limit], complete and bool(external)
+
+    def _with_known_isins(
+        self, hits: list[SecurityHit], own: list[SecurityHit]
+    ) -> tuple[list[SecurityHit], bool]:
+        """Yahoo nennt keine ISIN. Kennt market-data das Symbol eines Treffers (eigenes Listing
+        oder Universum), traegt der Treffer dessen ISIN und laesst sich hinzufuegen. Jede ISIN
+        kommt einmal vor, die eigenen Treffer zuerst. ``False``, wenn die Zuordnung nicht lesbar
+        war: Dann kommen die Treffer ohne ISIN, behalten werden sie nicht."""
+        symbols = {
+            listing.symbol
+            for hit in hits
+            if hit.isin is None
+            for listing in hit.listings
+            if listing.symbol
+        }
+        if not symbols:
+            return hits, True
+        try:
+            isins = self._catalog.isins_of(symbols)
+        except Exception:
+            log.warning("Bekannte Symbole nicht lesbar", exc_info=True)
+            return hits, False
+        seen = {hit.isin for hit in own if hit.isin}
+        result: list[SecurityHit] = []
+        for hit in hits:
+            isin = hit.isin or next(
+                (isins[listing.symbol] for listing in hit.listings if listing.symbol in isins),
+                None,
+            )
+            if isin is None:
+                result.append(hit)
+            elif isin not in seen:
+                seen.add(isin)
+                result.append(replace(hit, isin=isin))
+        return result, True
 
     # --- Aufloesung -------------------------------------------------------------------
 

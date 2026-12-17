@@ -98,7 +98,8 @@ class Listing:
 
 @dataclass(frozen=True)
 class SecurityHit:
-    """Ein Treffer der Suche; Treffer der Yahoo-Suche haben keine ISIN."""
+    """Ein Treffer der Suche; Treffer der Yahoo-Suche haben nur eine ISIN, wenn market-data ihr
+    Symbol kennt."""
 
     isin: str | None
     name: str
