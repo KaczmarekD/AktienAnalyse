@@ -232,6 +232,65 @@ class TestStateless:
         assert not service.is_alive()
         assert calls == []  # weder Stream noch Consumer, nicht einmal eine Abfrage
 
+    def test_a_stream_tampered_after_a_reconnect_ends_the_service(self, nats_url, nats_proxy):
+        """D10.2: wie beim Start endet der Dienst mit StreamTampered; Docker startet ihn neu, und
+        der Start scheitert sichtbar, bis der Stream stimmt."""
+        from nats.js.api import StorageType, StreamConfig
+
+        from va_platform.nats import StreamTampered
+
+        stop = threading.Event()
+        ready = threading.Event()
+        ended: list[BaseException] = []
+
+        def run() -> None:
+            try:
+                run_stateless_service(
+                    name="depot-gateway",
+                    settings=BusSettings(nats_url=nats_proxy.url),
+                    setup=lambda bus: ready.set(),
+                    stop=stop,
+                    streams=("VA_PRIVATE",),
+                )
+            except BaseException as e:
+                ended.append(e)
+
+        async def capture(js: Any, jsm: Any) -> None:
+            await jsm.delete_stream("VA_PRIVATE")
+            await jsm.add_stream(
+                StreamConfig(
+                    name="VA_PRIVATE",
+                    subjects=["priv.va.>"],
+                    storage=StorageType.MEMORY,
+                    max_age=0,  # unbegrenzt
+                )
+            )
+
+        async def connect_and(action: Any) -> None:
+            import nats
+
+            nc = await nats.connect(nats_url)
+            try:
+                await action(nc.jetstream(), nc.jsm())
+            finally:
+                await nc.close()
+
+        service = threading.Thread(target=run, daemon=True)
+        service.start()
+        try:
+            assert ready.wait(20)
+            nats_proxy.cut()
+            asyncio.run(connect_and(capture))
+            nats_proxy.reopen()
+            service.join(timeout=30)
+        finally:
+            stop.set()
+            service.join(timeout=30)
+        assert not service.is_alive()
+        [error] = ended
+        assert isinstance(error, StreamTampered)
+        assert "max_age" in str(error)
+
     def test_without_nats_it_does_not_start(self):
         with pytest.raises(ValueError, match="NATS_URL"):
             run_stateless_service(

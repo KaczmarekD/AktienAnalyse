@@ -49,7 +49,7 @@ from sqlalchemy.exc import OperationalError
 from va_contracts.events.v1 import ALERT_RAISED, DIGEST_RUN_FAILED, DIGEST_SENT
 from va_platform import tracing
 from va_platform.db import create_db_engine
-from va_platform.nats import NatsBus
+from va_platform.nats import PRIVATE_STREAM, STREAM_NAME, NatsBus
 from va_platform.redaction import install_redaction
 from va_platform.signing import MIN_KEY_LENGTH, RpcKey
 
@@ -154,8 +154,9 @@ async def _keep_started(app: FastAPI, attr: str, start: Callable[[], NatsBus], w
 
 
 def _rpc_bus(url: str) -> NatsBus:
-    # Nur Request/Reply: legt keinen Consumer an (D1.5, der des web-api kommt vom Event-Consumer)
-    bus = NatsBus(url, consumers=())
+    # Nur Request/Reply: legt keinen Consumer an (D1.5, der des web-api kommt vom Event-Consumer).
+    # D10.2: prueft auch VA_PRIVATE; ein VA_PRIVATE mit rpc.va.> speicherte PIN und TAN mit
+    bus = NatsBus(url, consumers=(), streams=(STREAM_NAME, PRIVATE_STREAM))
     bus.start()
     return bus
 

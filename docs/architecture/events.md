@@ -331,9 +331,24 @@ Nutzername in der `NATS_URL` des Dienstes.
   (`VA_PRIVATE` liegt nur im Speicher und entsteht nach einem Neustart von NATS neu), bestimmt seinen
   Aufbau. Leitet ein Stream weiter oder schreibt um (`republish`, `subject_transform`, `mirror`,
   `sources`) oder speichert er anders als vorgegeben, nutzt ihn kein Dienst (`StreamTampered`, der
-  Start scheitert sichtbar). Dann den Stream prüfen, löschen und mit `make nats-provision` neu anlegen.
+  Start scheitert sichtbar). Seit D10.2 ebenso ein Stream mit einem Subject außerhalb von `va.>`
+  bzw. `priv.va.>` (mit `rpc.va.>` oder `_INBOX.>` speicherte er Anfragen und Antworten mit, auch
+  die PIN eines Abrufs) und ein `VA_PRIVATE`, das länger als 24 h oder unbegrenzt aufbewahrt. Das
+  gilt auch für `batch`, der umstellen dürfte: Was schon im Stream liegt, ginge mit dem Umstellen
+  nicht weg. Ebenso ein Stream mit `retention` `interest` oder `workqueue` oder mit `no_ack`: Er
+  verwürfe ein Event, solange kein Consumer da ist, und die Outbox hielte es für gesendet. Die
+  Meldung nennt nur die Felder, nicht die Subjects. Abhilfe im Runbook:
+  [Stream weicht ab](betrieb-synology.md#stream-weicht-ab).
+- **Nach einer Trennung (D10.2):** Startet NATS neu, fehlt `VA_PRIVATE` samt Consumern. Jeder
+  `NatsBus` sendet nach dem Wiederverbinden nichts (Events, Anfragen, Antworten; flüchtige Events
+  verwirft er), bis er Streams und Consumer wie beim Start geprüft und angelegt hat. Weicht ein
+  Stream ab, endet ein Dienst mit `StreamTampered` (`on_refused`), das web-api antwortet mit 503
+  und prüft alle `RECHECK_SECONDS` erneut. Der RPC-Bus des web-api prüft dafür auch
+  `VA_PRIVATE`: Ein `VA_PRIVATE` mit `rpc.va.>` speicherte PIN und TAN eines Abrufs mit.
 - **Provisionierung:** Jeder Dienst legt den Stream und nur seinen eigenen Consumer an. Umstellen
-  darf den Stream nur `batch`; weicht er ab, meldet ein Dienst das im Log und läuft weiter. Alle
+  darf den Stream nur `batch`; weicht er ab (engere Subjects, andere Aufbewahrung von
+  `VA_EVENTS`, kürzere von `VA_PRIVATE`, Deduplizierung), meldet ein Dienst das im Log und läuft
+  weiter. Alle
   Consumer legt `provision()` ohne `consumers` an: der Batch, `src.worker`, `make nats-provision`
   (Nutzer `batch`).
 - **Neues Event oder RPC:** Eintrag in `nats.conf` beim Sender (und beim Besitzer des RPC). Fehlt

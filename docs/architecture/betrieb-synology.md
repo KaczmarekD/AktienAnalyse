@@ -406,10 +406,31 @@ ohne Admin-Konto zuerst `create-user --admin` (oben). Stream und Consumer in `./
 | `depot-gateway` startet immer wieder neu | `docker compose logs depot-gateway` nennt das Feld, nie den Wert: `BANK_RPC_KEY` kürzer als 32 Zeichen, `BANK_STATE_KEY` kein Fernet-Schlüssel oder `FINTS_PRODUCT_ID` mit anderen Zeichen als Buchstaben und Ziffern. Bis dahin meldet das UI bei Dateien in fremdem Format und unter „Banken“ 503, das eigene Dateiformat geht weiter. |
 | Unter „Banken“ lässt sich keine Verbindung anlegen | depot-gateway bietet keine Bank an: `FINTS_PRODUCT_ID` oder `BANK_STATE_KEY` fehlt (D9.5b). |
 | Keine Mail und kein Ping am Samstag | Healthchecks.io meldet den fehlenden Ping. `docker compose logs web-api` zeigt, ob der Run angelegt wurde. |
+| Ein Dienst startet immer wieder neu, das Log nennt „Stream … weicht in … ab und wird nicht genutzt“ | Ein Stream hat einen anderen Aufbau als vorgegeben (`StreamTampered`, D7.4 und D10.2). Siehe [Stream weicht ab](#stream-weicht-ab). |
 
 Die Logs liegen bei Docker (`make logs` oder `docker compose logs -f <dienst>`). Für die Spans
 eines Runs `OTEL_TRACES_EXPORTER=console` in der `.env` setzen und `make up`: Jeder Dienst schreibt
 dann seine Spans als JSON ins Log, alle Spans eines Runs haben dieselbe Trace-ID (P5.5).
+
+### Stream weicht ab
+
+Die Rechte in NATS prüfen nur, wer einen Stream anlegen darf, nicht seinen Aufbau. Leitet ein
+Stream weiter, schreibt er um, speichert er anders, hat er fremde Subjects, bewahrt `VA_PRIVATE`
+länger als 24 h auf oder verwirft er Nachrichten ohne Consumer, nutzt ihn kein Dienst: Ein Dienst
+endet beim Start oder nach dem Wiederverbinden, das web-api antwortet mit 503 und prüft alle
+30 Sekunden erneut. Die Meldung nennt den Stream und die Felder, nie die Subjects. Ein solcher
+Stream heißt: Ein Dienst oder jemand mit Zugang zu NATS hat ihn angelegt. Die Logs aller Dienste
+prüfen, dann:
+
+- **`VA_PRIVATE`** liegt nur im Speicher. `docker compose restart nats` leert ihn, danach legen ihn
+  die Dienste wie vorgegeben neu an (D10.2), auch ohne eigenen Neustart.
+- **`VA_EVENTS`** liegt in `./natsdata`. Alle Dienste anhalten (`docker compose stop`), den Ordner
+  beiseitelegen statt ihn zu löschen (`mv natsdata natsdata.<datum>`), dann `make up`: NATS beginnt
+  leer, die Dienste legen Stream und Consumer neu an. Zustellungen, die noch offen waren, fehlen
+  danach; die Fachdaten liegen in Postgres, ein Lauf lässt sich im UI neu starten.
+
+Erscheint die Meldung danach wieder, hat ein Dienst den Stream angelegt, bevor die anderen es
+konnten: alle Dienste anhalten, Images und `.env` prüfen (`make pull`), dann `make up`.
 
 ## Secrets
 

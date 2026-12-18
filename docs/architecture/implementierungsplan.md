@@ -5868,6 +5868,36 @@ Abnahme durch den User)
     bisher; `make nats-provision` gleicht an.
   - Unit-Tests mit einem nachgebildeten `JetStreamManager`, Integrationstest gegen NATS.
 - **Review:** `/code-review high`, `/security-review`.
+- **Umgesetzt:** `_ensure_stream` in `va_platform.nats` prüft nach `republish`, `subject_transform`,
+  `mirror`, `sources` und `storage` jedes Subject gegen die vorgegebene Wurzel (`_within`: die Teile
+  vor `>` wörtlich am Anfang, danach mindestens einer; `*.va.>`, `priv.*.>`, `>` und `va` sind
+  fremd) und die Aufbewahrung gegen `MAX_RETENTION` (nur `VA_PRIVATE`, 0 heißt unbegrenzt). Auch
+  für `batch`: Umstellen ließe Gespeichertes im Stream. Die Meldung nennt die Felder, nicht die
+  Subjects. Tests: `packages/va-platform/tests/test_nats_streams.py` (nachgebildeter
+  `JetStreamManager`) und `test_nats_provision.py` gegen NATS. Keine Migration, keine neue
+  Variable; auf der NAS ändert sich nichts, solange niemand die Streams angefasst hat.
+- **Review D10.2:**
+  - Beide Reviews: Die Prüfung lief nur beim Start. Nach `docker compose restart nats` (Schritt im
+    Runbook) fehlte `VA_PRIVATE`, die Dienste verbanden sich neu, prüften nichts und legten ihn
+    nicht wieder an; wer zuerst kam, bestimmte den Aufbau, und die privaten Events standen still.
+    Jetzt prüft `NatsBus` nach jedem Wiederverbinden (`reconnected_cb`) und legt Streams und
+    Consumer an (auch die erst beim Abonnieren angelegten); bis dahin sendet er nichts
+    (`_sendable`, statt in den Puffer von nats-py zu schreiben, der vor jeder Prüfung gesendet
+    wird). Weicht ein Stream ab: `on_refused`, die Dienste enden mit `StreamTampered`
+    (`service._raise_refused`), Docker startet sie neu; das web-api antwortet 503 und prüft alle
+    `RECHECK_SECONDS` neu. Tests mit einem TCP-Proxy vor NATS (`nats_proxy`), der die Verbindung
+    trennt wie ein Neustart. Geprüft: Ein Neustart von NATS 2.15 behält `VA_EVENTS` und verliert
+    `VA_PRIVATE`.
+  - Security-Review: Der RPC-Bus des web-api prüfte nur `VA_EVENTS`, sendet aber PIN und TAN;
+    jetzt auch `VA_PRIVATE`.
+  - Code-Review: `retention` (`interest`, `workqueue`) und `no_ack` verwürfen Events still, beide
+    jetzt `StreamTampered`; `MAX_RETENTION` in `__all__`; die Abhilfe `make nats-provision` ging
+    auf der NAS nicht (NATS nur im Docker-Netz), jetzt ein Abschnitt im Runbook
+    ([Stream weicht ab](betrieb-synology.md#stream-weicht-ab)).
+  - Offen: Der Consumer `notification-private` nimmt noch jeden Filter an (wie vor D7.3 bei
+    portfolio); PIN und TAN sind signiert, nicht verschlüsselt. Beides für ein späteres Paket.
+  - Bleibt: Eine Anfrage, die nats-py beim Abbruch der Verbindung schon im Puffer hatte, geht
+    nach dem Wiederverbinden vor der Prüfung hinaus.
 
 **D10.3 Große Antworten in Teilen** (offen aus D3.2 und D7.6)
 - **Ausgangslage:** NATS nimmt je Nachricht höchstens `max_payload` (1 MiB). Eine größere Antwort

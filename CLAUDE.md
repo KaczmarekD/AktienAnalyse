@@ -69,7 +69,12 @@ Container. Betrieb und Updates: [betrieb-synology.md](docs/architecture/betrieb-
   ebenso `portfolio-bank` für den abgerufenen Bestand), seit D9.3a depot-gateway (sendet den
   abgerufenen Bestand, liest nichts). Einen
   Stream, der weiterleitet, umschreibt oder anders speichert, nutzt kein Dienst
-  (`StreamTampered`). Das web-api abonniert keine privaten Events. `EventSpec.max_age` gibt einem Event ein eigenes
+  (`StreamTampered`), seit D10.2 auch keinen mit Subjects außerhalb von `va.>` bzw. `priv.va.>`,
+  mit `retention` außer `limits`, mit `no_ack` und kein `VA_PRIVATE`, das länger als 24 h oder
+  unbegrenzt aufbewahrt (`MAX_RETENTION`; engere Subjects und die übrigen Werte bleiben eine
+  Warnung). Seit D10.2 prüft `NatsBus` das auch nach jedem Wiederverbinden (nach einem Neustart
+  von NATS fehlt `VA_PRIVATE`) und sendet bis dahin nichts; weicht ein Stream ab, enden die
+  Dienste (`on_refused`), das web-api antwortet 503. Das web-api abonniert keine privaten Events. `EventSpec.max_age` gibt einem Event ein eigenes
   Höchstalter im `ReliableBus` (Bestätigung 24 h statt `RUN_TIMEOUT_MINUTES`).
 - Aus den Events füllt das web-api die Projektionen im Schema `web` (Consumer `web-api`,
   `va_web_api.events.EventManager`) und schließt `batch.run` ab. Der WebSocket `/ws`

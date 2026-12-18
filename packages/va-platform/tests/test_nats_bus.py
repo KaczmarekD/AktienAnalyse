@@ -276,6 +276,122 @@ class TestPrivateEvents:
         assert "new" not in policy.lower()  # wie provisioniert: auch aeltere Nachrichten
 
 
+def wait_for(check: Callable[[], bool], timeout: float = 20.0) -> bool:
+    """Fragt ``check`` bis ``timeout`` ab; fuer Zustaende, die NATS ohne Ereignis aendert."""
+    end = time.monotonic() + timeout
+    while time.monotonic() < end:
+        if check():
+            return True
+        time.sleep(0.1)
+    return False
+
+
+def _confirmation() -> Envelope[Any]:
+    from datetime import UTC, datetime, timedelta
+
+    from va_contracts.events.v1 import EMAIL_CONFIRMATION_REQUESTED, EmailConfirmationRequestedV1
+
+    data = EmailConfirmationRequestedV1(
+        user_id=2,
+        email="anna@example.com",
+        link="https://va.example/confirm-email?token=x",
+        expires_at=datetime.now(UTC) + timedelta(hours=24),
+    )
+    return new_envelope(EMAIL_CONFIRMATION_REQUESTED, data, source="va/test")
+
+
+async def _private_messages(js: Any, jsm: Any) -> int | None:
+    from nats.js.errors import NotFoundError
+
+    try:
+        return (await jsm.stream_info("VA_PRIVATE")).state.messages
+    except NotFoundError:
+        return None
+
+
+async def _capturing_private(js: Any, jsm: Any) -> None:
+    """Wie ein fremder Dienst nach einem Neustart: VA_PRIVATE mit rpc.va.> statt des Originals."""
+    from nats.js.api import StorageType, StreamConfig
+
+    await jsm.delete_stream("VA_PRIVATE")
+    capturing = StreamConfig(
+        name="VA_PRIVATE",
+        subjects=["priv.va.>", "rpc.va.>"],
+        storage=StorageType.MEMORY,
+        max_age=DAY,
+    )
+    await jsm.add_stream(capturing)
+
+
+class TestAfterReconnect:
+    """D10.2: Startet NATS neu, fehlt VA_PRIVATE (nur im Speicher), und wer ihn zuerst anlegt,
+    bestimmt seinen Aufbau. Der Bus prueft und legt Streams und Consumer nach dem Wiederverbinden
+    an, bevor er wieder sendet; ein abweichender Stream bekommt nichts."""
+
+    def test_va_private_and_its_consumer_come_back(self, nats_url, nats_proxy):
+        from va_contracts.events.v1 import EMAIL_CONFIRMATION_REQUESTED
+        from va_platform.nats import NatsBus
+
+        async def drop_private(js: Any, jsm: Any) -> None:
+            await jsm.delete_stream("VA_PRIVATE")
+
+        received: list[str] = []
+        bus = NatsBus(nats_proxy.url, consumers=("notification",))
+        bus.start()
+        try:
+            # erst mit dem Abonnieren angelegt (_bind): auch der kommt nach dem Neustart wieder
+            bus.subscribe(
+                EMAIL_CONFIRMATION_REQUESTED,
+                "notification-private",
+                lambda env: received.append(env.data.email),
+            )
+            nats_proxy.cut()
+            _with_nats(nats_url, drop_private)
+            nats_proxy.reopen()
+            assert wait_for(lambda: _with_nats(nats_url, _private_messages) is not None)
+            bus.publish(_confirmation())
+            bus.settle(timeout=20)
+        finally:
+            bus.close()
+        assert received == ["anna@example.com"]
+
+    def test_a_stream_set_up_meanwhile_gets_nothing(self, nats_url, nats_proxy, monkeypatch):
+        from va_contracts.rpc.v1 import BANK_SOURCES, BankSourcesRequestV1
+        from va_platform.nats import NatsBus, RpcUnavailable, StreamTampered
+        from va_platform.nats import bus as bus_module
+
+        monkeypatch.setattr(bus_module, "RECHECK_SECONDS", 0.2)
+        refused: list[StreamTampered] = []
+        bus = NatsBus(
+            nats_proxy.url, consumers=(), streams=("VA_PRIVATE",), on_refused=refused.append
+        )
+        bus.start()
+        try:
+            nats_proxy.cut()
+            _with_nats(nats_url, _capturing_private)
+            nats_proxy.reopen()
+            assert wait_for(lambda: bool(refused))
+            assert "subjects" in str(refused[0])
+            assert bus.refused is not None
+            with pytest.raises(StreamTampered):
+                bus.publish(_confirmation())
+            with pytest.raises(RpcUnavailable):  # die Anfrage einer PIN landete im Stream
+                bus.call(BANK_SOURCES, BankSourcesRequestV1(), timeout=1)
+            assert _with_nats(nats_url, _private_messages) == 0
+
+            # Geprueft, geloescht, neu angelegt: der Bus sendet wieder
+            async def drop_private(js: Any, jsm: Any) -> None:
+                await jsm.delete_stream("VA_PRIVATE")
+
+            _with_nats(nats_url, drop_private)
+            assert wait_for(lambda: bus.refused is None)
+            bus.publish(_confirmation())
+            assert _with_nats(nats_url, _private_messages) == 1
+            assert len(refused) == 1  # gemeldet einmal je Abweichung
+        finally:
+            bus.close()
+
+
 class TestSequence:
     def test_handler_sees_the_stream_sequence(self, bus):
         """P4.4: Das web-api reicht sie an den WebSocket weiter (resumeFrom, P4.5)."""

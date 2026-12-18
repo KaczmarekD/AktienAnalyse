@@ -62,19 +62,26 @@ PRIVATE_CONSUMERS = {
 
 
 def _run(scenario: Callable[[Any, Any], Awaitable[None]]) -> None:
-    """Verbindung, frischer Server ohne Stream, dann das Szenario mit (nc, jsm)."""
+    """Verbindung, frischer Server ohne Stream, dann das Szenario mit (nc, jsm). Danach wieder
+    ohne Stream (D10.2): Ein abweichender Stream lehnten die Tests danach sonst ab."""
 
     async def main() -> None:
         import nats
         from nats.js.errors import NotFoundError
 
-        nc = await nats.connect(URL)
-        try:
-            jsm = nc.jsm()
+        async def wipe(jsm: Any) -> None:
             for stream in ("VA_EVENTS", "VA_PRIVATE"):
                 with contextlib.suppress(NotFoundError):
                     await jsm.delete_stream(stream)
-            await scenario(nc, jsm)
+
+        nc = await nats.connect(URL)
+        try:
+            jsm = nc.jsm()
+            await wipe(jsm)
+            try:
+                await scenario(nc, jsm)
+            finally:
+                await wipe(jsm)
         finally:
             await nc.close()
 
@@ -157,6 +164,35 @@ def test_a_stream_that_forwards_or_stores_differently_is_refused():
         await jsm.add_stream(on_disk)
         with pytest.raises(StreamTampered, match="storage"):
             await provision(jsm, consumers=("notification-private",))
+
+    _run(scenario)
+
+
+def test_a_stream_with_foreign_subjects_or_longer_retention_is_refused():
+    """D10.2: Ein VA_PRIVATE mit rpc.va.> speicherte Anfragen mit (auch die PIN eines Abrufs),
+    einer mit unbegrenzter Aufbewahrung hielte private Daten ueber 24 h: nicht nutzen."""
+    from nats.js.api import StorageType, StreamConfig
+
+    from va_platform.nats import StreamTampered, provision
+
+    async def scenario(nc: Any, jsm: Any) -> None:
+        capturing = StreamConfig(
+            name="VA_PRIVATE",
+            subjects=["priv.va.>", "rpc.va.>"],
+            storage=StorageType.MEMORY,
+            max_age=DAY,
+        )
+        await jsm.add_stream(capturing)
+        with pytest.raises(StreamTampered, match="subjects"):
+            await provision(jsm, consumers=("portfolio-private",))
+        await jsm.delete_stream("VA_PRIVATE")
+        forever = StreamConfig(
+            name="VA_PRIVATE", subjects=["priv.va.>"], storage=StorageType.MEMORY, max_age=0
+        )
+        await jsm.add_stream(forever)
+        with pytest.raises(StreamTampered, match="max_age"):
+            await provision(jsm, consumers=("notification-private",))
+        assert (await jsm.stream_info("VA_PRIVATE")).config.max_age == 0
 
     _run(scenario)
 

@@ -19,7 +19,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING
 from urllib.parse import urlsplit
 
-from nats.js.api import AckPolicy, ConsumerConfig, StorageType, StreamConfig
+from nats.js.api import AckPolicy, ConsumerConfig, RetentionPolicy, StorageType, StreamConfig
 from nats.js.errors import NotFoundError
 
 if TYPE_CHECKING:
@@ -49,10 +49,17 @@ ACK_WAIT = 60.0  # lange Handler senden In-Progress-Acks (market-data, ab P4.3)
 # NATS neu. Leitet ein Stream Nachrichten weiter oder schreibt sie um, laese ein fremder Dienst mit;
 # speichert er anders, laegen private Daten auf der Platte. Einen solchen nutzt kein Dienst.
 UNTRUSTED_STREAM_FIELDS = ("republish", "subject_transform", "mirror", "sources")
+# D10.2: Ein Subject ausserhalb der vorgegebenen (``va.>``, ``priv.va.>``) speicherte Nachrichten
+# mit, die nicht dorthin gehoeren: ``rpc.va.>`` und ``_INBOX.>`` Anfragen und Antworten mit
+# persoenlichen Daten, auch die PIN eines Abrufs. Und laenger als hier darf ein Stream nicht
+# aufbewahren (0 heisst unbegrenzt); VA_EVENTS fehlt, weil es ohnehin auf der Platte liegt.
+MAX_RETENTION = {PRIVATE_STREAM: PRIVATE_RETENTION}
 
 
 class StreamTampered(RuntimeError):
-    """Ein Stream leitet weiter, schreibt um oder speichert anders als vorgegeben."""
+    """Ein Stream leitet weiter, schreibt um oder speichert anders als vorgegeben (D7.4), hat
+    Subjects ausserhalb der vorgegebenen, bewahrt laenger auf als erlaubt, verwirft Nachrichten
+    ohne Consumer (``retention``) oder bestaetigt nicht (``no_ack``, D10.2)."""
 
 
 def stream_for(subject: str) -> str:
@@ -240,10 +247,21 @@ async def _ensure_stream(jsm: JetStreamManager, wanted: StreamConfig) -> None:
     tampered = [field for field in UNTRUSTED_STREAM_FIELDS if getattr(current, field, None)]
     if current.storage != wanted.storage:
         tampered.append("storage")
+    if not all(_within(subject, wanted.subjects or ()) for subject in current.subjects or ()):
+        tampered.append("subjects")  # die Subjects selbst nicht ins Log: Sie zeigen, was mitlief
+    limit = MAX_RETENTION.get(name)
+    if limit is not None and not 0 < (current.max_age or 0) <= limit:
+        tampered.append("max_age")
+    # Mit interest/workqueue verwirft der Stream ein Event, solange kein Consumer da ist (nach
+    # einem Neustart von NATS), die Outbox haelt es dennoch fuer gesendet; ebenso ohne PubAck
+    if current.retention not in (None, RetentionPolicy.LIMITS):
+        tampered.append("retention")
+    if current.no_ack:
+        tampered.append("no_ack")
     if tampered:
         msg = (
             f"Stream {name} weicht in {', '.join(tampered)} ab und wird nicht genutzt; "
-            "pruefen, loeschen und mit make nats-provision neu anlegen"
+            "pruefen und neu anlegen (betrieb-synology.md, Stream weicht ab)"
         )
         raise StreamTampered(msg)
     drift = {
@@ -268,6 +286,18 @@ async def _ensure_stream(jsm: JetStreamManager, wanted: StreamConfig) -> None:
             )
             return
         log.info("Stream %s angeglichen: %s", name, ", ".join(sorted(drift)))
+
+
+def _within(subject: str, roots: Iterable[str]) -> bool:
+    """D10.2: ob ``subject`` (auch mit Platzhaltern) nur Subjects unter einer der Wurzeln trifft
+    (``va.>``): Deren Teile vor ``>`` stehen woertlich am Anfang, danach kommt mindestens einer.
+    ``*.va.>`` oder ``priv.*.>`` treffen auch Fremdes."""
+    tokens = subject.split(".")
+    for root in roots:
+        head = root.split(".")[:-1]
+        if len(tokens) > len(head) and tokens[: len(head)] == head:
+            return True
+    return False
 
 
 async def _ensure_consumer(jsm: JetStreamManager, spec: ConsumerSpec) -> None:
@@ -327,6 +357,7 @@ __all__ = [
     "CONSUMERS",
     "CONSUMERS_BY_NAME",
     "MAX_DELIVER",
+    "MAX_RETENTION",
     "PRIVATE_STREAM",
     "RPC_TIMEOUT",
     "STREAM_NAME",

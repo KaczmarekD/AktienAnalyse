@@ -31,7 +31,7 @@ from va_contracts.events.v1 import RUN_FAILED, RunFailedV1, Stage
 from . import tracing
 from .bus import follow_up
 from .db import create_db_engine
-from .nats import MAX_DELIVER, NatsBus, RpcUnavailable, answer_request
+from .nats import MAX_DELIVER, NatsBus, RpcUnavailable, StreamTampered, answer_request
 from .redaction import install_redaction
 from .signing import MIN_KEY_LENGTH, RpcKey
 
@@ -174,12 +174,14 @@ def run_service(
         max_deliver=max_deliver,
         on_dead_letter=dead_letter,
         consumers=None if all_consumers else (consumers or (name,)),
+        on_refused=lambda _error: stop.set(),
     )
     bus.start()
     try:
         setup(bus, engine)
         log.info("Service %s laeuft", name)
         stop.wait()
+        _raise_refused(bus)
         log.info("Service %s wird beendet", name)
     finally:
         bus.close()
@@ -203,15 +205,25 @@ def run_stateless_service(
     if not settings.nats_url:
         msg = f"{name} braucht NATS_URL"
         raise ValueError(msg)
-    bus = NatsBus(settings.nats_url, consumers=(), streams=streams)
+    bus = NatsBus(
+        settings.nats_url, consumers=(), streams=streams, on_refused=lambda _error: stop.set()
+    )
     bus.start()
     try:
         setup(bus)
         log.info("Service %s laeuft", name)
         stop.wait()
+        _raise_refused(bus)
         log.info("Service %s wird beendet", name)
     finally:
         bus.close()
+
+
+def _raise_refused(bus: NatsBus) -> None:
+    """D10.2: Weicht ein Stream nach dem Wiederverbinden ab, endet der Dienst wie beim Start mit
+    ``StreamTampered``; Docker startet ihn neu, und der Start scheitert, bis der Stream stimmt."""
+    if bus.refused is not None:
+        raise StreamTampered(str(bus.refused))
 
 
 def service_main(

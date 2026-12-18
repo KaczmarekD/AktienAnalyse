@@ -21,6 +21,11 @@ selbst ``publish`` aufrufen.
   antwortet je Queue-Gruppe; Fehler kommen als ``error`` in der Antwort zurueck. Antwortet
   niemand, wirft ``call`` ``RpcUnavailable``. Seit D8.3 mit ``key`` signiert (``call``) bzw. nur
   mit gueltiger Signatur beantwortet (``serve``, ``va_platform.signing``).
+- **Nach einer Trennung (D10.2):** Startet NATS neu, fehlt ``VA_PRIVATE`` (nur im Speicher), und
+  wer ihn zuerst anlegt, bestimmt seinen Aufbau. Der Bus sendet deshalb nach dem Wiederverbinden
+  nichts, bis er Streams und Consumer wie beim Start geprueft (und angelegt) hat. Weicht ein
+  Stream ab (``StreamTampered``), sendet er nichts mehr, meldet das an ``on_refused`` und prueft
+  alle ``RECHECK_SECONDS`` erneut.
 """
 
 from __future__ import annotations
@@ -53,6 +58,7 @@ from . import (
     MAX_DELIVER,
     ConsumerSpec,
     JetStreamPublisher,
+    StreamTampered,
     inbox_prefix,
     provision,
 )
@@ -80,6 +86,8 @@ CONNECT_ATTEMPTS = 3
 RECONNECT_ATTEMPTS = 60
 
 RPC_TIMEOUT = 30.0  # P4.8: so lange wartet ``call``; die Vorschau rechnet auf dem J4125 Sekunden
+RECHECK_SECONDS = 30.0  # D10.2: so oft prueft der Bus einen abweichenden Stream erneut
+RECHECK_RETRY_SECONDS = 1.0  # ... und nach einem anderen Fehler der Pruefung
 
 
 class RpcUnavailable(Exception):
@@ -124,11 +132,13 @@ class NatsBus:
         timeout: float = 10.0,
         consumers: Iterable[str] | None = None,
         streams: Iterable[str] | None = None,
+        on_refused: Callable[[StreamTampered], None] | None = None,
     ) -> None:
         """``consumers``: die Consumer, die der Bus beim Start anlegt (D1.5, mit einem NATS-Nutzer
         je Dienst nur der eigene); ohne Angabe alle (Batch, Werkzeuge). ``streams``: die Streams,
         die er anlegt; ohne Angabe die seiner Consumer (D1.6, das web-api sendet nach
-        ``VA_PRIVATE``, ohne dort zu lesen)."""
+        ``VA_PRIVATE``, ohne dort zu lesen). ``on_refused`` (D10.2): bekommt aus der Event-Loop
+        einen Stream, der nach dem Wiederverbinden abweicht; beim Start wirft ``start``."""
         if not 1 <= max_deliver <= MAX_DELIVER:
             # Darueber verwuerfe NATS das Event still, ohne Dead Letter
             msg = f"max_deliver muss zwischen 1 und {MAX_DELIVER} liegen, nicht {max_deliver}"
@@ -153,6 +163,10 @@ class NatsBus:
         self._nc: Client | None = None
         self._js: JetStreamContext | None = None
         self._publisher: JetStreamPublisher | None = None
+        self._on_refused = on_refused
+        self._ready: asyncio.Event | None = None  # Streams geprueft, senden erlaubt (D10.2)
+        self._refused: StreamTampered | None = None
+        self._recheck_task: asyncio.Task[None] | None = None
 
     # -- Lebenszyklus ----------------------------------------------------------------------
 
@@ -186,6 +200,11 @@ class NatsBus:
     def closing(self) -> bool:
         """``close`` wurde aufgerufen; Hintergrundaufgaben der Dienste enden dann (D3.1)."""
         return self._closing
+
+    @property
+    def refused(self) -> StreamTampered | None:
+        """D10.2: der Stream, der nach dem Wiederverbinden abwich; solange sendet der Bus nichts."""
+        return self._refused
 
     def __enter__(self) -> NatsBus:
         self.start()
@@ -249,11 +268,21 @@ class NatsBus:
         spec = BY_DATASCHEMA[envelope.dataschema]
         payload = envelope.model_dump_json().encode()
         if spec.volatile:
-            self._call(self._client().publish(spec.subject, payload))
+            self._call(self._publish_volatile(spec.subject, payload))
             return
+        self._call(self._publish_event(OutboxMessage(envelope.id, spec.subject, payload)))
+
+    async def _publish_volatile(self, subject: str, payload: bytes) -> None:
+        # Fluechtig heisst auch: lieber verloren als ungeprueft gesendet (D10.2)
+        if not self._sendable_now():
+            log.warning("Fluechtiges Event %s nicht gesendet: Streams nicht geprueft", subject)
+            return
+        await self._client().publish(subject, payload)
+
+    async def _publish_event(self, message: OutboxMessage) -> None:
+        await self._sendable()
         assert self._publisher is not None, "start() fehlt"
-        message = OutboxMessage(envelope.id, spec.subject, payload)
-        self._call(self._publisher.publish(message))
+        await self._publisher.publish(message)
 
     # -- Request/Reply (P4.8) --------------------------------------------------------------
 
@@ -273,12 +302,23 @@ class NatsBus:
         headers = None if key is None else key.sign(spec.subject, payload)
         try:
             message = self._call(
-                self._client().request(spec.subject, payload, timeout=timeout, headers=headers),
-                timeout=timeout + self._timeout,
+                self._request(spec.subject, payload, timeout, headers),
+                timeout=timeout + 2 * self._timeout,
             )
-        except (nats.errors.NoRespondersError, nats.errors.TimeoutError, TimeoutError) as e:
+        except (
+            nats.errors.NoRespondersError,
+            nats.errors.TimeoutError,
+            TimeoutError,
+            StreamTampered,  # D10.2: das Log nennt den Stream schon
+        ) as e:
             raise RpcUnavailable(spec.name) from e
         return spec.reply.model_validate_json(message.data)
+
+    async def _request(
+        self, subject: str, payload: bytes, timeout: float, headers: dict[str, str] | None
+    ) -> Msg:
+        await self._sendable()
+        return await self._client().request(subject, payload, timeout=timeout, headers=headers)
 
     def serve[Q: Contract, R: RpcReplyV1](
         self,
@@ -317,6 +357,7 @@ class NatsBus:
             if len(reply) > client.max_payload:
                 reply = _too_large(spec, len(reply), client.max_payload)
             try:
+                await self._sendable()  # D10.2: Antworten gehen an _INBOX.<nutzer>
                 await message.respond(reply)
             except Exception:
                 log.warning("Antwort auf %s nicht gesendet", spec.subject, exc_info=True)
@@ -371,6 +412,7 @@ class NatsBus:
         return self._nc
 
     async def _connect(self) -> None:
+        self._ready = asyncio.Event()
         self._nc = await nats.connect(
             self._url,
             connect_timeout=self._timeout,
@@ -378,15 +420,21 @@ class NatsBus:
             max_reconnect_attempts=CONNECT_ATTEMPTS,
             # D1.5: eigene Inbox je NATS-Nutzer, die Rechte erlauben nur sie
             inbox_prefix=inbox_prefix(self._url),
+            # D10.2: nach einer Trennung erst die Streams pruefen, dann wieder senden
+            disconnected_cb=self._on_disconnected,
+            reconnected_cb=self._on_reconnected,
         )
         # Dieselbe Grenze gilt bei nats-py fuer den Start und spaetere Abbrueche; erst nach dem
         # Start auf die lange Grenze stellen
         self._nc.options["max_reconnect_attempts"] = RECONNECT_ATTEMPTS
         self._js = self._nc.jetstream()
         self._publisher = JetStreamPublisher(self._js, timeout=self._timeout)
-        await provision(self._nc.jsm(), consumers=self._consumers, streams=self._streams)
+        await self._provision(self._nc.jsm())
+        self._ready.set()
 
     async def _shutdown(self, timeout: float) -> None:
+        if self._recheck_task is not None:
+            self._recheck_task.cancel()
         pullers = list(self._pullers.values())
         if pullers:
             _done, pending = await asyncio.wait(pullers, timeout=timeout)
@@ -400,6 +448,83 @@ class NatsBus:
             except Exception:
                 log.warning("NatsBus: letzte Acks nicht bestaetigt", exc_info=True)
             await self._nc.close()
+
+    # -- intern: Pruefung nach dem Wiederverbinden (D10.2) ---------------------------------
+
+    async def _provision(self, jsm: Any) -> None:
+        """Streams und Consumer wie vorgegeben, dazu die vorgegebenen Consumer, die erst
+        ``_bind`` angelegt hat: Nach einem Neustart von NATS fehlen die in ``VA_PRIVATE``."""
+        await provision(jsm, consumers=self._consumers, streams=self._streams)
+        if self._consumers is not None:
+            later = [
+                c for c in self._pullers if c in CONSUMERS_BY_NAME and c not in self._consumers
+            ]
+            if later:
+                await provision(jsm, consumers=later)
+
+    async def _on_disconnected(self) -> None:
+        if self._ready is not None:
+            self._ready.clear()
+
+    async def _on_reconnected(self) -> None:
+        # nats-py wartet auf den Callback, die Pruefung laeuft daneben
+        if self._recheck_task is None or self._recheck_task.done():
+            self._recheck_task = asyncio.create_task(self._recheck())
+
+    async def _recheck(self) -> None:
+        """Prueft Streams und Consumer, legt Fehlendes an und gibt das Senden frei."""
+        while not self._closing and self._client().is_connected:
+            try:
+                await self._provision(self._client().jsm())
+            except StreamTampered as e:
+                self._refuse(e)
+                await asyncio.sleep(RECHECK_SECONDS)
+                continue
+            except Exception:
+                log.warning(
+                    "NatsBus: Streams nach dem Wiederverbinden nicht geprueft, neuer Versuch",
+                    exc_info=True,
+                )
+                await asyncio.sleep(RECHECK_RETRY_SECONDS)
+                continue
+            if self._refused is not None:
+                log.info("NatsBus: Streams wieder wie vorgegeben, der Bus sendet wieder")
+                self._refused = None
+            assert self._ready is not None
+            self._ready.set()
+            return
+
+    def _refuse(self, error: StreamTampered) -> None:
+        first = self._refused is None
+        self._refused = error
+        assert self._ready is not None
+        self._ready.set()  # Wartende sehen die Ablehnung sofort
+        if first:
+            log.error("NatsBus sendet nichts mehr: %s", error)
+            if self._on_refused is not None:
+                try:
+                    self._on_refused(error)
+                except Exception:
+                    log.exception("NatsBus: on_refused gescheitert")
+
+    def _sendable_now(self) -> bool:
+        nc = self._client()
+        ready = self._ready
+        return nc.is_connected and ready is not None and ready.is_set() and self._refused is None
+
+    async def _sendable(self) -> None:
+        """Senden nur mit geprueften Streams (D10.2). Waehrend einer Trennung wartet der Bus
+        hoechstens ``timeout`` auf die Pruefung (sonst ``TimeoutError``) statt in den Puffer von
+        nats-py zu schreiben, der nach dem Wiederverbinden vor jeder Pruefung gesendet wird."""
+        nc, ready = self._client(), self._ready
+        assert ready is not None, "start() fehlt"
+        if nc.is_closed:
+            raise nats.errors.ConnectionClosedError
+        if not nc.is_connected:
+            ready.clear()  # nats-py meldet die Trennung erst gleich (disconnected_cb)
+        await asyncio.wait_for(ready.wait(), self._timeout)
+        if self._refused is not None:
+            raise StreamTampered(str(self._refused))
 
     # -- intern: Consumer ------------------------------------------------------------------
 
