@@ -53,6 +53,19 @@ LIMIT :limit
 """
 
 
+# F27: Name im juengsten Abruf des Universums (wie im Ranking); die Abdeckung zaehlt nicht
+_UNIVERSE_NAMES = """
+SELECT i.isin, f.name FROM market_data.fundamental_snapshot f
+JOIN market_data.instrument i ON i.id = f.instrument_id
+WHERE f.role = 'universe' AND f.name IS NOT NULL AND i.isin = ANY(:isins)
+  AND f.fetch_run_id = (SELECT max(fetch_run_id) FROM market_data.fundamental_snapshot
+                        WHERE role = 'universe')
+"""
+# F27: Name der juengsten Stammdaten
+_MASTER_NAMES = """
+SELECT DISTINCT ON (isin) isin, payload ->> 'name' AS name FROM market_data.security_master
+WHERE isin = ANY(:isins) ORDER BY isin, id DESC
+"""
 # Symbol -> ISIN: eigene Listings (OpenFIGI) vor dem Universum (iShares, Deka, Fallback-CSV)
 _ISINS_OF = """
 SELECT symbol, isin, 0 AS rank FROM market_data.listing WHERE symbol = ANY(:symbols)
@@ -181,6 +194,21 @@ class PostgresSecurityCatalog:
             for row in conn.execute(sql(_ISINS_OF), {"symbols": wanted}):
                 found.setdefault(row.symbol, row.isin)
         return found
+
+    def names_of(self, isins: Collection[str]) -> dict[str, str]:
+        wanted = sorted(set(isins))
+        if not wanted:
+            return {}
+        with self._engine.connect() as conn:
+            names = {
+                row.isin: row.name
+                for row in conn.execute(sql(_MASTER_NAMES), {"isins": wanted})
+                if row.name
+            }
+            names |= {
+                row.isin: row.name for row in conn.execute(sql(_UNIVERSE_NAMES), {"isins": wanted})
+            }
+        return names
 
     @staticmethod
     def _hit(conn: Connection, isin: str) -> SecurityHit | None:

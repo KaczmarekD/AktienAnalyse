@@ -48,6 +48,8 @@ class FakeCatalog:
     saved: list[tuple[SecurityMaster, tuple[Listing, ...]]] = field(default_factory=list)
     symbols: dict[str, str] = field(default_factory=dict)  # Symbol -> ISIN
     symbol_error: Exception | None = None
+    display: dict[str, str] = field(default_factory=dict)  # F27: ISIN -> Anzeigename
+    name_error: Exception | None = None
 
     def find(self, text: str, limit: int) -> list[SecurityHit]:
         found = [h for h in self.hits.values() if text.lower() in h.name.lower()]
@@ -60,6 +62,11 @@ class FakeCatalog:
 
     def get(self, isin: str) -> SecurityHit | None:
         return self.hits.get(isin)
+
+    def names_of(self, isins: Collection[str]) -> dict[str, str]:
+        if self.name_error:
+            raise self.name_error
+        return {i: self.display[i] for i in isins if i in self.display}
 
     def save(self, master: SecurityMaster, listings: tuple[Listing, ...], *, at: datetime) -> None:
         self.saved.append((master, listings))
@@ -305,6 +312,37 @@ class TestKnownSymbols:
         world.catalog.symbol_error = None
         assert [h.isin for h in service.search("SAP")] == [SAP]
         assert world.text.calls == ["SAP", "SAP"]
+
+
+class TestDisplayNames:
+    """F27: Treffer mit ISIN heissen wie im Depot, Titel aus DAX/MDAX wie im Ranking."""
+
+    def test_a_title_of_dax_and_mdax_has_the_name_of_the_ranking(self, world):
+        world.lookup.answers[SAP] = LookupResult("SAP SE", "equity", ())
+        world.catalog.display[SAP] = "SAP"
+        [hit] = world.service().search(SAP)
+        assert (hit.name, hit.source) == ("SAP", "openfigi")
+
+    def test_yahoo_hits_with_a_known_isin_too(self, world):
+        world.catalog.symbols["AAPL"] = APPLE
+        world.catalog.display[APPLE] = "Apple Inc."
+        world.text.hits = [_yahoo_hit("AAPL", name="APPLE INC"), _yahoo_hit("MSFT", name="MSFT")]
+        hits = world.service().search("Apple")
+        assert [(h.isin, h.name) for h in hits] == [(APPLE, "Apple Inc."), (None, "MSFT")]
+
+    def test_without_a_display_name_the_source_name_stays(self, world):
+        world.lookup.answers[APPLE] = _apple_lookup()
+        [hit] = world.service().search(APPLE)
+        assert hit.name == "APPLE INC"
+
+    def test_unreadable_names_leave_the_hits_but_are_not_kept(self, world):
+        world.lookup.answers[SAP] = LookupResult("SAP SE", "equity", ())
+        world.catalog.display[SAP] = "SAP"
+        world.catalog.name_error = ConnectionError("Postgres weg")
+        service = world.service()
+        assert [h.name for h in service.search(SAP)] == ["SAP SE"]
+        world.catalog.name_error = None
+        assert [h.name for h in service.search(SAP)] == ["SAP"]
 
 
 class TestResolve:

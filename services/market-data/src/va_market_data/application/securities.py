@@ -3,6 +3,9 @@
 - **Suche:** eigene Wertpapiere zuerst, dann OpenFIGI (ISIN, WKN), dann die Suche von Yahoo
   (Name, Symbol). Ein Treffer von Yahoo traegt die ISIN, wenn market-data sein Symbol kennt
   (eigenes Listing oder Universum). Faellt eine Quelle aus, kommen die Treffer der anderen.
+  Ein Treffer mit ISIN heisst wie im Depot (F27, ``SecurityCatalog.names_of``): ein Titel aus
+  DAX/MDAX wie im Ranking, ein eigenes Wertpapier wie in seinen Stammdaten, sonst wie bei der
+  Quelle.
   Treffer bleiben 24 h im Speicher (Tippen im Suchfeld trifft so keine Rate-Limits), Fehler
   nicht. Die Suche schreibt nichts.
 - **Aufloesung:** Stammdaten aus ESMA FIRDS (Name, Anlageklasse, LEI, Anleihe-Ausstattung),
@@ -88,6 +91,11 @@ class SecurityCatalog(Protocol):
         ...
 
     def get(self, isin: str) -> SecurityHit | None: ...
+
+    def names_of(self, isins: Collection[str]) -> dict[str, str]:
+        """F27: ISIN -> Anzeigename wie im Depot, soweit bekannt: der Name im juengsten Abruf
+        des Universums (wie im Ranking), sonst der der juengsten Stammdaten."""
+        ...
 
     def save(
         self, master: SecurityMaster, listings: tuple[Listing, ...], *, at: datetime
@@ -213,9 +221,25 @@ class SecurityService:
             if parsed.kind == "wkn" and complete and not hits:
                 # Auch ein Symbol kann wie eine WKN aussehen (sechs Zeichen mit Ziffer)
                 hits, complete = self._search_text(parsed.value)
-        if complete:
+        hits, named = self._display_names(hits)
+        if complete and named:
             self._remember(self._cache, key, hits)
         return hits
+
+    def _display_names(self, hits: list[SecurityHit]) -> tuple[list[SecurityHit], bool]:
+        """F27: Treffer mit ISIN heissen wie im Depot. ``False``, wenn die Namen nicht lesbar
+        waren: Dann bleiben die Namen der Quellen, behalten wird nichts."""
+        isins = {hit.isin for hit in hits if hit.isin}
+        if not isins:
+            return hits, True
+        try:
+            names = self._catalog.names_of(isins)
+        except Exception:
+            log.warning("Anzeigenamen nicht lesbar", exc_info=True)
+            return hits, False
+        return [
+            replace(hit, name=names[hit.isin]) if hit.isin in names else hit for hit in hits
+        ], True
 
     def _search_isin(self, isin: str) -> tuple[list[SecurityHit], bool]:
         try:

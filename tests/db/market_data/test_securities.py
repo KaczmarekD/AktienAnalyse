@@ -17,12 +17,16 @@ import pytest
 from sqlalchemy import Engine, text
 from sqlalchemy.exc import DBAPIError
 
+from va_market_data.adapters.postgres import MarketDataRepository
 from va_market_data.adapters.postgres.securities import PostgresSecurityCatalog
 from va_market_data.domain.securities import BondTerms, Listing, SecurityMaster
+from va_platform.db import session_scope
 
 T0 = datetime(2026, 11, 7, 12, 0, tzinfo=UTC)
 APPLE = "US0378331005"
 BOND = "DE000A383J95"
+ALLIANZ = "DE0008404005"
+SAP = "DE0007164600"
 
 APPLE_MASTER = SecurityMaster(
     isin=APPLE,
@@ -160,6 +164,54 @@ class TestIsinsOf:
 
     def test_no_symbols(self, catalog):
         assert catalog.isins_of([]) == {}
+
+
+class TestNamesOf:
+    """F27: ein Anzeigename je ISIN wie im Depot. Titel des Universums heissen wie im Ranking
+    (juengster Abruf des Universums), andere wie in den juengsten Stammdaten."""
+
+    def _fetch(self, engine: Engine, names: dict[str, str], *, role: str = "universe") -> None:
+        """Ein Abruf mit je einem Snapshot; Symbol und ISIN wie im Universum."""
+        with session_scope(engine) as s:
+            repo = MarketDataRepository(s)
+            fid = repo.write_fetch_run_start(
+                provider="yfinance",
+                provider_version="test",
+                universe_source="iShares",
+                universe_size=len(names),
+                started_at=T0,
+            )
+            for isin, name in names.items():
+                symbol = f"{isin[-4:]}.DE"
+                s.execute(
+                    text(
+                        "INSERT INTO market_data.instrument (symbol, isin) VALUES (:s, :i)"
+                        " ON CONFLICT (symbol) DO NOTHING"
+                    ),
+                    {"s": symbol, "i": isin},
+                )
+                iid = repo.get_or_create_instruments([symbol])[symbol]
+                repo.write_snapshot(fid, iid, {"name": name, "fetch_ok": True}, role=role)
+
+    def test_the_ranking_name_before_the_master_data(self, catalog, engine):
+        catalog.save(
+            replace(APPLE_MASTER, isin=ALLIANZ, name="Allianz SE vink.Namens-Aktien o.N."),
+            (),
+            at=T0,
+        )
+        catalog.save(APPLE_MASTER, APPLE_LISTINGS, at=T0)
+        self._fetch(engine, {ALLIANZ: "Allianz alt"})
+        self._fetch(engine, {ALLIANZ: "Allianz"})
+        assert catalog.names_of([ALLIANZ, APPLE, BOND]) == {ALLIANZ: "Allianz", APPLE: "APPLE INC"}
+
+    def test_only_the_latest_universe_counts(self, catalog, engine):
+        self._fetch(engine, {ALLIANZ: "Allianz"})
+        self._fetch(engine, {SAP: "SAP"})  # Allianz nicht mehr im Universum
+        self._fetch(engine, {ALLIANZ: "Allianz der Abdeckung"}, role="coverage")
+        assert catalog.names_of([ALLIANZ, SAP]) == {SAP: "SAP"}
+
+    def test_no_isins(self, catalog):
+        assert catalog.names_of([]) == {}
 
 
 class TestProtection:
