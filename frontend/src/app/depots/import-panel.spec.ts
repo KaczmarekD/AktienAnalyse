@@ -11,7 +11,7 @@ import { ENTRIES } from '../shared/glossary/glossary';
 import { apiTestingProviders, query, respond, text } from '../testing/api';
 import { me, provideAuthTesting } from '../testing/auth';
 import { HOLDINGS, SAP } from '../testing/depots';
-import { controlsWithoutTooltip, headersWithoutScope } from '../testing/tooltips';
+import { controlsWithoutTooltip, headersWithoutScope, lockedWithReason } from '../testing/tooltips';
 import { FILE_FORMATS, IMPORT_TEXT, OWN_FORMAT } from './controls';
 import { ImportPanel } from './import-panel';
 
@@ -255,7 +255,7 @@ describe('ImportPanel', () => {
     query<HTMLButtonElement>(fixture, 'button[data-action="apply"]')[0].click();
     await settle(fixture);
     expect(
-      query<HTMLButtonElement>(fixture, 'button[data-action="cancel-import"]')[0].disabled,
+      lockedWithReason(query<HTMLButtonElement>(fixture, 'button[data-action="cancel-import"]')[0]),
     ).toBe(true);
     expect(query<HTMLSelectElement>(fixture, '[data-field="format"]')[0].disabled).toBe(true);
     expectRequest(IMPORT_URL, 'POST').flush(

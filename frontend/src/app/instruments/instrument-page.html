@@ -89,7 +89,7 @@
       Stand {{ figures.fetched_on | day }} · Abruf
       {{ figures.fetch_ok ? 'vollständig' : 'unvollständig' }}
       @if (hasRanks()) {
-        · Balken: Perzentil im jüngsten Bewertungslauf
+        · Balken: Faktor-Perzentil im jüngsten Bewertungslauf
       }
     </p>
     @if (!figures.fetch_ok || figures.errors.length > 0) {
@@ -154,7 +154,7 @@
               class="rank"
               tabindex="0"
               [matTooltip]="
-                'Perzentil ' +
+                'Faktor-Perzentil ' +
                 (percentile | num) +
                 ': besser als ' +
                 (percentile | pct: '1.0-0') +
@@ -240,10 +240,22 @@
               </caption>
               <thead>
                 <tr>
-                  <th scope="col">Kapitalkosten</th>
-                  <th scope="col" class="num">{{ p.low | pct: '1.0-0' }}</th>
-                  <th scope="col" class="num">{{ p.r | pct: '1.0-0' }}</th>
-                  <th scope="col" class="num">{{ p.high | pct: '1.0-0' }}</th>
+                  <th scope="col"><app-term key="cost_of_capital" [params]="params()" /></th>
+                  <th scope="col" class="num">
+                    <span tabindex="0" [matTooltip]="sensitivity.low">{{
+                      p.low | pct: '1.0-0'
+                    }}</span>
+                  </th>
+                  <th scope="col" class="num">
+                    <span tabindex="0" [matTooltip]="sensitivity.base">{{
+                      p.r | pct: '1.0-0'
+                    }}</span>
+                  </th>
+                  <th scope="col" class="num">
+                    <span tabindex="0" [matTooltip]="sensitivity.high">{{
+                      p.high | pct: '1.0-0'
+                    }}</span>
+                  </th>
                 </tr>
               </thead>
               <tbody>

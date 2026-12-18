@@ -25,6 +25,7 @@ import {
 } from '../testing/bank';
 import { READ_ONLY } from './controls';
 import { SYNC_ENVIRONMENT, SyncDialog, SyncDialogData, SyncEnvironment } from './sync-dialog';
+import { lockedWithReason, tooltipOf } from '../testing/tooltips';
 
 const START = '/api/v1/bank/connections/3/syncs';
 const SYNC = `/api/v1/bank/syncs/${SYNC_ID}`;
@@ -137,14 +138,16 @@ describe('SyncDialog', () => {
     expect(dialogText()).toContain('Bestand abrufen');
     expect(dialogText()).toContain('DKB privat');
     expect(dialogText()).toContain(READ_ONLY);
-    expect(action('start')!.disabled).toBe(true);
+    expect(lockedWithReason(action('start')!)).toBe(true);
+    expect(tooltipOf(action('start')!)).toBe('Erst die PIN eingeben.');
   });
 
   it('takes no PIN outside a secure context', () => {
     open({ secure: () => false });
     expect(el<HTMLInputElement>('input[data-field="pin"]')!.disabled).toBe(true);
     expect(dialogText()).toContain('nur über eine sichere Verbindung (HTTPS)');
-    expect(action('start')!.disabled).toBe(true);
+    expect(lockedWithReason(action('start')!)).toBe(true);
+    expect(tooltipOf(action('start')!)).toContain('HTTPS');
   });
 
   it('starts with the PIN and forgets it at once', async () => {
@@ -182,7 +185,7 @@ describe('SyncDialog', () => {
     type('input[data-field="pin"]', PIN);
     action('start')!.click();
     await settle();
-    expect(action('cancel')!.disabled).toBe(true);
+    expect(lockedWithReason(action('cancel')!)).toBe(true);
     await clickBeside();
     expect(closed()).toBe('offen');
     await answer(START, sync(), 202);
@@ -409,7 +412,7 @@ describe('SyncDialog', () => {
     await answer(START, { detail: 'Höchstens drei Abrufe je Stunde' }, 429);
     expect(dialogText()).toContain('Höchstens drei Abrufe');
     expect(el<HTMLInputElement>('input[data-field="pin"]')!.value).toBe('');
-    expect(action('start')!.disabled).toBe(true);
+    expect(lockedWithReason(action('start')!)).toBe(true);
   });
 
   it('gives up when the fetch is gone', async () => {
@@ -480,7 +483,7 @@ describe('SyncDialog for a linked depot (D9.4b, D9.6)', () => {
     await answer(HISTORY, { detail: 'portfolio nicht erreichbar' }, 503);
     expect(dialogText()).toContain('Neuer Depotstand 5 in „DKB-Depot“.');
     expect(dialogText()).not.toContain('geändert');
-    expect(action('close')!.disabled).toBe(false);
+    expect(lockedWithReason(action('close')!)).toBe(false);
   });
 
   it('names the rows the depot did not recognize, with their reason', async () => {
@@ -493,7 +496,7 @@ describe('SyncDialog for a linked depot (D9.4b, D9.6)', () => {
       'Position ohne ISIN (Zeile 3)',
     );
     expect(dialogText()).not.toContain('Neuer Depotstand');
-    expect(action('close')!.disabled).toBe(false);
+    expect(lockedWithReason(action('close')!)).toBe(false);
     await settle();
     TestBed.inject(HttpTestingController).expectNone(HISTORY);
   });
@@ -535,12 +538,14 @@ describe('SyncDialog for a linked depot (D9.4b, D9.6)', () => {
     const closed = result(open({ pollMs: 5 }, LINKED));
     await startDepot(DONE);
     await answer(IMPORTS, []);
-    expect(action('close')!.disabled).toBe(true);
+    expect(lockedWithReason(action('close')!)).toBe(true);
+    expect(tooltipOf(action('close')!)).toContain('Wartet, bis das Depot');
+    action('close')!.click();
     await clickBeside();
     expect(closed()).toBe('offen');
     await beat();
     await answer(IMPORTS, [rejectedImport()]);
-    expect(action('close')!.disabled).toBe(false);
+    expect(lockedWithReason(action('close')!)).toBe(false);
     await clickBeside();
     expect((closed() as BankSync).state).toBe('done');
   });
@@ -570,7 +575,7 @@ describe('SyncDialog for a linked depot (D9.4b, D9.6)', () => {
     await answer(IMPORTS, []);
     expect(dialogText()).toContain('Noch kein Ergebnis in „DKB-Depot“');
     expect(dialogText()).toContain('nach dem Neuladen der Seite');
-    expect(action('close')!.disabled).toBe(false);
+    expect(lockedWithReason(action('close')!)).toBe(false);
     await beat();
     await settle();
     TestBed.inject(HttpTestingController).expectNone(IMPORTS);
@@ -592,7 +597,7 @@ describe('SyncDialog for a linked depot (D9.4b, D9.6)', () => {
     await beat();
     await settle();
     expect(dialogText()).toContain('Die Depots sind gerade nicht erreichbar');
-    expect(action('close')!.disabled).toBe(false);
+    expect(lockedWithReason(action('close')!)).toBe(false);
     // Kommt die Antwort doch noch, bleibt es dabei
     hanging.flush([bankImport({ version: 5 })]);
     await settle();

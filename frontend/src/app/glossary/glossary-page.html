@@ -6,7 +6,14 @@
 <mat-form-field class="search">
   <app-icon matPrefix name="search" />
   <mat-label>Begriff suchen</mat-label>
-  <input matInput type="search" name="search" [value]="search()" (input)="onSearch($event)" />
+  <input
+    matInput
+    type="search"
+    name="search"
+    [matTooltip]="controls['glossary.search']"
+    [value]="search()"
+    (input)="onSearch($event)"
+  />
 </mat-form-field>
 
 @for (group of groups(); track group.name) {
@@ -34,19 +41,23 @@
 <h2>So entsteht das Ranking</h2>
 <ol class="method">
   <li>
-    Für jede Kennzahl bekommt jeder Titel sein Perzentil: den Anteil der Titel, die schlechter
-    abschneiden. Bei Multiples ist niedriger besser, bei Renditen und Margen höher.
+    Für jede Kennzahl bekommt jeder Titel sein Faktor-Perzentil: den Anteil der Titel, die
+    schlechter abschneiden, von 0 bis 1. Bei Multiples ist niedriger besser, bei Renditen und Margen
+    höher.
   </li>
   <li>
     Der Value-Score ist der Mittelwert der Value-Perzentile, der Quality-Score der Mittelwert der
-    Quality-Perzentile. Fehlen zu viele Kennzahlen, gibt es keinen Teilscore.
+    Quality-Perzentile. Ein Score ist also kein Platz: 0,46 heißt nicht „besser als 46 %“. Fehlen zu
+    viele Kennzahlen, gibt es keinen Teilscore.
   </li>
   <li>
     @if (params().value_weight; as weight) {
       Der Composite gewichtet beide, heute {{ weight | pct: '1.0-0' }} Value und
-      {{ 1 - weight | pct: '1.0-0' }} Quality. Danach richtet sich der Rang.
+      {{ 1 - weight | pct: '1.0-0' }} Quality. Danach richtet sich der Rang, und das
+      Composite-Perzentil sagt, vor wie vielen Titeln er liegt.
     } @else {
-      Der Composite gewichtet beide nach den Gewichten des Profils. Danach richtet sich der Rang.
+      Der Composite gewichtet beide nach den Gewichten des Profils. Danach richtet sich der Rang,
+      und das Composite-Perzentil sagt, vor wie vielen Titeln er liegt.
     }
   </li>
   <li>

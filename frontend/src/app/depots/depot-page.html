@@ -9,8 +9,9 @@
         matButton="filled"
         type="button"
         data-action="edit"
+        disabledInteractive
         [disabled]="busy()"
-        [matTooltip]="controls.edit"
+        [matTooltip]="busy() ? busyTip : controls.edit"
         (click)="edit()"
       >
         <app-icon name="edit" />
@@ -33,8 +34,9 @@
       matButton="outlined"
       type="button"
       data-action="rename"
+      disabledInteractive
       [disabled]="archived() || busy()"
-      [matTooltip]="controls.rename"
+      [matTooltip]="archived() ? controls.renameBlocked : busy() ? busyTip : controls.rename"
       (click)="rename()"
     >
       Umbenennen
@@ -44,8 +46,9 @@
         matButton="outlined"
         type="button"
         data-action="restore"
+        disabledInteractive
         [disabled]="busy()"
-        [matTooltip]="controls.restore"
+        [matTooltip]="busy() ? busyTip : controls.restore"
         (click)="restore()"
       >
         <app-icon name="unarchive" />
@@ -56,8 +59,9 @@
         matButton="outlined"
         type="button"
         data-action="archive"
+        disabledInteractive
         [disabled]="busy()"
-        [matTooltip]="controls.archive"
+        [matTooltip]="busy() ? busyTip : controls.archive"
         (click)="archive()"
       >
         <app-icon name="archive" />

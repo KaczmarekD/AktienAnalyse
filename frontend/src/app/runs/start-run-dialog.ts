@@ -87,8 +87,9 @@ type Mail = 'send' | 'dry';
         matButton="filled"
         type="button"
         data-action="start"
+        disabledInteractive
         [disabled]="starting()"
-        [matTooltip]="controls['start.confirm']"
+        [matTooltip]="starting() ? controls.busy : controls['start.confirm']"
         (click)="start()"
       >
         {{ starting() ? 'Startet …' : 'Lauf starten' }}
@@ -142,6 +143,10 @@ export class StartRunDialog {
   protected readonly notice = signal<Notice | undefined>(undefined);
 
   protected async start(): Promise<void> {
+    // Gesperrt mit disabledInteractive: Der Klick kommt an, startet aber keinen zweiten Lauf
+    if (this.starting()) {
+      return;
+    }
     this.starting.set(true);
     this.notice.set(undefined);
     const dry = this.mail() === 'dry';

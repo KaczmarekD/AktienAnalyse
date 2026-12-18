@@ -22,6 +22,8 @@ export const CONTROLS = {
   'nav.login': 'Anmelden, um Konten zu verwalten. Ansehen geht hier auch ohne Anmeldung.',
   'profiles.view': 'Profil und Vorschau ansehen. Nur Admins speichern und aktivieren Profile.',
   brand: 'Zum Ranking',
+  // Grund an einem gesperrten Button, solange eine Anfrage läuft (Styleguide, disabledInteractive)
+  busy: 'Wartet auf die Antwort des Servers. Gleich geht es wieder.',
   offline:
     'Keine Live-Verbindung zum Server. Die Seite aktualisiert sich erst wieder, wenn er erreichbar ist.',
   'ranking.all': 'Alle Titel aus DAX und MDAX.',
@@ -31,6 +33,9 @@ export const CONTROLS = {
   'ranking.cardTraps': 'Zeigt nur die Titel mit Value-Trap-Verdacht.',
   'ranking.columns': 'Weitere Faktoren ein- oder ausblenden.',
   'ranking.toLatest': 'Wechselt zum jüngsten Bewertungslauf.',
+  // F22 der UI-Sichtung: Suchfeld der Seite „Begriffe“
+  'glossary.search':
+    'Sucht in Namen, Tooltips und Erklärungen aller Begriffe, ohne auf Groß- und Kleinschreibung zu achten.',
   'ranking.resetFilter': 'Index auf „Alle“, Suche leeren.',
   'ranking.search':
     'Sucht im Namen und im Symbol, z. B. „Allianz“ oder „ALV“. Filter und Suche stehen in der Adresse.',
@@ -62,4 +67,9 @@ export const CONTROLS = {
   'editor.activate': (n: number) =>
     `Ab dem nächsten Lauf rechnet Version ${n}. Eine ältere Version zu aktivieren heißt zurückrollen.`,
   'editor.reload': 'Lädt die neueste Version. Deine Änderungen hier gehen verloren.',
+  // F21 der UI-Sichtung: Regler und Aufklapper im Profil-Editor
+  'editor.weight':
+    'Teilt den Composite auf: links vom Regler der Anteil Value, rechts der Anteil Quality. In Schritten von 5 %.',
+  'editor.advanced':
+    'Seltener gebrauchte Parameter: Mindestabdeckung der Teilscores, Schwellen der Value-Trap und negative Multiples. Klick klappt sie auf oder zu.',
 } satisfies Record<string, ControlText>;

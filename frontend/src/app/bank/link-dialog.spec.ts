@@ -12,6 +12,7 @@ import { account, bankLink, connection } from '../testing/bank';
 import { depot } from '../testing/depots';
 import { READ_ONLY } from './controls';
 import { LinkDialog, LinkDialogData } from './link-dialog';
+import { lockedWithReason, tooltipOf } from '../testing/tooltips';
 
 const ACCOUNT = account({ id: 11 });
 const GIRO = account({ id: 12, kind: 'cash', masked: '…6677' });
@@ -173,13 +174,15 @@ describe('LinkDialog', () => {
         }),
       ],
     });
-    expect(cashSwitch().disabled).toBe(true);
+    expect(lockedWithReason(cashSwitch())).toBe(true);
+    expect(tooltipOf(el('mat-slide-toggle[data-field="cash"]')!)).toContain('schon die Kasse');
     expect(dialogText()).toContain('schon die Kasse eines anderen Depots');
   });
 
   it('says when the connection knows no cash account yet', () => {
     open({ cashAccounts: [] });
-    expect(cashSwitch().disabled).toBe(true);
+    expect(lockedWithReason(cashSwitch())).toBe(true);
+    expect(tooltipOf(el('mat-slide-toggle[data-field="cash"]')!)).toContain('kennt noch kein');
     expect(dialogText()).toContain('kennt noch kein Verrechnungskonto');
   });
 
@@ -203,7 +206,7 @@ describe('LinkDialog', () => {
     open({ depots: [depot({ id: 9, name: 'Merkliste', kind: 'watchlist' })] });
     expect(el('[data-no-depot]')).not.toBeNull();
     expect(el('[data-no-depot] a')!.getAttribute('href')).toBe('/depots');
-    expect(action('save')!.disabled).toBe(true);
+    expect(lockedWithReason(action('save')!)).toBe(true);
   });
 
   it('names why linking failed and stays open', async () => {

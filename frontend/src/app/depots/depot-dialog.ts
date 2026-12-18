@@ -8,6 +8,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 
 import { createDepot, updateDepot } from '../api/sdk.gen';
 import type { Depot } from '../api/types.gen';
+import { CONTROLS } from '../shared/glossary/controls';
 import { FORM_FIELD_DEFAULTS } from '../shared/ui/form-field';
 import { Notice, NoticeBox } from '../shared/ui/notice';
 import { DEPOT_CONTROLS, detailOf } from './controls';
@@ -101,8 +102,9 @@ const MAX_TEXT = 500;
         matButton="filled"
         type="button"
         data-action="save"
+        disabledInteractive
         [disabled]="busy()"
-        [matTooltip]="depot ? controls.confirmRename : controls.confirmCreate"
+        [matTooltip]="busy() ? busyTip : depot ? controls.confirmRename : controls.confirmCreate"
         (click)="save()"
       >
         @if (busy()) {
@@ -145,6 +147,7 @@ export class DepotDialog {
   private readonly ref = inject<MatDialogRef<DepotDialog, number>>(MatDialogRef);
   protected readonly depot = inject<DepotDialogData>(MAT_DIALOG_DATA, { optional: true })?.depot;
   protected readonly controls = DEPOT_CONTROLS;
+  protected readonly busyTip = CONTROLS.busy;
   protected readonly maxName = MAX_NAME;
   protected readonly maxText = MAX_TEXT;
 
@@ -160,6 +163,10 @@ export class DepotDialog {
   }
 
   protected async save(): Promise<void> {
+    // Gesperrt mit disabledInteractive: Der Klick kommt an, tut aber nichts
+    if (this.busy()) {
+      return;
+    }
     const name = this.name().trim();
     if (name === '') {
       this.nameError.set('Der Name fehlt.');

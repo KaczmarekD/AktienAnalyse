@@ -9,6 +9,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { getHintParams, hintCatalog, saveHintParams } from '../api/sdk.gen';
 import type { HintParamsV1, HintRule } from '../api/types.gen';
 import { zHintParamsV1 } from '../api/zod.gen';
+import { CONTROLS } from '../shared/glossary/controls';
 import { FORM_FIELD_DEFAULTS, inputValue } from '../shared/ui/form-field';
 import { AppIcon } from '../shared/ui/icon';
 import { Notice, NoticeBox } from '../shared/ui/notice';
@@ -141,8 +142,9 @@ type Rule = HintParamsV1['disabled'] extends (infer R)[] | undefined ? R : never
         matButton
         type="button"
         data-action="defaults"
-        [disabled]="loading() || !rules().length"
-        [matTooltip]="texts.defaults"
+        disabledInteractive
+        [disabled]="blocked() !== undefined"
+        [matTooltip]="blocked() ?? texts.defaults"
         (click)="defaults()"
       >
         Standardwerte
@@ -160,8 +162,9 @@ type Rule = HintParamsV1['disabled'] extends (infer R)[] | undefined ? R : never
         matButton="filled"
         type="button"
         data-action="save"
-        [disabled]="saving() || loading() || !rules().length"
-        [matTooltip]="texts.save"
+        disabledInteractive
+        [disabled]="saving() || blocked() !== undefined"
+        [matTooltip]="saving() ? busyTip : (blocked() ?? texts.save)"
         (click)="save()"
       >
         @if (saving()) {
@@ -232,6 +235,7 @@ export class HintParamsDialog {
   protected readonly texts = THRESHOLD_DIALOG;
   protected readonly units = HINT_UNIT;
   protected readonly cancel = 'Schließt den Dialog, ohne etwas zu ändern.';
+  protected readonly busyTip = CONTROLS.busy;
 
   protected readonly loading = signal(true);
   protected readonly rules = signal<HintRule[]>([]);
@@ -244,6 +248,13 @@ export class HintParamsDialog {
   protected readonly notice = signal<Notice | undefined>(undefined);
   /** Fehler erst zeigen, nachdem jemand etwas geändert oder speichern wollte */
   protected readonly touched = signal(false);
+  /** Warum „Standardwerte“ und „Speichern“ gesperrt sind; ``undefined``, wenn nicht. */
+  protected readonly blocked = computed(() => {
+    if (this.loading()) {
+      return THRESHOLD_DIALOG.loading;
+    }
+    return this.rules().length ? undefined : THRESHOLD_DIALOG.unavailable;
+  });
   private params: HintParamsV1 = {};
   private version = 0;
 
@@ -298,6 +309,10 @@ export class HintParamsDialog {
   }
 
   protected defaults(): void {
+    // Gesperrt mit disabledInteractive: Der Klick kommt an, tut aber nichts
+    if (this.blocked() !== undefined) {
+      return;
+    }
     this.values.set(thresholdValues(zHintParamsV1.parse({})));
     this.disabled.set(new Set());
     this.candidates.set(false);
@@ -328,6 +343,9 @@ export class HintParamsDialog {
   }
 
   protected async save(): Promise<void> {
+    if (this.saving() || this.blocked() !== undefined) {
+      return;
+    }
     this.touched.set(true);
     if (Object.keys(this.errors()).length) {
       return;

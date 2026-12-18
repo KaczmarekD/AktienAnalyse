@@ -14,6 +14,7 @@ import { RouterLink } from '@angular/router';
 import { connectionAccountsResource } from '../api/@angular/common.gen';
 import type { BankAccount, Depot } from '../api/types.gen';
 import { DayPipe } from '../shared/format';
+import { CONTROLS } from '../shared/glossary/controls';
 import { loaded, loadError } from '../shared/resource';
 import { ACCOUNT_KIND, BANK_CONTROLS } from './controls';
 import { linkedTo } from './link-dialog';
@@ -78,8 +79,9 @@ export interface LinkRequest {
                             matButton
                             type="button"
                             data-action="link"
+                            disabledInteractive
                             [disabled]="busy()"
-                            [matTooltip]="controls.changeLink"
+                            [matTooltip]="busy() ? busyTip : controls.changeLink"
                             (click)="ask(account, accounts)"
                           >
                             Ändern
@@ -89,9 +91,10 @@ export interface LinkRequest {
                           matButton
                           type="button"
                           data-action="unlink"
+                          disabledInteractive
                           [disabled]="busy()"
-                          [matTooltip]="controls.unlink"
-                          (click)="unlink.emit(depot)"
+                          [matTooltip]="busy() ? busyTip : controls.unlink"
+                          (click)="release(depot)"
                         >
                           Lösen
                         </button>
@@ -105,8 +108,9 @@ export interface LinkRequest {
                           matButton
                           type="button"
                           data-action="link"
+                          disabledInteractive
                           [disabled]="busy()"
-                          [matTooltip]="controls.link"
+                          [matTooltip]="busy() ? busyTip : controls.link"
                           (click)="ask(account, accounts)"
                         >
                           Mit Depot verknüpfen
@@ -161,6 +165,7 @@ export class BankAccounts {
 
   protected readonly kinds = ACCOUNT_KIND;
   protected readonly controls = BANK_CONTROLS;
+  protected readonly busyTip = CONTROLS.busy;
   private readonly resource = connectionAccountsResource(() => ({
     path: { connection_id: this.connectionId() },
   }));
@@ -211,9 +216,19 @@ export class BankAccounts {
   }
 
   protected ask(account: BankAccount, accounts: readonly BankAccount[]): void {
+    // Gesperrt mit disabledInteractive: Der Klick kommt an, tut aber nichts
+    if (this.busy()) {
+      return;
+    }
     this.link.emit({
       account,
       cashAccounts: accounts.filter((item) => item.kind === 'cash'),
     });
+  }
+
+  protected release(depot: Depot): void {
+    if (!this.busy()) {
+      this.unlink.emit(depot);
+    }
   }
 }

@@ -3,6 +3,7 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatTooltipModule } from '@angular/material/tooltip';
 
+import { CONTROLS } from '../shared/glossary/controls';
 import { TipParams } from '../shared/glossary/glossary';
 import { GlossaryStore } from '../shared/glossary/glossary.store';
 import { PctPipe } from '../shared/format';
@@ -34,6 +35,7 @@ export class GlossaryPage {
     const ranking = loaded(this.ranking);
     return { value_weight: ranking?.value_weight ?? null };
   });
+  protected readonly controls = CONTROLS;
   protected readonly search = signal('');
   protected readonly groups = computed(() => this.glossary.groups(this.search(), this.params()));
 

@@ -8,6 +8,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { createConnection, renameConnection } from '../api/sdk.gen';
 import type { BankConnection, BankSource } from '../api/types.gen';
 import { detailOf } from '../depots/controls';
+import { CONTROLS } from '../shared/glossary/controls';
 import { FORM_FIELD_DEFAULTS } from '../shared/ui/form-field';
 import { Notice, NoticeBox } from '../shared/ui/notice';
 import { BANK_CONTROLS, READ_ONLY } from './controls';
@@ -100,8 +101,9 @@ const MAX_LOGIN = 64;
         matButton="filled"
         type="button"
         data-action="save"
+        disabledInteractive
         [disabled]="busy() || !complete()"
-        [matTooltip]="controls.save"
+        [matTooltip]="saveTip()"
         (click)="save()"
       >
         {{ busy() ? 'Speichert …' : 'Speichern' }}
@@ -142,6 +144,13 @@ export class ConnectionDialog {
       this.label().trim() !== '' &&
       (this.connection !== undefined || (this.source() !== '' && this.loginName().trim() !== '')),
   );
+  /** Gesperrt mit disabledInteractive: der Tooltip nennt den Grund. */
+  protected readonly saveTip = computed(() => {
+    if (this.busy()) {
+      return CONTROLS.busy;
+    }
+    return this.complete() ? BANK_CONTROLS.save : BANK_CONTROLS.saveBlocked;
+  });
 
   protected value(event: Event): string {
     return (event.target as HTMLInputElement).value;
@@ -152,6 +161,9 @@ export class ConnectionDialog {
   }
 
   protected async save(): Promise<void> {
+    if (this.busy() || !this.complete()) {
+      return;
+    }
     this.busy.set(true);
     this.notice.set(undefined);
     const label = this.label().trim();

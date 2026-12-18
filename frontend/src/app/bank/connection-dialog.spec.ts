@@ -9,6 +9,7 @@ import type { BankConnection } from '../api/types.gen';
 import { apiTestingProviders } from '../testing/api';
 import { connection, DKB, TESTBANK } from '../testing/bank';
 import { ConnectionDialog, ConnectionDialogData } from './connection-dialog';
+import { lockedWithReason, tooltipOf } from '../testing/tooltips';
 
 const CONNECTIONS = '/api/v1/bank/connections';
 
@@ -62,14 +63,15 @@ describe('ConnectionDialog', () => {
     let closed: BankConnection | undefined;
     ref.afterClosed().subscribe((value) => (closed = value));
     expect(dialogText()).toContain('Neue Bankverbindung');
-    expect(save().disabled).toBe(true);
+    expect(lockedWithReason(save())).toBe(true);
+    expect(tooltipOf(save())).toContain('Erst einen Namen');
 
     const source = field<HTMLSelectElement>('source');
     source.value = 'fake-bank';
     source.dispatchEvent(new Event('change'));
     type('login-name', ' anna-tan ');
     type('label', 'Testbank');
-    expect(save().disabled).toBe(false);
+    expect(lockedWithReason(save())).toBe(false);
     save().click();
     await settle();
 

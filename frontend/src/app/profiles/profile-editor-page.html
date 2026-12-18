@@ -43,7 +43,14 @@
         </div>
         <div class="slider-row">
           <span>Value</span>
-          <mat-slider min="0" max="100" step="5" discrete [displayWith]="percentLabel">
+          <mat-slider
+            min="0"
+            max="100"
+            step="5"
+            discrete
+            [displayWith]="percentLabel"
+            [matTooltip]="controls['editor.weight']"
+          >
             <input
               matSliderThumb
               data-field="value_weight"
@@ -80,7 +87,7 @@
       }
 
       <mat-expansion-panel data-panel="advanced" class="advanced">
-        <mat-expansion-panel-header>
+        <mat-expansion-panel-header [matTooltip]="controls['editor.advanced']">
           <mat-panel-title>Erweitert</mat-panel-title>
         </mat-expansion-panel-header>
 
@@ -335,7 +342,7 @@
             <span class="meta">auf Basis von Version {{ version.parent_version }}</span>
           }
           @if (version.comment) {
-            <span class="comment-text">„{{ version.comment }}“</span>
+            <span class="comment-text">„{{ commentOf(version.comment) }}“</span>
           }
           <span class="spacer"></span>
           @if (version.active) {
@@ -345,6 +352,7 @@
               matButton
               type="button"
               [attr.data-activate]="version.version"
+              disabledInteractive
               [disabled]="busy()"
               [matTooltip]="activateTip(version.version)"
               (click)="activate(version.version)"

@@ -33,6 +33,8 @@ export interface TipParams {
   min_market_cap?: number | null;
   /** Länge der Liste in der Vorschau des Profil-Editors */
   top?: number | null;
+  /** F3.1: Kapitalkosten der fundamentalen Anker */
+  cost_of_capital?: number | null;
 }
 
 export interface GlossaryEntry {
@@ -86,11 +88,12 @@ export const GLOSSARY = {
         : 'Gesamtscore aus Value und Quality nach den Gewichten des Profils. 0 bis 1, höher ist besser. Nur Titel mit beiden Teilscores bekommen ihn.',
     long: 'Der Composite fasst beide Teilscores nach den Gewichten des Profils zusammen. Ein Titel ohne Value- oder Quality-Score bekommt keinen, sonst stünde ein Titel ohne Quality-Daten besser da als einer mit mittelmäßiger Quality.',
   },
-  // D4.2: für Schwellen und Aussagen wie „unteres Fünftel“; der Composite streut eng um 0,5
+  // D4.2: für Schwellen und Aussagen wie „unteres Fünftel“; der Composite streut eng um 0,5.
+  // F11 der UI-Sichtung: ein eigener Begriff, nicht zu verwechseln mit dem Faktor-Perzentil
   composite_percentile: {
     group: 'Scores und Ranking',
-    label: 'Perzentil',
-    tip: 'Rang des Composite unter allen Titeln mit Composite, 0 bis 100 %. 80 % heißt: besser als vier Fünftel.',
+    label: 'Composite-Perzentil',
+    tip: 'Platz des Composite unter allen Titeln mit Composite, in Prozent. 80 % heißt: besser als vier Fünftel. Der Composite selbst ist kein Platz.',
   },
   value_score: {
     group: 'Scores und Ranking',
@@ -139,8 +142,8 @@ export const GLOSSARY = {
   },
   percentile: {
     group: 'Scores und Ranking',
-    label: 'Perzentil',
-    tip: 'Anteil der bewerteten Titel, die bei dieser Kennzahl schlechter abschneiden. 0,81 heißt: besser als 81 % der Titel.',
+    label: 'Faktor-Perzentil',
+    tip: 'Platz bei einer einzelnen Kennzahl: Anteil der bewerteten Titel, die schlechter abschneiden, 0 bis 1. 0,81 heißt: besser als 81 % der Titel.',
   },
   scoring_run: {
     group: 'Scores und Ranking',
@@ -286,6 +289,13 @@ export const GLOSSARY = {
     role: 'info',
     abbr: true,
     tip: 'Börsenwert geteilt durch den Ertragskraftwert (Earnings Power Value). Über 1 heißt: Der Kurs setzt Wachstum voraus. Nicht im Score.',
+  },
+  // F20 der UI-Sichtung: Kopf der Sensitivität unter „Fundamentale Anker“
+  cost_of_capital: {
+    group: 'Nur zur Information',
+    label: 'Kapitalkosten',
+    tip: ({ cost_of_capital: rate }) =>
+      `Rendite, die ein Anleger für das Risiko verlangt${rate != null ? `, im Profil ${percent(rate)}` : ''}. Damit rechnen Ertragskraftwert und Reverse DCF; höhere Kapitalkosten senken den Wert künftiger Gewinne.`,
   },
   implied_fcf_growth: {
     group: 'Nur zur Information',
@@ -762,12 +772,17 @@ export const ROLES: Record<ScoreRole, { label: string; tip: string }> = {
   info: { label: 'nur zur Information', tip: 'Wird angezeigt, geht aber nicht in den Score ein.' },
 };
 
-/** Einordnung eines Scores für seinen Tooltip; ohne Wert der Grund, warum er fehlt. */
+/**
+ * Einordnung eines Scores für seinen Tooltip; ohne Wert der Grund, warum er fehlt. Ohne
+ * Prozent-Lesart (F11 der UI-Sichtung): Ein Score ist ein Mittel von Faktor-Perzentilen, kein
+ * Platz. Ein Score von 0,46 kann bei einem Composite-Perzentil von 37 % liegen.
+ */
 export function scoreTip(value: number | null | undefined): string {
-  return value == null
-    ? (ENTRIES.no_composite.tip as string)
-    : `Im Schnitt seiner Faktoren besser als etwa ${Math.round(value * 100)}${NBSP}% der bewerteten Titel.`;
+  return value == null ? (ENTRIES.no_composite.tip as string) : SCORE_TIP;
 }
+
+const SCORE_TIP =
+  'Mittel aus Faktor-Perzentilen, 0 bis 1, höher ist besser. Kein Anteil der Titel: Den Platz unter allen zeigen Rang und Composite-Perzentil.';
 
 /** Tooltip eines Begriffs, der kein Faktor ist; Faktortexte setzt der GlossaryStore zusammen. */
 export function termTip(entry: GlossaryEntry, params: TipParams = {}): string {

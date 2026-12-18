@@ -22,6 +22,7 @@ import type {
   ImportPreview,
 } from '../api/types.gen';
 import { DayPipe, DecPipe } from '../shared/format';
+import { CONTROLS } from '../shared/glossary/controls';
 import { ENTRIES, termTip } from '../shared/glossary/glossary';
 import { loaded } from '../shared/resource';
 import { FORM_FIELD_DEFAULTS } from '../shared/ui/form-field';
@@ -137,9 +138,10 @@ export function formatText(source: BankSource): string {
             matButton="outlined"
             type="button"
             data-action="choose"
+            disabledInteractive
             [disabled]="busy()"
-            [matTooltip]="controls.chooseFile"
-            (click)="picker.click()"
+            [matTooltip]="busy() ? busyTip : controls.chooseFile"
+            (click)="pick(picker)"
           >
             <app-icon name="upload" />
             Datei wählen
@@ -221,8 +223,15 @@ export function formatText(source: BankSource): string {
             matButton="filled"
             type="button"
             data-action="apply"
+            disabledInteractive
             [disabled]="busy() || preview.rejected.length > 0"
-            [matTooltip]="preview.rejected.length > 0 ? controls.applyBlocked : controls.apply"
+            [matTooltip]="
+              preview.rejected.length > 0
+                ? controls.applyBlocked
+                : busy()
+                  ? busyTip
+                  : controls.apply
+            "
             (click)="apply()"
           >
             {{ busy() ? 'Übernimmt …' : 'Übernehmen' }}
@@ -231,9 +240,10 @@ export function formatText(source: BankSource): string {
             matButton
             type="button"
             data-action="cancel-import"
+            disabledInteractive
             [disabled]="busy()"
-            [matTooltip]="controls.cancelImport"
-            (click)="reset()"
+            [matTooltip]="busy() ? busyTip : controls.cancelImport"
+            (click)="discard()"
           >
             Verwerfen
           </button>
@@ -268,6 +278,7 @@ export class ImportPanel {
 
   protected readonly controls = DEPOT_CONTROLS;
   protected readonly texts = IMPORT_TEXT;
+  protected readonly busyTip = CONTROLS.busy;
   protected readonly ownFormat = OWN_FORMAT;
   protected readonly formatTip = termTip(ENTRIES.file_format);
   protected readonly describe = formatText;
@@ -415,6 +426,19 @@ export class ImportPanel {
               'Übernehmen hat nicht geklappt. Ist der Server erreichbar?'),
       error: true,
     });
+  }
+
+  /** Gesperrt mit disabledInteractive: Der Klick kommt an, öffnet aber nichts. */
+  protected pick(picker: HTMLInputElement): void {
+    if (!this.busy()) {
+      picker.click();
+    }
+  }
+
+  protected discard(): void {
+    if (!this.busy()) {
+      this.reset();
+    }
   }
 
   protected reset(): void {

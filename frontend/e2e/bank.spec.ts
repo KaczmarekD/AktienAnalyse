@@ -71,7 +71,7 @@ test('eine Bankverbindung: anlegen, mit PIN abrufen, Freigabe abwarten, Konten',
   const traffic = collectTraffic(page);
 
   await page.goto('/bank');
-  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Bankverbindungen/);
+  await expect(page.getByRole('heading', { level: 1 })).toHaveText(/Banken/);
   await expect(page.locator('[data-read-only="page"]')).toContainText(READ_ONLY);
 
   // Anlegen: nur Banken, keine Datei-Formate

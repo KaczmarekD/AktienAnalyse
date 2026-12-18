@@ -152,13 +152,14 @@ describe('RankingPage', () => {
     expect(query(fixture, 'tr.value-trap')).toHaveLength(0);
   });
 
-  it('explains scores as percentiles in their tooltip', async () => {
+  it('explains scores as a mean of factor percentiles, not as a place (F11)', async () => {
     const fixture = await loaded();
     const score = query(
       fixture,
       'tr[data-symbol="ALV.DE"] td.mat-column-composite_score app-score span',
     )[0];
-    expect(tooltip(fixture, score)).toContain('besser als etwa 78 %');
+    expect(tooltip(fixture, score)).toContain('Mittel aus Faktor-Perzentilen');
+    expect(tooltip(fixture, score)).not.toContain('%');
   });
 
   it('links each title to its detail page', async () => {

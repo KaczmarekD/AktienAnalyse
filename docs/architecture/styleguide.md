@@ -183,7 +183,10 @@ deren Text das Ziel nennt, bekommen keinen.
 - **Texte:** höchstens zwei Sätze (200 Zeichen), erst „Was ist das?“, dann „Wie lesen?“, dann die
   Rolle im Score. Eine Abkürzung wird zuerst ausgeschrieben. Wichtiges steht nie nur im Tooltip.
 - **Technik:** `matTooltip` mit den Voreinstellungen aus `shell-scope.ts`; gesperrte Buttons mit
-  `disabledInteractive`, damit der Tooltip den Grund zeigt; keine nativen `title`.
+  `disabledInteractive`, damit der Tooltip den Grund zeigt; keine nativen `title`. Mit
+  `disabledInteractive` kommt der Klick an: Der Handler bricht selbst ab, solange gesperrt ist.
+  Läuft eine Anfrage, nennt der Tooltip das (`CONTROLS.busy`). `tests/test_frontend_templates.py`
+  prüft die Regel in allen Templates.
 - **Seite „Begriffe“** (`/glossary`, Icon in der App-Leiste): alle Einträge nach Gruppen, mit Anker
   je Begriff (`/glossary#roic`) und Suche.
 - **Tests 1 und 2:** `controlsWithoutTooltip` und `abbreviationsWithoutExplanation` aus

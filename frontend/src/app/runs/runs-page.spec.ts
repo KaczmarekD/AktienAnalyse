@@ -16,6 +16,7 @@ import {
   abbreviationsWithoutExplanation,
   controlsWithoutTooltip,
   headersWithoutScope,
+  lockedWithReason,
 } from '../testing/tooltips';
 import { RunsPage } from './runs-page';
 
@@ -242,7 +243,7 @@ describe('RunsPage', () => {
     const request = await confirm(fixture);
     expect(request.request.body).toEqual({ force_refresh: false, dry_run: false, notify: true });
     const button = inDialog<HTMLButtonElement>('button[data-action="start"]');
-    expect(button?.disabled).toBe(true);
+    expect(lockedWithReason(button!)).toBe(true);
     expect(button?.textContent?.trim()).toBe('Startet …');
     request.flush({ id: 8 }, { status: 202, statusText: 'Accepted' });
     await settle(fixture);

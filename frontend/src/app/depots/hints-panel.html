@@ -9,6 +9,7 @@
       matButton="outlined"
       type="button"
       data-action="thresholds"
+      disabledInteractive
       [disabled]="readonly()"
       [matTooltip]="readonly() ? tips.readonly : tips.thresholds"
       (click)="openThresholds()"
@@ -20,6 +21,7 @@
       matButton="outlined"
       type="button"
       data-action="target"
+      disabledInteractive
       [disabled]="readonly()"
       [matTooltip]="readonly() ? tips.readonly : tips.target"
       (click)="openTarget()"
@@ -175,8 +177,9 @@
           matButton
           type="button"
           data-action="ack"
+          disabledInteractive
           [disabled]="busy() !== undefined"
-          [matTooltip]="tips.ack"
+          [matTooltip]="busy() !== undefined ? busyTip : tips.ack"
           (click)="acknowledge(hint)"
         >
           @if (busy() === hint.key) {

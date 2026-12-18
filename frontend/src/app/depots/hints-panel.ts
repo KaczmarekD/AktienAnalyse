@@ -18,6 +18,7 @@ import { depotHintsResource } from '../api/@angular/common.gen';
 import { acknowledgeHint, depotComparison } from '../api/sdk.gen';
 import type { ComparisonCandidate, DepotComparison, DepotHint } from '../api/types.gen';
 import { DayPipe, DayTimePipe } from '../shared/format';
+import { CONTROLS } from '../shared/glossary/controls';
 import { loaded, loadError } from '../shared/resource';
 import { AppIcon, IconName } from '../shared/ui/icon';
 import { Notice, NoticeBox } from '../shared/ui/notice';
@@ -77,6 +78,7 @@ export class HintsPanel {
   private readonly dialog = inject(MatDialog);
   private readonly locale = inject(LOCALE_ID);
   protected readonly tips = HINTS;
+  protected readonly busyTip = CONTROLS.busy;
   protected readonly statuses = HINT_STATUS;
   protected readonly compare = COMPARISON;
 
@@ -199,10 +201,17 @@ export class HintsPanel {
   }
 
   protected openThresholds(): void {
+    // Gesperrt mit disabledInteractive: Im Archiv kommt der Klick an, öffnet aber nichts
+    if (this.readonly()) {
+      return;
+    }
     this.openSettings(HintParamsDialog, 'Schwellen gespeichert, die Hinweise sind neu gerechnet.');
   }
 
   protected openTarget(): void {
+    if (this.readonly()) {
+      return;
+    }
     this.openSettings(TargetDialog, 'Zielallokation gespeichert, die Hinweise sind neu gerechnet.');
   }
 

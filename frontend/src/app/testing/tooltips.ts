@@ -1,7 +1,7 @@
 // Gerüst der Tests 1 und 2 der Neugestaltung (docs/architecture/ui-neugestaltung.md, Tests):
 // Jedes Bedienelement, jeder Spaltenkopf, jedes Label und jede Badge hat einen Tooltip, und kein
 // Kürzel aus dem Glossar steht ohne Erklärung im Text. Jede Ansicht ruft beide in ihrem Test auf.
-import { DebugElement } from '@angular/core';
+import { DebugElement, getDebugNode } from '@angular/core';
 import { ComponentFixture } from '@angular/core/testing';
 import { MatTooltip } from '@angular/material/tooltip';
 import { By } from '@angular/platform-browser';
@@ -15,6 +15,9 @@ const NEEDS_TOOLTIP = [
   'mat-button-toggle',
   'mat-slide-toggle',
   'mat-checkbox',
+  // F21 der UI-Sichtung: Regler und Aufklapper erklären sich auch
+  'mat-slider',
+  'mat-expansion-panel-header',
   'th',
   'dt',
   '.badge',
@@ -64,6 +67,20 @@ export function controlsWithoutTooltip(
       return !exceptions.some((exception) => text.startsWith(exception.text));
     })
     .map(describeElement);
+}
+
+/** Text des Tooltips an genau diesem Element, ohne ihn zu öffnen; auch in einem Dialog. */
+export function tooltipOf(element: Element): string | undefined {
+  const tooltip = getDebugNode(element)?.injector.get(MatTooltip, null, { self: true });
+  return tooltip && !tooltip.disabled ? tooltip.message : undefined;
+}
+
+/**
+ * Gesperrt mit disabledInteractive (Styleguide): aria-disabled statt disabled, damit der Tooltip
+ * beim Hovern den Grund zeigen kann.
+ */
+export function lockedWithReason(element: Element): boolean {
+  return element.getAttribute('aria-disabled') === 'true' && !element.hasAttribute('disabled');
 }
 
 /** Spaltenköpfe ohne scope (Spec, Barrierefreiheit: „Tabellen haben th mit scope“). */

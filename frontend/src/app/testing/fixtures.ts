@@ -276,7 +276,8 @@ export const PROFILE: ProfileDetail = {
       version: 1,
       params: PARAMS,
       parent_version: null,
-      comment: 'Startwerte aus ENV',
+      // Kommentar, wie ihn frühere Stände des Servers gespeichert haben (F34)
+      comment: 'Startwerte aus ENV (VALUE_WEIGHT, QUALITY_WEIGHT, MIN_MARKET_CAP)',
       created_at: '2026-10-31T06:30:00+00:00',
       active: true,
     },

@@ -176,6 +176,13 @@ describe('ProfileEditorPage', () => {
     expect(query(fixture, '[data-activate="1"]')).toHaveLength(0);
   });
 
+  it('shows a stored comment of an earlier server without variable names (F34)', async () => {
+    const fixture = await render();
+    const first = query(fixture, '[data-version]')[1];
+    expect(first.textContent).toContain('Startwerte aus der Konfiguration');
+    expect(first.textContent).not.toContain('VALUE_WEIGHT');
+  });
+
   it('previews a change against the active profile with a summary', async () => {
     const fixture = await render();
     await type(fixture, 'value_weight', '40');

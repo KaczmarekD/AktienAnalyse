@@ -182,6 +182,11 @@ describe('InstrumentPage', () => {
       expect(content).toContain('9 %');
       expect(content).toContain('10,4 %');
       expect(content).toContain('10 Jahre');
+      // F20 der UI-Sichtung: jeder Kopf der Sensitivität erklärt sich
+      expect(controlsWithoutTooltip(fixture)).toEqual([]);
+      const heads = query(fixture, 'table.sensitivity thead th');
+      expect(heads).toHaveLength(4);
+      expect(heads[0].querySelector('app-term')).not.toBeNull();
     });
 
     it('names financials as the reason for missing anchors', async () => {

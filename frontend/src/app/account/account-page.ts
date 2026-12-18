@@ -25,6 +25,7 @@ import type { ProfileUpdate, SessionInfo } from '../api/types.gen';
 import { AuthStore, SIGNED_OUT, SIGNED_OUT_EVERYWHERE } from '../shared/auth/auth.store';
 import { ACCOUNT_CONTROLS } from '../shared/auth/controls';
 import { DayPipe, DayTimePipe } from '../shared/format';
+import { CONTROLS } from '../shared/glossary/controls';
 import { keptValue, loadError } from '../shared/resource';
 import { FORM_FIELD_DEFAULTS, inputValue } from '../shared/ui/form-field';
 import { AppIcon } from '../shared/ui/icon';
@@ -105,6 +106,7 @@ export class AccountPage {
   protected readonly auth = inject(AuthStore);
   private readonly router = inject(Router);
   protected readonly controls = ACCOUNT_CONTROLS;
+  protected readonly busyTip = CONTROLS.busy;
   protected readonly value = inputValue;
   protected readonly device = device;
   protected readonly minPassword = MIN_PASSWORD;
@@ -149,6 +151,10 @@ export class AccountPage {
   protected readonly exportNotice = signal<Notice | undefined>(undefined);
 
   protected async saveName(): Promise<void> {
+    // Gesperrt mit disabledInteractive: Das Formular wird trotzdem abgeschickt
+    if (this.savingName()) {
+      return;
+    }
     const body: ProfileUpdate = { display_name: this.displayName().trim() || null };
     // Die Adresse nur, wenn sie neu ist: Sonst ginge jedes Mal eine Bestätigungsmail raus
     const email = this.email().trim();
@@ -181,6 +187,9 @@ export class AccountPage {
   }
 
   protected async download(): Promise<void> {
+    if (this.exporting()) {
+      return;
+    }
     this.exporting.set(true);
     this.exportNotice.set(undefined);
     const result = await exportData();

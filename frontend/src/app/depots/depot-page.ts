@@ -1,4 +1,4 @@
-import { formatDate } from '@angular/common';
+import { formatDate, formatPercent } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -18,6 +18,7 @@ import { archiveDepot, getHoldings, restoreDepot } from '../api/sdk.gen';
 import type { Holdings, PositionValue } from '../api/types.gen';
 import { optionalNumber } from '../shared/api-error';
 import { DAY, DayPipe, DayTimePipe, DecPipe, EurPipe, PctPipe } from '../shared/format';
+import { CONTROLS } from '../shared/glossary/controls';
 import { ENTRIES, termTip } from '../shared/glossary/glossary';
 import { loaded, loadError } from '../shared/resource';
 import { BackLink } from '../shared/ui/back-link';
@@ -98,6 +99,7 @@ export class DepotPage {
   private readonly dialog = inject(MatDialog);
   private readonly locale = inject(LOCALE_ID);
   protected readonly controls = DEPOT_CONTROLS;
+  protected readonly busyTip = CONTROLS.busy;
   protected readonly kinds = KIND;
   protected readonly units = UNIT;
   protected readonly sources = SOURCE;
@@ -189,9 +191,14 @@ export class DepotPage {
     if (!score) {
       return NO_SCORE;
     }
+    // F11 der UI-Sichtung: Was das Perzentil heißt, steht hier; der Score darüber ist kein Platz
+    const place =
+      score.composite_percentile == null
+        ? ''
+        : `Composite-Perzentil: besser als ${formatPercent(score.composite_percentile, this.locale, '1.0-0')} der Titel mit Composite. `;
     const rank = score.rank ? `Rang ${score.rank} im Ranking, ` : '';
     const day = formatDate(score.as_of, DAY, this.locale);
-    return `${rank}Bewertungslauf ${score.scoring_run_id} mit Daten vom ${day}.`;
+    return `${place}${rank}Bewertungslauf ${score.scoring_run_id} mit Daten vom ${day}.`;
   }
 
   protected reload(): void {
@@ -234,7 +241,8 @@ export class DepotPage {
 
   protected rename(): void {
     const depot = this.depot();
-    if (!depot) {
+    // Gesperrt mit disabledInteractive: Der Klick kommt an, tut aber nichts
+    if (!depot || this.archived() || this.busy()) {
       return;
     }
     this.dialog
@@ -250,7 +258,7 @@ export class DepotPage {
 
   protected archive(): void {
     const depot = this.depot();
-    if (!depot) {
+    if (!depot || this.busy()) {
       return;
     }
     const data: ConfirmData = {
@@ -276,7 +284,7 @@ export class DepotPage {
 
   private async setArchived(archived: boolean): Promise<void> {
     const id = this.depotId();
-    if (id === undefined) {
+    if (id === undefined || this.busy()) {
       return;
     }
     this.busy.set(true);

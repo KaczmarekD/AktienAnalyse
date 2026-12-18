@@ -30,6 +30,7 @@ import {
 import type { BankConnection, BankImport, BankSync, HistoryEntry } from '../api/types.gen';
 import { detailOf } from '../depots/controls';
 import { DayPipe } from '../shared/format';
+import { CONTROLS } from '../shared/glossary/controls';
 import { LiveStore } from '../shared/realtime/live.store';
 import { FORM_FIELD_DEFAULTS } from '../shared/ui/form-field';
 import { AppIcon } from '../shared/ui/icon';
@@ -303,10 +304,11 @@ const GONE = 'Diesen Abruf gibt es nicht mehr. Bitte neu starten.';
         <button
           matButton
           type="button"
-          [mat-dialog-close]="undefined"
           data-action="cancel"
+          disabledInteractive
           [disabled]="busy()"
-          [matTooltip]="controls.closeIdle"
+          [matTooltip]="busy() ? busyTip : controls.closeIdle"
+          (click)="cancel()"
         >
           Abbrechen
         </button>
@@ -314,8 +316,9 @@ const GONE = 'Diesen Abruf gibt es nicht mehr. Bitte neu starten.';
           matButton="filled"
           type="button"
           data-action="start"
+          disabledInteractive
           [disabled]="busy() || !pinFilled() || !secure"
-          [matTooltip]="controls.start"
+          [matTooltip]="startTip()"
           (click)="start()"
         >
           {{ busy() ? 'Startet …' : 'Abrufen' }}
@@ -327,7 +330,7 @@ const GONE = 'Diesen Abruf gibt es nicht mehr. Bitte neu starten.';
             type="button"
             data-action="close"
             [matTooltip]="controls.closeStale"
-            (click)="close()"
+            (click)="finish()"
           >
             Schließen
           </button>
@@ -336,8 +339,9 @@ const GONE = 'Diesen Abruf gibt es nicht mehr. Bitte neu starten.';
           matButton
           type="button"
           data-action="abort"
+          disabledInteractive
           [disabled]="busy()"
-          [matTooltip]="controls.abort"
+          [matTooltip]="busy() ? busyTip : controls.abort"
           (click)="abort()"
         >
           Abbrechen
@@ -347,8 +351,9 @@ const GONE = 'Diesen Abruf gibt es nicht mehr. Bitte neu starten.';
             matButton="filled"
             type="button"
             data-action="confirm"
+            disabledInteractive
             [disabled]="busy()"
-            [matTooltip]="controls.confirm"
+            [matTooltip]="busy() ? busyTip : controls.confirm"
             (click)="confirm()"
           >
             Freigegeben
@@ -359,8 +364,9 @@ const GONE = 'Diesen Abruf gibt es nicht mehr. Bitte neu starten.';
             matButton="filled"
             type="button"
             data-action="send-tan"
+            disabledInteractive
             [disabled]="busy() || !tanFilled() || answeredCurrent()"
-            [matTooltip]="controls.sendTan"
+            [matTooltip]="tanTip()"
             (click)="sendTan()"
           >
             TAN senden
@@ -371,8 +377,9 @@ const GONE = 'Diesen Abruf gibt es nicht mehr. Bitte neu starten.';
           matButton="filled"
           type="button"
           data-action="close"
+          disabledInteractive
           [disabled]="takeover() === 'waiting'"
-          [matTooltip]="controls.close"
+          [matTooltip]="takeover() === 'waiting' ? controls.closeWaiting : controls.close"
           (click)="close()"
         >
           Schließen
@@ -421,6 +428,7 @@ export class SyncDialog {
   private readonly environment = inject(SYNC_ENVIRONMENT);
   private readonly live = inject(LiveStore);
   protected readonly controls = BANK_CONTROLS;
+  protected readonly busyTip = CONTROLS.busy;
   protected readonly readOnly = READ_ONLY;
   protected readonly states = SYNC_STATE;
   protected readonly kinds = ACCOUNT_KIND;
@@ -471,6 +479,25 @@ export class SyncDialog {
 
   /** D9.4b: was aus dem Abruf im Depot wurde; seit D9.6 das Ergebnis von portfolio. */
   protected readonly takeover = signal<Takeover | undefined>(undefined);
+  /** Gesperrt mit disabledInteractive: die Tooltips nennen den Grund. */
+  protected readonly startTip = computed(() => {
+    if (this.busy()) {
+      return CONTROLS.busy;
+    }
+    if (!this.secure) {
+      return BANK_CONTROLS.startInsecure;
+    }
+    return this.pinFilled() ? BANK_CONTROLS.start : BANK_CONTROLS.startBlocked;
+  });
+  protected readonly tanTip = computed(() => {
+    if (this.busy()) {
+      return CONTROLS.busy;
+    }
+    if (this.answeredCurrent()) {
+      return BANK_CONTROLS.tanSent;
+    }
+    return this.tanFilled() ? BANK_CONTROLS.sendTan : BANK_CONTROLS.tanBlocked;
+  });
   protected readonly result = signal<BankImport | undefined>(undefined);
   protected readonly shown = importShown;
   /** Der neue Depotstand im Verlauf, mit dem Abgleich zum vorigen. */
@@ -580,12 +607,15 @@ export class SyncDialog {
 
   /** Die Freigabe in der App ist erteilt; depot-gateway fragt nicht selbst nach. */
   protected async confirm(): Promise<void> {
+    if (this.busy()) {
+      return;
+    }
     await this.answer({});
   }
 
   protected async sendTan(): Promise<void> {
     const input = this.tanInput()?.nativeElement;
-    if (!input || input.value === '' || this.busy()) {
+    if (!input || input.value === '' || this.busy() || this.answeredCurrent()) {
       return;
     }
     const tan = input.value;
@@ -620,7 +650,7 @@ export class SyncDialog {
 
   protected async abort(): Promise<void> {
     const id = this.syncId();
-    if (id === undefined) {
+    if (id === undefined || this.busy()) {
       return;
     }
     this.busy.set(true);
@@ -645,14 +675,29 @@ export class SyncDialog {
     });
   }
 
+  /** Der Button „Schließen“ am Ende: gesperrt (disabledInteractive), solange das Depot übernimmt. */
   protected close(): void {
+    if (this.takeover() !== 'waiting') {
+      this.finish();
+    }
+  }
+
+  /** Schließt mit dem Stand des Abrufs, auch beim Abmelden während des Wartens (401). */
+  protected finish(): void {
     this.ref.close(this.sync());
+  }
+
+  /** Vor dem Start schließen, ohne Ergebnis; nicht, solange der Start läuft. */
+  protected cancel(): void {
+    if (!this.busy()) {
+      this.ref.close(undefined);
+    }
   }
 
   /** Escape oder ein Klick neben den Dialog. */
   private dismiss(): void {
     if (this.closable()) {
-      this.close();
+      this.finish();
     }
   }
 
@@ -662,7 +707,7 @@ export class SyncDialog {
       return false;
     }
     this.signedOut = true;
-    this.close();
+    this.finish();
     return true;
   }
 

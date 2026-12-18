@@ -7,6 +7,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 
 import { getTargetAllocation, saveTargetAllocation } from '../api/sdk.gen';
 import { PctPipe } from '../shared/format';
+import { CONTROLS } from '../shared/glossary/controls';
 import { FORM_FIELD_DEFAULTS, inputValue } from '../shared/ui/form-field';
 import { AppIcon } from '../shared/ui/icon';
 import { Notice, NoticeBox } from '../shared/ui/notice';
@@ -102,8 +103,9 @@ function emptyValues(): Record<TargetClass, string> {
         matButton
         type="button"
         data-action="clear"
-        [disabled]="loading() || !loadedOnce()"
-        [matTooltip]="texts.clear"
+        disabledInteractive
+        [disabled]="blocked() !== undefined"
+        [matTooltip]="blocked() ?? texts.clear"
         (click)="clear()"
       >
         Ohne Ziel
@@ -121,8 +123,9 @@ function emptyValues(): Record<TargetClass, string> {
         matButton="filled"
         type="button"
         data-action="save"
-        [disabled]="saving() || loading() || !loadedOnce()"
-        [matTooltip]="texts.save"
+        disabledInteractive
+        [disabled]="saving() || blocked() !== undefined"
+        [matTooltip]="saving() ? busyTip : (blocked() ?? texts.save)"
         (click)="save()"
       >
         @if (saving()) {
@@ -163,6 +166,7 @@ export class TargetDialog {
   protected readonly labels = SLICE;
   protected readonly cancel = 'Schließt den Dialog, ohne etwas zu ändern.';
   protected readonly reloadTip = 'Lädt die neueste Version. Deine Änderungen gehen dabei verloren.';
+  protected readonly busyTip = CONTROLS.busy;
 
   protected readonly loading = signal(true);
   protected readonly loadedOnce = signal(false);
@@ -171,6 +175,13 @@ export class TargetDialog {
   protected readonly conflict = signal(false);
   protected readonly notice = signal<Notice | undefined>(undefined);
   protected readonly touched = signal(false);
+  /** Warum „Ohne Ziel“ und „Speichern“ gesperrt sind; ``undefined``, wenn nicht. */
+  protected readonly blocked = computed(() => {
+    if (this.loading()) {
+      return TARGET_DIALOG.loading;
+    }
+    return this.loadedOnce() ? undefined : TARGET_DIALOG.unavailable;
+  });
   private version = 0;
 
   /** Je Klasse der Anteil in Prozent; leer null, keine Zahl undefined */
@@ -220,6 +231,10 @@ export class TargetDialog {
   }
 
   protected clear(): void {
+    // Gesperrt mit disabledInteractive: Der Klick kommt an, tut aber nichts
+    if (this.blocked() !== undefined) {
+      return;
+    }
     this.values.set(emptyValues());
     this.touched.set(true);
   }
@@ -252,6 +267,9 @@ export class TargetDialog {
   }
 
   protected async save(): Promise<void> {
+    if (this.saving() || this.blocked() !== undefined) {
+      return;
+    }
     this.touched.set(true);
     if (Object.keys(this.errors()).length || this.sumError()) {
       return;

@@ -509,13 +509,14 @@ describe('Term without focus', () => {
 });
 
 describe('Score', () => {
-  it('shows the score with optional bar and explains it as percentile', () => {
+  it('shows the score with optional bar and explains it without a share of titles (F11)', () => {
     const { fixture, element } = render(ScoreHost);
     const score = (name: string) => element.querySelector(`[data-case="${name}"] span`);
     expect(score('bar')?.textContent?.trim()).toBe('0,78');
     expect(element.querySelector('[data-case="bar"] [data-bar]')).not.toBeNull();
     expect(element.querySelector('[data-case="plain"] [data-bar]')).toBeNull();
-    expect(tooltip(fixture, score('bar'))).toContain('besser als etwa 78 %');
+    expect(tooltip(fixture, score('bar'))).toContain('Mittel aus Faktor-Perzentilen');
+    expect(tooltip(fixture, score('bar'))).not.toContain('78');
     expect(score('missing')?.textContent?.trim()).toBe('–');
     expect(tooltip(fixture, score('missing'))).toContain('Kein Composite');
   });

@@ -123,7 +123,9 @@
                     [matTooltip]="
                       isSelf(account)
                         ? controls['users.own']
-                        : controls['users.disable'](account.username)
+                        : busy()
+                          ? busyTip
+                          : controls['users.disable'](account.username)
                     "
                     (click)="disable(account)"
                   >
@@ -135,8 +137,9 @@
                     class="toggle"
                     type="button"
                     data-action="enable"
+                    disabledInteractive
                     [disabled]="busy()"
-                    [matTooltip]="controls['users.enable'](account.username)"
+                    [matTooltip]="busy() ? busyTip : controls['users.enable'](account.username)"
                     (click)="enable(account)"
                   >
                     Aktivieren
@@ -151,7 +154,9 @@
                   [matTooltip]="
                     isSelf(account)
                       ? controls['users.own']
-                      : controls['users.reset'](account.username)
+                      : busy()
+                        ? busyTip
+                        : controls['users.reset'](account.username)
                   "
                   (click)="reset(account)"
                 >

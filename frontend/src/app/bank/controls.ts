@@ -3,22 +3,38 @@ import type { BankAccount, BankConnection, BankImport, BankSync } from '../api/t
 /** Steht bei jeder Bankverbindung und im Abruf (bankanbindung.md, Oberfläche). */
 export const READ_ONLY = 'Nur lesender Zugriff. Dieses System kann keine Aufträge erteilen.';
 
-/** Tooltips der Seite „Bankverbindungen“ und ihrer Dialoge (D9.4a). */
+/** Tooltips der Seite „Banken“ (Bankverbindungen) und ihrer Dialoge (D9.4a). */
 export const BANK_CONTROLS = {
   create:
     'Eine Bank verbinden: Bank, Anmeldename und ein Name für die Verbindung. Die PIN kommt erst beim Abruf.',
+  // F08 der UI-Sichtung: Gründe am gesperrten „Neue Verbindung“
+  createLoading: 'Lädt die angebotenen Banken …',
+  createUnavailable:
+    'Die angebotenen Banken sind gerade nicht erreichbar. Neu laden, wenn der Server wieder antwortet.',
+  noBank:
+    'Gerade ist keine Bank angeboten. Der Server braucht dafür eine Produktnummer und einen Schlüssel (Betrieb).',
+  empty: 'Noch keine Bankverbindung. Lege mit „Neue Verbindung“ die erste an.',
+  emptyNoBank: 'Noch keine Bankverbindung.',
   rename: 'Den Namen der Verbindung ändern. Bank und Anmeldename bleiben.',
   end: 'Die Verbindung endet und bleibt im Verlauf. Ein beendeter Zugang ruft nichts mehr ab.',
   endConfirm: 'Bankverbindung beenden',
   endCancel: 'Die Verbindung bleibt, wie sie ist.',
   sync: 'Den Bestand jetzt bei der Bank abrufen, mit PIN und Freigabe in der App der Bank.',
   save: 'Die Verbindung speichern.',
+  saveBlocked: 'Erst einen Namen eingeben, beim Anlegen auch die Bank und den Anmeldenamen.',
   cancel: 'Schließen, ohne zu speichern.',
   start: 'Mit dieser PIN anmelden und abrufen. Die PIN wird nicht gespeichert.',
+  startBlocked: 'Erst die PIN eingeben.',
+  startInsecure:
+    'Die PIN geht nur über eine sichere Verbindung (HTTPS). Bitte die Seite über HTTPS öffnen.',
   confirm: 'Sagen, dass der Abruf in der App der Bank freigegeben ist.',
   sendTan: 'Die TAN an die Bank schicken. Sie wird nicht gespeichert.',
+  tanBlocked: 'Erst die TAN eingeben.',
+  tanSent: 'Die TAN ist gesendet. Die Bank prüft sie.',
   abort: 'Den Abruf abbrechen. Bei der Bank ändert sich nichts.',
   close: 'Den Dialog schließen.',
+  closeWaiting:
+    'Wartet, bis das Depot den Abruf übernommen hat. Das dauert höchstens einige Sekunden.',
   closeIdle: 'Schließen, ohne abzurufen.',
   closeStale:
     'Den Dialog schließen, solange der Server nicht antwortet. Ohne Freigabe endet der Abruf von selbst.',
@@ -30,6 +46,9 @@ export const BANK_CONTROLS = {
   unlinkConfirm: 'Verknüpfung lösen',
   unlinkCancel: 'Die Verknüpfung bleibt, wie sie ist.',
   saveLink: 'Die Verknüpfung speichern.',
+  saveLinkBlocked: 'Kein freies Depot zur Wahl. Erst unter „Meine Depots“ eines anlegen.',
+  cashNone: 'Die Verbindung kennt noch kein Verrechnungskonto. Es erscheint mit einem Abruf.',
+  cashTaken: 'Jedes Verrechnungskonto ist schon die Kasse eines anderen Depots.',
   cash: 'An: Der Saldo des Verrechnungskontos ersetzt bei jedem Abruf die Kasse des Depots. Aus: Die Kasse bleibt, wie sie im Depot steht.',
 } as const;
 

@@ -16,6 +16,8 @@ import {
   abbreviationsWithoutExplanation,
   controlsWithoutTooltip,
   headersWithoutScope,
+  lockedWithReason,
+  tooltipOf,
 } from '../testing/tooltips';
 import { BankPage } from './bank-page';
 import { READ_ONLY } from './controls';
@@ -195,12 +197,47 @@ describe('BankPage', () => {
     expect(query(fixture, '[data-connection="4"] button')).toHaveLength(0);
   });
 
-  it('offers a new connection only with a bank on offer', async () => {
+  // F08 der UI-Sichtung: gesperrt mit Grund im Tooltip, der leere Zustand fordert nicht dazu auf
+  it('offers a new connection only with a bank on offer and says why', async () => {
     const fixture = render();
     await load(fixture, [], [PP_FILE]);
     const create = query<HTMLButtonElement>(fixture, 'button[data-action="create"]')[0];
-    expect(create.disabled).toBe(true);
+    expect(lockedWithReason(create)).toBe(true);
+    expect(tooltipOf(create)).toContain('Gerade ist keine Bank angeboten.');
     expect(text(fixture)).toContain('Gerade ist keine Bank angeboten.');
+    expect(text(fixture)).toContain('Noch keine Bankverbindung.');
+    expect(text(fixture)).not.toContain('Neue Verbindung“ die erste an');
+    create.click();
+    await settle(fixture);
+    expect(document.querySelector('mat-dialog-container')).toBeNull();
+  });
+
+  it('invites to a first connection when a bank is on offer', async () => {
+    const fixture = render();
+    await load(fixture, []);
+    const create = query<HTMLButtonElement>(fixture, 'button[data-action="create"]')[0];
+    expect(create.getAttribute('aria-disabled')).not.toBe('true');
+    expect(tooltipOf(create)).toContain('Eine Bank verbinden');
+    expect(text(fixture)).toContain('Lege mit „Neue Verbindung“ die erste an.');
+  });
+
+  it('names the reason at the locked button while the banks are not known', async () => {
+    const fixture = render();
+    TestBed.tick();
+    const http = TestBed.inject(HttpTestingController);
+    fixture.detectChanges();
+    const create = query<HTMLButtonElement>(fixture, 'button[data-action="create"]')[0];
+    expect(lockedWithReason(create)).toBe(true);
+    expect(tooltipOf(create)).toContain('Lädt');
+    http.expectOne(SOURCES).flush(null, { status: 503, statusText: 'Fehler' });
+    await settle(fixture);
+    expect(tooltipOf(create)).toContain('nicht erreichbar');
+  });
+
+  it('has the same name in the title as in the navigation', async () => {
+    const fixture = render();
+    await load(fixture);
+    expect(query(fixture, 'h1')[0].textContent?.trim()).toBe('Banken');
   });
 
   it('creates a connection with a bank, never with a file format', async () => {

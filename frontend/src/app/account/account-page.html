@@ -77,8 +77,9 @@
         matButton="outlined"
         type="submit"
         data-action="save-name"
+        disabledInteractive
         [disabled]="savingName()"
-        [matTooltip]="controls['account.saveName']"
+        [matTooltip]="savingName() ? busyTip : controls['account.saveName']"
       >
         Speichern
       </button>
@@ -92,8 +93,9 @@
       matButton="outlined"
       type="button"
       data-action="export"
+      disabledInteractive
       [disabled]="exporting()"
-      [matTooltip]="controls['account.export']"
+      [matTooltip]="exporting() ? busyTip : controls['account.export']"
       (click)="download()"
     >
       <app-icon name="download" />

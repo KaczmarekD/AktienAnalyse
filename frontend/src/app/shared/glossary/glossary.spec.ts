@@ -67,6 +67,17 @@ describe('GLOSSARY', () => {
     }
   });
 
+  it('gives each meaning its own label, at least within a group (F11)', () => {
+    const seen = new Map<string, string>();
+    for (const [key, entry] of Object.entries(ENTRIES)) {
+      const label = `${entry.group}: ${entry.label}`;
+      expect(seen.get(label), `${key} und ${seen.get(label)}`).toBeUndefined();
+      seen.set(label, key);
+    }
+    expect(ENTRIES.composite_percentile.label).toBe('Composite-Perzentil');
+    expect(ENTRIES.percentile.label).toBe('Faktor-Perzentil');
+  });
+
   it('keeps every control text short and not empty', () => {
     for (const [key, text] of Object.entries(CONTROLS)) {
       const value = typeof text === 'function' ? text(7) : text;

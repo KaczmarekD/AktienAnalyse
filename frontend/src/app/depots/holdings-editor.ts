@@ -18,6 +18,7 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { searchSecuritiesResource } from '../api/@angular/common.gen';
 import { saveHoldings } from '../api/sdk.gen';
 import type { Holdings, HoldingLineInput, SecurityHit } from '../api/types.gen';
+import { CONTROLS } from '../shared/glossary/controls';
 import { loaded } from '../shared/resource';
 import { FORM_FIELD_DEFAULTS } from '../shared/ui/form-field';
 import { AppIcon } from '../shared/ui/icon';
@@ -254,8 +255,9 @@ interface RowErrors {
           matButton="filled"
           type="button"
           data-action="save"
+          disabledInteractive
           [disabled]="saving()"
-          [matTooltip]="valid() ? controls.save : controls.saveBlocked"
+          [matTooltip]="saving() ? busyTip : valid() ? controls.save : controls.saveBlocked"
           (click)="save()"
         >
           {{ saving() ? 'Speichert …' : 'Als neuen Depotstand speichern' }}
@@ -338,6 +340,7 @@ export class HoldingsEditor {
 
   private readonly delay = inject(SEARCH_DEBOUNCE_MS);
   protected readonly controls = DEPOT_CONTROLS;
+  protected readonly busyTip = CONTROLS.busy;
   protected readonly units = UNIT;
   protected readonly noteTip =
     'Eigene Notiz zur Position, etwa der Kaufgrund. Höchstens 500 Zeichen.';
@@ -486,8 +489,12 @@ export class HoldingsEditor {
   }
 
   protected async save(): Promise<void> {
+    // Gesperrt mit disabledInteractive: Der Klick kommt an, tut aber nichts
+    if (this.saving()) {
+      return;
+    }
     this.touched.set(true);
-    if (!this.valid() || this.saving()) {
+    if (!this.valid()) {
       return;
     }
     const depot = this.kind() === 'depot';

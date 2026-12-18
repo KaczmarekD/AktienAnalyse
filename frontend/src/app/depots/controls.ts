@@ -14,6 +14,7 @@ export const DEPOT_CONTROLS = {
   confirmRename: 'Speichert Name und Beschreibung.',
   edit: 'Positionen und Kasse ändern. Gespeichert wird ein neuer Depotstand, der alte bleibt.',
   rename: 'Name und Beschreibung ändern.',
+  renameBlocked: 'Das Depot ist archiviert und schreibgeschützt. Erst wiederherstellen.',
   archive: 'Archiviert das Depot. Es wird schreibgeschützt, gelöscht wird nichts.',
   restore: 'Holt das Depot aus dem Archiv zurück, danach lässt es sich wieder ändern.',
   archiveConfirm: 'Archiviert das Depot. Du kannst es jederzeit wiederherstellen.',
@@ -199,7 +200,7 @@ export const HINTS = {
   resolved: 'Seit dem vorigen Stand erledigt: Die Regel greift nicht mehr.',
   thresholds: 'Schwellen der Hinweise für dieses Depot einstellen und Regeln abschalten.',
   target: 'Zielallokation je Anlageklasse festlegen. Weicht das Depot ab, gibt es einen Hinweis.',
-  readonly: 'Das Depot ist archiviert und schreibgeschützt.',
+  readonly: 'Das Depot ist archiviert und schreibgeschützt. Erst wiederherstellen.',
 } as const;
 
 /** D5.4: Schwere eines Hinweises (HIN-02). */
@@ -319,6 +320,8 @@ export const THRESHOLD_DIALOG = {
     'Zeigt zu Aktien mit Value-Trap-Verdacht oder im unteren Fünftel bis zu drei Titel aus DAX/MDAX zum Vergleich. Standard: aus.',
   save: 'Speichert die Schwellen als neue Version und rechnet die Hinweise neu.',
   reload: 'Lädt die neueste Version. Deine Änderungen gehen dabei verloren.',
+  loading: 'Lädt die Schwellen …',
+  unavailable: 'Die Schwellen sind nicht geladen. Den Dialog schließen und später neu öffnen.',
 } as const;
 
 /** D5.5: Prüfkandidaten (HIN-06) zu Aktien mit HIN-Q01 oder HIN-Q02. */
@@ -395,6 +398,8 @@ export const TARGET_DIALOG = {
   sum: 'Summe der Ziele. Sie muss 100 % ergeben.',
   clear: 'Leert alle Felder. Gespeichert heißt das: ohne Zielallokation.',
   save: 'Speichert die Zielallokation als neue Version und rechnet die Hinweise neu.',
+  loading: 'Lädt die Zielallokation …',
+  unavailable: 'Die Zielallokation ist nicht geladen. Den Dialog schließen und später neu öffnen.',
 } as const;
 
 /** Anlageklassen der Zielallokation in ihrer Reihenfolge. */

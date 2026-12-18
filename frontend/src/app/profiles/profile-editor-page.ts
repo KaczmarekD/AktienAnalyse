@@ -48,6 +48,7 @@ import { AppSection } from '../shared/ui/section';
 import { AppState } from '../shared/ui/state';
 import { Term } from '../shared/ui/term';
 import { ValueTrapBadge } from '../shared/ui/value-trap-badge';
+import { versionComment } from './controls';
 import '../shared/zod-de';
 
 /** Wartezeit der Live-Vorschau nach der letzten Änderung (ms); Tests setzen 0. */
@@ -172,6 +173,7 @@ export class ProfileEditorPage {
   /** D1.4: Speichern und Aktivieren nur für Admins; die Vorschau dürfen alle. */
   protected readonly admin = inject(AuthStore).isAdmin;
   protected readonly controls = CONTROLS;
+  protected readonly commentOf = versionComment;
   protected readonly tips = {
     active: termTip(ENTRIES.active),
     dropNegative: termTip(ENTRIES.drop_negative_value_metrics),
@@ -404,7 +406,7 @@ export class ProfileEditorPage {
   }
 
   protected activateTip(version: number): string {
-    return CONTROLS['editor.activate'](version);
+    return this.busy() ? CONTROLS.busy : CONTROLS['editor.activate'](version);
   }
 
   /** Zurück zur Grundlage: Parameter und Kommentar. */
@@ -455,7 +457,8 @@ export class ProfileEditorPage {
 
   protected async activate(version: number): Promise<void> {
     const id = this.profileId();
-    if (id === undefined) {
+    // Gesperrt mit disabledInteractive: Der Klick kommt an, tut aber nichts
+    if (id === undefined || this.busy()) {
       return;
     }
     this.busy.set(true);

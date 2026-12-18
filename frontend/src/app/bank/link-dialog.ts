@@ -10,6 +10,7 @@ import { RouterLink } from '@angular/router';
 import { setBankLink } from '../api/sdk.gen';
 import type { BankAccount, BankConnection, Depot } from '../api/types.gen';
 import { detailOf } from '../depots/controls';
+import { CONTROLS } from '../shared/glossary/controls';
 import { FORM_FIELD_DEFAULTS } from '../shared/ui/form-field';
 import { AppIcon } from '../shared/ui/icon';
 import { Notice, NoticeBox } from '../shared/ui/notice';
@@ -95,9 +96,10 @@ export function linkedTo(depot: Depot, connectionId: number, accountId: number):
       </p>
       <mat-slide-toggle
         data-field="cash"
+        disabledInteractive
         [checked]="cashOn()"
         [disabled]="free().length === 0"
-        [matTooltip]="controls.cash"
+        [matTooltip]="cashTip()"
         (change)="cashOn.set($event.checked)"
         >Kasse vom Verrechnungskonto{{
           free().length === 1 ? ' ' + free()[0].masked : ''
@@ -116,13 +118,9 @@ export function linkedTo(depot: Depot, connectionId: number, accountId: number):
         </mat-form-field>
       }
       @if (data.cashAccounts.length === 0) {
-        <p class="hint" data-no-cash>
-          Die Verbindung kennt noch kein Verrechnungskonto. Es erscheint mit einem Abruf.
-        </p>
+        <p class="hint" data-no-cash>{{ controls.cashNone }}</p>
       } @else if (free().length === 0) {
-        <p class="hint" data-cash-taken>
-          Jedes Verrechnungskonto ist schon die Kasse eines anderen Depots.
-        </p>
+        <p class="hint" data-cash-taken>{{ controls.cashTaken }}</p>
       } @else {
         <p class="hint">
           Nur ein Saldo in Euro, der nicht im Minus ist, ersetzt die Kasse; sonst bleibt sie.
@@ -144,8 +142,9 @@ export function linkedTo(depot: Depot, connectionId: number, accountId: number):
         matButton="filled"
         type="button"
         data-action="save"
+        disabledInteractive
         [disabled]="busy() || depotId() === undefined"
-        [matTooltip]="controls.saveLink"
+        [matTooltip]="saveTip()"
         (click)="save()"
       >
         {{ busy() ? 'Speichert …' : 'Speichern' }}
@@ -209,6 +208,19 @@ export class LinkDialog {
 
   protected readonly busy = signal(false);
   protected readonly notice = signal<Notice | undefined>(undefined);
+  /** Gesperrt mit disabledInteractive: die Tooltips nennen den Grund. */
+  protected readonly cashTip = computed(() => {
+    if (this.free().length > 0) {
+      return BANK_CONTROLS.cash;
+    }
+    return this.data.cashAccounts.length === 0 ? BANK_CONTROLS.cashNone : BANK_CONTROLS.cashTaken;
+  });
+  protected readonly saveTip = computed(() => {
+    if (this.busy()) {
+      return CONTROLS.busy;
+    }
+    return this.depotId() === undefined ? BANK_CONTROLS.saveLinkBlocked : BANK_CONTROLS.saveLink;
+  });
 
   protected chosen(event: Event): number {
     return Number((event.target as HTMLSelectElement).value);

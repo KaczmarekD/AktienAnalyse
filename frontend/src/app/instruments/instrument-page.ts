@@ -34,6 +34,7 @@ import { StatCard } from '../shared/ui/stat-card';
 import { AppState } from '../shared/ui/state';
 import { Term } from '../shared/ui/term';
 import { ValueTrapBadge } from '../shared/ui/value-trap-badge';
+import { SENSITIVITY } from './controls';
 import { ValueHistory } from './value-history';
 
 type SnapshotField = keyof Omit<
@@ -166,8 +167,10 @@ export class InstrumentPage {
       value_trap_value_threshold: ranking?.params?.value_trap_value_threshold,
       value_trap_quality_threshold: ranking?.params?.value_trap_quality_threshold,
       min_market_cap: ranking?.params?.min_market_cap,
+      cost_of_capital: ranking?.params?.cost_of_capital,
     };
   });
+  protected readonly sensitivity = SENSITIVITY;
   /** F3.2a: die fundamentalen Anker des jüngsten Bewertungslaufs */
   protected readonly anchors = computed(() => this.instrument()?.anchors ?? undefined);
   /** Kapitalkosten, Endwachstum und Jahre des jüngsten Laufs für die Sensitivität */

@@ -12,6 +12,7 @@ import { endConnection, setBankLink } from '../api/sdk.gen';
 import type { BankConnection, BankSync, Depot } from '../api/types.gen';
 import { detailOf } from '../depots/controls';
 import { DayPipe } from '../shared/format';
+import { CONTROLS } from '../shared/glossary/controls';
 import { loaded, loadError } from '../shared/resource';
 import { ConfirmData, ConfirmDialog } from '../shared/ui/confirm-dialog';
 import { AppIcon } from '../shared/ui/icon';
@@ -65,6 +66,7 @@ const REASONED = new Set([404, 409, 422]);
 export class BankPage {
   private readonly dialog = inject(MatDialog);
   protected readonly controls = BANK_CONTROLS;
+  protected readonly busyTip = CONTROLS.busy;
   protected readonly status = CONNECTION_STATUS;
   protected readonly statusTip = CONNECTION_STATUS_TIP;
   protected readonly readOnly = READ_ONLY;
@@ -86,6 +88,19 @@ export class BankPage {
   protected readonly noBank = computed(
     () => this.sourcesResource.hasValue() && this.banks().length === 0,
   );
+  /** F08: warum „Neue Verbindung“ gesperrt ist, sonst undefined. */
+  protected readonly createBlocked = computed(() => {
+    if (this.sourcesResource.hasValue()) {
+      return this.banks().length === 0 ? BANK_CONTROLS.noBank : undefined;
+    }
+    return this.sourcesResource.error() === undefined
+      ? BANK_CONTROLS.createLoading
+      : BANK_CONTROLS.createUnavailable;
+  });
+  /** Der leere Zustand fordert nur zu „Neue Verbindung“ auf, wenn das geht. */
+  protected readonly emptyText = computed(() =>
+    this.createBlocked() === undefined ? BANK_CONTROLS.empty : BANK_CONTROLS.emptyNoBank,
+  );
   /** D9.4b: alle Depots, auch archivierte (sie halten ihr Konto weiter). */
   private readonly depotsResource = listDepotsResource(() => ({
     query: { include_archived: true },
@@ -104,10 +119,17 @@ export class BankPage {
   }
 
   protected create(): void {
+    // Gesperrt mit disabledInteractive: Der Klick kommt an, öffnet aber nichts
+    if (this.createBlocked() !== undefined) {
+      return;
+    }
     this.openConnection({ banks: this.banks() }, 'Bankverbindung angelegt.');
   }
 
   protected rename(connection: BankConnection): void {
+    if (this.busy() === connection.id) {
+      return;
+    }
     this.openConnection({ banks: this.banks(), connection }, 'Bankverbindung umbenannt.');
   }
 
@@ -128,6 +150,9 @@ export class BankPage {
   }
 
   protected sync(connection: BankConnection): void {
+    if (this.busy() === connection.id) {
+      return;
+    }
     this.notice.set(undefined);
     this.dialog
       .open<SyncDialog, SyncDialogData, BankSync | undefined>(SyncDialog, {
@@ -204,6 +229,9 @@ export class BankPage {
   }
 
   protected end(connection: BankConnection): void {
+    if (this.busy() === connection.id) {
+      return;
+    }
     const data: ConfirmData = {
       title: 'Bankverbindung beenden?',
       text: `„${connection.label}“ ruft danach nichts mehr ab. Eine beendete Verbindung lässt sich nicht wieder aufnehmen; Depots und ihre Depotstände bleiben.`,

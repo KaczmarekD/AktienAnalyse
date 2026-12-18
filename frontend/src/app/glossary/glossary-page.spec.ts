@@ -5,7 +5,7 @@ import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { GROUPS } from '../shared/glossary/glossary';
 import { apiTestingProviders, query, respond, text } from '../testing/api';
 import { FACTORS, RANKING } from '../testing/fixtures';
-import { controlsWithoutTooltip } from '../testing/tooltips';
+import { controlsWithoutTooltip, tooltipOf } from '../testing/tooltips';
 import { GlossaryPage } from './glossary-page';
 
 const FACTORS_URL = '/api/v1/scoring/factors';
@@ -66,7 +66,10 @@ describe('GlossaryPage', () => {
 
   it('gives every control a tooltip (test 1)', async () => {
     // Ausnahme: Die Begriffe (dt) stehen hier neben ihrer Erklärung, ein Tooltip wiederholte sie
-    const missing = controlsWithoutTooltip(await render()).filter((c) => !c.startsWith('dt '));
+    const fixture = await render();
+    const missing = controlsWithoutTooltip(fixture).filter((c) => !c.startsWith('dt '));
     expect(missing).toEqual([]);
+    // F22 der UI-Sichtung: auch das Suchfeld sagt, worin es sucht
+    expect(tooltipOf(query(fixture, 'input[name="search"]')[0])).toContain('Sucht in Namen');
   });
 });

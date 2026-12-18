@@ -25,6 +25,8 @@ import {
   abbreviationsWithoutExplanation,
   controlsWithoutTooltip,
   headersWithoutScope,
+  lockedWithReason,
+  tooltipOf,
 } from '../testing/tooltips';
 import { DepotPage } from './depot-page';
 import { SEARCH_DEBOUNCE_MS } from './holdings-editor';
@@ -154,6 +156,17 @@ describe('DepotPage', () => {
       expect(cell('[data-composite]')).toContain('Perzentil 71');
       expect(cell('[data-value-score]')).toContain('0,41');
       expect(cell('[data-quality-score]')).toContain('0,83');
+    });
+
+    it('reads the score and the percentile below it without contradiction (F11)', async () => {
+      const fixture = await render();
+      const row = query(fixture, `tr[data-position="${SAP}"]`)[0];
+      const score = row.querySelector('[data-composite] app-score span')!;
+      const percentile = row.querySelector('[data-composite] .hint')!;
+      expect(tooltipOf(score)).toContain('Kein Anteil der Titel');
+      expect(tooltipOf(score)).not.toContain('%');
+      expect(tooltipOf(percentile)).toContain('Composite-Perzentil: besser als 71');
+      expect(tooltipOf(percentile)).toContain('Rang 12 im Ranking');
     });
 
     it('links a DAX/MDAX stock to its detail page', async () => {
@@ -332,7 +345,7 @@ describe('DepotPage', () => {
       );
       // Gesperrt mit disabledInteractive: Der Tooltip zeigt den Grund, ein Klick tut nichts
       const add = query(fixture, '[data-hits] button[data-action="add"]')[0] as HTMLButtonElement;
-      expect(add.disabled).toBe(false);
+      expect(lockedWithReason(add)).toBe(true);
       add.click();
       await settle(fixture);
       expect(query(fixture, 'tr[data-row]')).toHaveLength(2);
@@ -466,9 +479,9 @@ describe('DepotPage', () => {
       expect(query(fixture, '[data-rejected]')[0].textContent).toContain(
         'Zeile 1: Keine gueltige ISIN',
       );
-      expect(query<HTMLButtonElement>(fixture, 'button[data-action="apply"]')[0].disabled).toBe(
-        true,
-      );
+      expect(
+        lockedWithReason(query<HTMLButtonElement>(fixture, 'button[data-action="apply"]')[0]),
+      ).toBe(true);
     });
 
     it('names the reason when the file is not readable', async () => {
@@ -520,6 +533,17 @@ describe('DepotPage', () => {
       expect(query(fixture, '[data-archived-notice]')).toHaveLength(1);
       expect(query(fixture, 'button[data-action="edit"]')).toHaveLength(0);
       expect(query(fixture, 'button[data-action="choose"]')).toHaveLength(0);
+    });
+
+    // F07 der UI-Sichtung: gesperrt mit Grund im Tooltip, ein Klick öffnet nichts
+    it('names the reason at the locked rename of an archived depot', async () => {
+      const fixture = await render({ ...DETAIL, status: 'archived' });
+      const rename = query(fixture, 'button[data-action="rename"]')[0];
+      expect(lockedWithReason(rename)).toBe(true);
+      expect(tooltipOf(rename)).toContain('archiviert');
+      rename.click();
+      await settle(fixture);
+      expect(document.querySelector('mat-dialog-container')).toBeNull();
     });
 
     it('restores an archived depot', async () => {

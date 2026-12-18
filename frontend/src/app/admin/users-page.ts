@@ -12,6 +12,7 @@ import { createUser, disableUser, enableUser, resetPassword, unlockUser } from '
 import type { Account } from '../api/types.gen';
 import { AuthStore } from '../shared/auth/auth.store';
 import { ACCOUNT_CONTROLS, USERNAME_PATTERN, USERNAME_RULE } from '../shared/auth/controls';
+import { CONTROLS } from '../shared/glossary/controls';
 import { oneTimePassword } from '../shared/auth/one-time-password';
 import { DayTimePipe } from '../shared/format';
 import { keptValue, loadError } from '../shared/resource';
@@ -66,6 +67,7 @@ export class UsersPage {
   private readonly auth = inject(AuthStore);
   private readonly dialog = inject(MatDialog);
   protected readonly controls = ACCOUNT_CONTROLS;
+  protected readonly busyTip = CONTROLS.busy;
   protected readonly value = inputValue;
 
   private readonly resource = listUsersResource(() => ({}));

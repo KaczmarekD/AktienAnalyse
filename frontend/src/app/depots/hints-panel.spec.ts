@@ -12,6 +12,8 @@ import {
   abbreviationsWithoutExplanation,
   controlsWithoutTooltip,
   headersWithoutScope,
+  lockedWithReason,
+  tooltipOf,
 } from '../testing/tooltips';
 import { HintsPanel } from './hints-panel';
 
@@ -221,8 +223,15 @@ describe('HintsPanel', () => {
   it('is read-only for an archived depot', async () => {
     const fixture = await render(LIST, 200, true);
     expect(query(fixture, 'button[data-action="ack"]')).toHaveLength(0);
-    const thresholds = query<HTMLButtonElement>(fixture, 'button[data-action="thresholds"]')[0];
-    expect(thresholds.disabled).toBe(true);
+    // F07 der UI-Sichtung: gesperrt mit disabledInteractive, der Tooltip nennt den Grund
+    for (const action of ['thresholds', 'target']) {
+      const button = query<HTMLButtonElement>(fixture, `button[data-action="${action}"]`)[0];
+      expect(lockedWithReason(button)).toBe(true);
+      expect(tooltipOf(button)).toContain('archiviert');
+      button.click();
+    }
+    await fixture.whenStable();
+    expect(document.querySelector('mat-dialog-container')).toBeNull();
   });
 
   it('says why there are no hints without a run', async () => {
