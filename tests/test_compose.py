@@ -357,6 +357,10 @@ class TestLocalFrontend:
         # Der Node-Build braucht viel Platz; zum Entwickeln gibt es make ui (ng serve)
         assert local["services"]["frontend"]["profiles"] == ["ui"]
 
+    def test_trusts_no_proxy(self, local):
+        """S03: Lokal kommt der Browser direkt; sein X-Forwarded-For zaehlt nie."""
+        assert local["services"]["frontend"]["environment"]["VA_TRUSTED_PROXY"] == "none"
+
     def test_answers_only_for_local_names(self, local):
         # Die Namen der NAS aus der .env gelten lokal nicht
         env = local["services"]["frontend"]["environment"]
@@ -467,7 +471,7 @@ class TestNasDefinition:
         env = nas["services"]["web-api"]["environment"]
         assert env["FORWARDED_ALLOW_IPS"] == "172.16.0.0/12,192.168.0.0/16,10.0.0.0/8"
         frontend = nas["services"]["frontend"]["environment"]
-        assert frontend["VA_TRUSTED_PROXY"] == "172.16.0.0/12"
+        assert frontend["VA_TRUSTED_PROXY"] == "gateway"  # S03: nur das Gateway, nicht /12
 
     def test_with_https_the_session_is_required(self, nas):
         """D1.5: Der Uebergang endet, es gilt der Standard (Sitzungspflicht, Secure-Cookie)."""

@@ -1,0 +1,39 @@
+#!/bin/sh
+# S03 (UI-Sichtung 12/2026): Wem nginx X-Forwarded-For glaubt (set_real_ip_from in
+# default.conf.template). docker-entrypoint.sh sourct diese Datei vor 20-envsubst-on-templates.sh.
+#   gateway (Standard): nur dem Gateway des Docker-Netzes. Darueber kommt an, was auf dem Rechner
+#            selbst an 127.0.0.1:8080 geht: auf der NAS der Reverse-Proxy von DSM. Andere
+#            Container im Netz kommen mit ihrer eigenen Adresse und zaehlen nicht.
+#   none:    niemandem; lokal steht kein Proxy davor, der Browser kommt ueber das Gateway.
+#   sonst:   die Adresse oder das Netz, wie angegeben (UI_TRUSTED_PROXY).
+# Gesourct mit set -e: kein exit, kein Befehl, der scheitern darf.
+
+va_gateway() {
+    # Standardroute (Ziel 00000000); die Adresse steht hexadezimal in umgekehrter Reihenfolge
+    awk 'function byte(s) {
+             return (index("0123456789ABCDEF", substr(s, 1, 1)) - 1) * 16 \
+                 + index("0123456789ABCDEF", substr(s, 2, 1)) - 1
+         }
+         $2 == "00000000" && length($3) == 8 {
+             g = toupper($3)
+             printf "%d.%d.%d.%d", byte(substr(g, 7, 2)), byte(substr(g, 5, 2)),
+                 byte(substr(g, 3, 2)), byte(substr(g, 1, 2))
+             exit
+         }' "${VA_ROUTE_FILE:-/proc/net/route}" 2>/dev/null || true
+}
+
+case "${VA_TRUSTED_PROXY:-gateway}" in
+    gateway)
+        VA_TRUSTED_PROXY=$(va_gateway)
+        if [ -z "$VA_TRUSTED_PROXY" ]; then
+            echo "16-va-trusted-proxy: kein Gateway gefunden, X-Forwarded-For gilt von niemandem" >&2
+            VA_TRUSTED_PROXY=127.0.0.1
+        fi
+        ;;
+    none)
+        VA_TRUSTED_PROXY=127.0.0.1
+        ;;
+esac
+export VA_TRUSTED_PROXY
+echo "16-va-trusted-proxy: X-Forwarded-For nur von $VA_TRUSTED_PROXY" >&2
+unset -f va_gateway

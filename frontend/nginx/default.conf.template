@@ -3,10 +3,35 @@
 # Vorlage: Beim Start setzt das nginx-Image ${VA_SERVER_NAMES} ein (envsubst nur fuer gesetzte
 # Umgebungsvariablen, nginx-Variablen wie $uri bleiben stehen).
 
+# S10 (UI-Sichtung 12/2026): Das Access-Log nennt nur Pfade, nie den Query-String, auch nicht im
+# Referer. Sonst stuende das Token aus dem Bestaetigungslink (/confirm-email?token=...) im Log
+# (nutzer.md Regel 7): beim Aufruf und als Referer jeder Datei, die die Seite danach laedt
+# (Referrer-Policy same-origin). Die Adresse am Zeilenanfang bleibt, an ihr prueft das Runbook die
+# Proxy-Kette. Ein Fragment schickt der Browser nie mit.
+map $request_uri $va_log_path {
+    "~^(?<va_path>[^?]*)" $va_path;
+}
+map $http_referer $va_log_referer {
+    "~^(?<va_referer>[^?]+)" $va_referer;
+    default "-";
+}
+log_format va_no_query '$remote_addr - $remote_user [$time_local] '
+                       '"$request_method $va_log_path $server_protocol" $status $body_bytes_sent '
+                       '"$va_log_referer" "$http_user_agent"';
+
+# S06: Antworten der API (Konto, Datenexport, Depots, Berichte) bleiben in keinem Cache. Als
+# Variable fuer add_header im server-Block; leer setzt nginx keinen Kopf (index.html und Dateien
+# regeln es mit expires).
+map $uri $va_cache_control {
+    ~^/api/  "no-store";
+    default  "";
+}
+
 # Unbekannte Hostnamen bekommen keine Antwort: Schutz vor DNS-Rebinding (ADR-0007, Regel 3)
 server {
     listen 8080 default_server;
     server_name _;
+    access_log /var/log/nginx/access.log va_no_query;  # S10, wie unten
     return 444;
 }
 
@@ -18,11 +43,14 @@ server {
     index index.html;
     server_tokens off;
 
-    # D1.5 (nutzer.md Regel 10): Die Client-Adresse aus X-Forwarded-For nur vom Proxy davor (der
-    # DSM-Proxy, ${VA_TRUSTED_PROXY}). Nicht rekursiv: Es zaehlt die letzte Adresse, die der
-    # Proxy selbst angehaengt hat, nicht was der Browser mitschickt.
+    # D1.5 (nutzer.md Regel 10): Die Client-Adresse aus X-Forwarded-For nur vom Proxy davor. Seit
+    # S03 genau seine Adresse: Standard ist das Gateway des Docker-Netzes, ueber das der DSM-Proxy
+    # an 127.0.0.1:8080 ankommt; lokal niemand (16-va-trusted-proxy.envsh setzt den Wert). Nicht
+    # rekursiv: Es zaehlt die letzte Adresse, die der Proxy selbst angehaengt hat, nicht was der
+    # Browser mitschickt.
     set_real_ip_from ${VA_TRUSTED_PROXY};
     real_ip_header X-Forwarded-For;
+    access_log /var/log/nginx/access.log va_no_query;  # S10
 
     # Gelten fuer jede Antwort. Keine location darf ein eigenes add_header setzen, sonst
     # verlöre sie diese Header (nginx erbt add_header nur ohne eigenes).
@@ -33,6 +61,13 @@ server {
     # Swagger unter /api/docs laedt sein Skript von einem CDN und geht hier deshalb nicht; es
     # bleibt lokal direkt am web-api (Port 8000) erreichbar.
     add_header Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
+    # S07: keine Geraete-APIs (WebAuthn fuer D11 bleibt beim Standard 'self'), kein Zugriff fremder
+    # Fenster auf dieses und keine Einbindung der Antworten in fremde Seiten
+    add_header Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()" always;
+    add_header Cross-Origin-Opener-Policy "same-origin" always;
+    add_header Cross-Origin-Resource-Policy "same-origin" always;
+    # S06: nur unter /api/ (siehe map oben)
+    add_header Cache-Control $va_cache_control always;
 
     gzip on;
     gzip_types text/css application/javascript application/json image/svg+xml text/csv;

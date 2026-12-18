@@ -302,9 +302,10 @@ services:
       # Hostnamen, unter denen das UI im Browser aufgerufen wird; alle anderen bekommen keine
       # Antwort (Schutz vor DNS-Rebinding)
       VA_SERVER_NAMES: ${UI_SERVER_NAMES:-localhost 127.0.0.1}
-      # D1.5: Die Client-Adresse aus X-Forwarded-For nur von hier (der DSM-Proxy kommt ueber
-      # 127.0.0.1:8080 aus dem Docker-Netz). Wichtig fuer die Sperre nach Fehlversuchen je Geraet.
-      VA_TRUSTED_PROXY: ${UI_TRUSTED_PROXY:-172.16.0.0/12}
+      # D1.5: Die Client-Adresse aus X-Forwarded-For nur von hier. Seit S03 genau das Gateway des
+      # Docker-Netzes (gateway), ueber das der DSM-Proxy an 127.0.0.1:8080 ankommt, statt des
+      # ganzen 172.16.0.0/12. Wichtig fuer die Sperre nach Fehlversuchen je Geraet.
+      VA_TRUSTED_PROXY: ${UI_TRUSTED_PROXY:-gateway}
     ports:
       # Seit D1.5 nur auf der NAS selbst: Der Reverse-Proxy von DSM nimmt HTTPS an und reicht an
       # 127.0.0.1:8080 weiter. UI_LAN_BIND auf die NAS-IP nur ohne Anmeldung (Cookie Secure).

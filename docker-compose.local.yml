@@ -152,6 +152,9 @@ services:
     profiles: ["ui"]
     environment:
       VA_SERVER_NAMES: localhost 127.0.0.1
+      # S03: lokal steht kein Proxy davor, der Browser kommt ueber das Gateway; X-Forwarded-For
+      # gilt von niemandem (sonst liesse sich die Sperre je Adresse umgehen)
+      VA_TRUSTED_PROXY: none
     ports: !override
       - "127.0.0.1:8080:8080"
 

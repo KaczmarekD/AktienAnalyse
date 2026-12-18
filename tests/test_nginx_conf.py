@@ -8,8 +8,13 @@ Sicherheits-Header, return 444.
 from __future__ import annotations
 
 import json
+import os
 import re
+import shutil
+import subprocess
 from pathlib import Path
+
+import pytest
 
 FRONTEND = Path(__file__).resolve().parents[1] / "frontend"
 CONF = FRONTEND / "nginx" / "default.conf.template"
@@ -127,3 +132,151 @@ def test_no_add_header_inside_locations():
     # nginx erbt add_header nur, wenn die location selbst keins setzt
     for location in re.findall(r"location [^{]+\{([^}]*)\}", _conf()):
         assert "add_header" not in location
+
+
+def _app_server() -> str:
+    [app] = [b for b in _server_blocks() if "default_server" not in b]
+    return app
+
+
+class TestHardeningHeaders:
+    """S06, S07 (UI-Sichtung 12/2026): Kopfzeilen fuer jede Antwort, im ``server``-Block."""
+
+    @pytest.mark.parametrize(
+        "header",
+        [
+            # Keine Kamera, kein Mikrofon, kein Standort, keine Zahlung, kein USB. WebAuthn (D11)
+            # bleibt beim Standard 'self'
+            'Permissions-Policy "camera=(), microphone=(), geolocation=(), payment=(), usb=()"',
+            'Cross-Origin-Opener-Policy "same-origin"',
+            'Cross-Origin-Resource-Policy "same-origin"',
+        ],
+    )
+    def test_for_every_answer(self, header):
+        assert f"add_header {header} always;" in _app_server()
+
+    def test_webauthn_is_not_switched_off(self):
+        """D11 (zweiter Faktor) braucht ``publickey-credentials-*`` im eigenen Ursprung."""
+        assert "publickey-credentials" not in _conf()
+
+    def test_the_api_is_never_stored(self):
+        """S06: Antworten mit persoenlichen Daten (``/me/export``, Depots, Berichte) bleiben in
+        keinem Cache. Ueber eine Variable im ``server``-Block: Ein ``add_header`` in der
+        ``location`` verloere die anderen Kopfzeilen."""
+        conf = _conf()
+        mapping = re.search(r"map \$uri \$va_cache_control \{([^}]*)\}", conf)
+        assert mapping is not None
+        assert re.search(r'~\^/api/\s+"no-store";', mapping.group(1))
+        assert re.search(r'default\s+"";', mapping.group(1))  # leer: nginx setzt keinen Kopf
+        assert "add_header Cache-Control $va_cache_control always;" in _app_server()
+
+    def test_the_csp_stays_as_it_is(self):
+        csp = re.search(r'Content-Security-Policy "([^"]+)"', _conf())
+        assert csp is not None
+        assert csp.group(1) == (
+            "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
+            "img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; "
+            "form-action 'self'"
+        )
+
+
+class TestAccessLog:
+    """S10: Das Token aus dem Bestaetigungslink (``/confirm-email?token=…``) gehoert in kein Log
+    (nutzer.md Regel 7). Das Log nennt deshalb nur Pfade, auch beim Referer: Die Seite laedt ihre
+    Dateien mit dem vollen Link als Referer (``Referrer-Policy: same-origin``); ein Fragment
+    schickt der Browser nie mit."""
+
+    def _format(self) -> str:
+        match = re.search(r"log_format va_no_query ((?:'[^']*'\s*)+);", _conf())
+        assert match is not None
+        return match.group(1)
+
+    def test_every_server_logs_with_its_own_format(self):
+        """Auch der Default-Server (unbekannter Host): Das ``access_log`` mit ``$request`` aus der
+        ``nginx.conf`` des Images gilt sonst dort."""
+        for block in _server_blocks():
+            assert re.findall(r"access_log ([^;]+);", block) == [
+                "/var/log/nginx/access.log va_no_query"
+            ]
+
+    @pytest.mark.parametrize(
+        "variable", ["$request ", "$request\"", "$request_uri", "$args", "$query_string", "$http_referer"]
+    )
+    def test_no_query_string_and_no_raw_referer(self, variable):
+        assert variable not in self._format()
+
+    def test_still_the_client_address_first(self):
+        """Das Runbook prueft an ihr die Proxy-Kette (die Adresse des Geraets, nicht 172.x.0.1)."""
+        assert self._format().startswith("'$remote_addr ")
+
+    def test_path_and_referer_without_query(self):
+        conf = _conf()
+        assert re.search(r'map \$request_uri \$va_log_path \{\s*"~\^\(\?<\w+>\[\^\?\]\*\)"', conf)
+        assert re.search(r'map \$http_referer \$va_log_referer \{\s*"~\^\(\?<\w+>\[\^\?\]\+\)"', conf)
+        assert "$va_log_path" in self._format()
+        assert "$va_log_referer" in self._format()
+
+
+ENVSH = FRONTEND / "nginx" / "16-va-trusted-proxy.envsh"
+# /proc/net/route eines Containers im Docker-Netz 172.20.0.0/16: Gateway 172.20.0.1
+ROUTE = (
+    "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"
+    "eth0\t00000000\t010014AC\t0003\t0\t0\t0\t00000000\t0\t0\t0\n"
+    "eth0\t000014AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n"
+)
+
+
+def _trusted_proxy(tmp_path: Path, value: str | None, route: str = ROUTE) -> str:
+    """Fuehrt das Skript aus wie ``docker-entrypoint.sh`` (gesourct) und gibt den Wert danach."""
+    shell = shutil.which("sh")
+    if shell is None:
+        pytest.skip("keine POSIX-Shell")
+    route_file = tmp_path / "route"
+    route_file.write_text(route, encoding="utf-8", newline="\n")
+    env = {"PATH": os.environ.get("PATH", ""), "VA_ROUTE_FILE": route_file.as_posix()}
+    if value is not None:
+        env["VA_TRUSTED_PROXY"] = value
+    script = ENVSH.as_posix()
+    result = subprocess.run(  # feste Argumente, keine Benutzereingabe
+        [shell, "-c", f'set -e; . "{script}"; printf %s "$VA_TRUSTED_PROXY"'],
+        capture_output=True,
+        text=True,
+        check=True,
+        env=env,
+    )
+    return result.stdout
+
+
+class TestTrustedProxy:
+    """S03: nginx glaubt ``X-Forwarded-For`` nur dem tatsaechlichen Proxy. Vorher galt das ganze
+    Netz 172.16.0.0/12: Lokal (kein Proxy davor) kam jeder Browser darueber und konnte seine
+    Adresse vorgeben, die Sperre je Adresse lief ins Leere."""
+
+    def test_gateway_is_the_default_on_the_nas(self):
+        dockerfile = (FRONTEND / "Dockerfile").read_text(encoding="utf-8")
+        assert 'ENV VA_TRUSTED_PROXY="gateway"' in dockerfile
+
+    def test_the_image_runs_the_script_before_envsubst(self):
+        """``.envsh`` sourct docker-entrypoint.sh nur, wenn es ausfuehrbar ist; 20 ist envsubst."""
+        dockerfile = (FRONTEND / "Dockerfile").read_text(encoding="utf-8")
+        assert (
+            "COPY --chmod=0755 nginx/16-va-trusted-proxy.envsh /docker-entrypoint.d/" in dockerfile
+        )
+
+    def test_gateway_means_the_default_route_of_the_container(self, tmp_path):
+        """Auf der NAS kommt der DSM-Proxy ueber 127.0.0.1:8080 und damit vom Gateway des
+        Docker-Netzes an, wie alles vom Rechner selbst. Andere Container im Netz nicht."""
+        assert _trusted_proxy(tmp_path, "gateway") == "172.20.0.1"
+        assert _trusted_proxy(tmp_path, None) == "172.20.0.1"
+
+    def test_none_trusts_nobody(self, tmp_path):
+        """Lokal steht kein Proxy vor nginx: Die Adresse kommt nie aus dem Kopf."""
+        assert _trusted_proxy(tmp_path, "none") == "127.0.0.1"
+
+    def test_without_a_default_route_nobody(self, tmp_path):
+        route = ROUTE.splitlines(keepends=True)
+        assert _trusted_proxy(tmp_path, "gateway", route[0] + route[2]) == "127.0.0.1"
+
+    def test_an_explicit_network_stays(self, tmp_path):
+        assert _trusted_proxy(tmp_path, "172.30.0.1") == "172.30.0.1"
+        assert _trusted_proxy(tmp_path, "10.0.0.0/8") == "10.0.0.0/8"
