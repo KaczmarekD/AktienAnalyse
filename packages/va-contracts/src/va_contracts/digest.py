@@ -68,6 +68,9 @@ class DigestHintsV1(Contract):
     new: list[HintV1] = Field(default_factory=list)
     existing: list[HintV1] = Field(default_factory=list)  # nur Warnung und Kritisch
     resolved: list[HintV1] = Field(default_factory=list)
+    # Additiv (F06 der UI-Sichtung 12/2026): die Namen der Wertpapiere, um die es in den
+    # Hinweisen geht, damit der Bericht wie das UI Namen statt ISINs zeigt
+    names: dict[IsinStr, str] = Field(default_factory=dict)
 
 
 class DigestScoreV1(Contract):

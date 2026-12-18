@@ -7,6 +7,9 @@ Ein eingefrorenes Beispieldepot mit allen Bausteinen und eine Beobachtungsliste 
 - CSV der Positionen byte-gleich: BOM, ``;``, Dezimalkomma, LF.
 - Escaping: eine Schlagzeile mit HTML bleibt Text, ein Link ohne ``http(s)`` wird keiner.
 - Ohne Positionen keine CSV.
+- Seit den Befunden F05/F06 der UI-Sichtung 12/2026: Hinweise mit Namen und deutscher
+  Anlageklasse, das Depot ohne Gegenstand; ein fehlender Baustein nennt in seinem Abschnitt den
+  Grund (Beobachtungsliste ohne Scores).
 
 Der Golden-Master des Marktberichts (``test_golden_report.py``) bleibt davon unberuehrt.
 """
@@ -90,8 +93,12 @@ def prepared(**changes: object) -> DigestPreparedV1:
         ),
         hints=DigestHintsV1(
             new=[_hint("HIN-K01", SAP, "critical", "new", "Einzeltitel über 20 %")],
-            existing=[_hint("HIN-A02", "depot", "warning", "existing", "Kasse über 10 %")],
+            existing=[
+                _hint("HIN-A02", "depot", "warning", "existing", "Kasse über 10 %"),
+                _hint("HIN-A01", "equity", "warning", "existing", "Abweichung vom Ziel"),
+            ],
             resolved=[_hint("HIN-Q01", SAP, "warning", "resolved", "Schwacher Composite")],
+            names={SAP: "SAP SE"},  # F06: Namen statt ISINs
         ),
         scores=[
             DigestScoreV1(

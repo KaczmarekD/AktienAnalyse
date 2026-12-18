@@ -269,6 +269,9 @@ class DigestRenderRequestV1(Contract):
     timezone: str = Field(max_length=MAX_TIMEZONE)
     depots: list[DigestDepotV1] = Field(min_length=1, max_length=50)
     market: DigestMarketV1 | None = None
+    # Additiv (F05 der UI-Sichtung 12/2026): die Bausteine des Abos, wie im Event. Damit nennt
+    # die Vorschau einen gewaehlten Baustein, der fehlt (Markt ohne Ranking); ohne sie wie bisher
+    modules: list[ReportModule] | None = None
 
 
 class DigestRenderReplyV1(RpcReplyV1):

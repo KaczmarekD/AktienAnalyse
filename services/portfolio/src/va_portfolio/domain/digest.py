@@ -5,6 +5,8 @@ eines Berichts:
 
 - Hinweise: neu im Zeitraum, weiterhin bestehend (nur Warnung und Kritisch), im Zeitraum erledigt
   (``hint_changes``), aus dem Lauf, der am Ende des Zeitraums galt, und den Laeufen dazwischen.
+  Ein „Wertpapier nicht erkannt“, das im Zeitraum kam und ging, ist nicht erledigt (F06);
+  ``hint_isins`` nennt die Wertpapiere, deren Namen der Bericht braucht.
 - Scores: Composite-Perzentil zum Beginn gegen jetzt, ab ``SCORE_STEP`` Abstand, dazu neue
   Value-Traps (``score_changes``).
 - News: je Meldung ein Eintrag mit allen Positionen, Pflichtmitteilungen zuerst, dann Hauptthemen,
@@ -15,6 +17,8 @@ eines Berichts:
 
 from __future__ import annotations
 
+import re
+from collections.abc import Iterable
 from dataclasses import dataclass
 from datetime import date, timedelta
 from typing import TYPE_CHECKING
@@ -42,6 +46,25 @@ if TYPE_CHECKING:
 
 WARNINGS = ("warning", "critical")  # bestehende Hinweise nur ab dieser Schwere
 EPSILON = 1e-9  # Gleitkomma: 0.72 - 0.62 ist knapp unter 0.1
+# F06: „Wertpapier nicht erkannt“ besteht beim Speichern nur, bis die Stammdaten da sind; kam und
+# ging er im Zeitraum, steht er nicht unter „Erledigt“
+SHORT_LIVED = frozenset({"HIN-D03"})
+ISIN = re.compile(r"^[A-Z]{2}[A-Z0-9]{9}\d$")
+
+
+def hint_isins(hints: Iterable[TrackedHint]) -> set[str]:
+    """F06: die Wertpapiere, um die es geht: ISIN, beide ETFs einer Ueberschneidung (HIN-E02),
+    die Position einer Meldung (HIN-N01/N02, ``<ISIN>@<news_id>``)."""
+    found: set[str] = set()
+    for tracked in hints:
+        subject = tracked.hint.subject
+        parts = (
+            subject.split("+")
+            if tracked.hint.rule == "HIN-E02"
+            else [subject.split("@", maxsplit=1)[0]]
+        )
+        found.update(p for p in parts if ISIN.match(p))
+    return found
 
 
 @dataclass(frozen=True)
@@ -68,7 +91,8 @@ def hint_changes(end: StoredRun | None, during: Sequence[StoredRun]) -> HintChan
     resolved: dict[str, TrackedHint] = {}
     for run in during:
         for tracked in run.hints:
-            if tracked.status == "resolved":
+            short_lived = tracked.hint.rule in SHORT_LIVED and tracked.hint.key in appeared
+            if tracked.status == "resolved" and not short_lived:
                 resolved[tracked.hint.key] = tracked
     return HintChanges(
         new=_ordered([t for key, t in open_at_end.items() if key in appeared]),

@@ -995,6 +995,7 @@ class RemoteDigests:
             timezone=timezone,
             depots=parts.depots,
             market=parts.market,
+            modules=modules,  # F05: nennt einen gewaehlten Baustein, der fehlt
         )
         reply = _request(self._bus, DIGESTS_RENDER, render, NotificationUnavailable)
         _raise(reply)

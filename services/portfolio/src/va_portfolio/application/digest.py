@@ -10,7 +10,7 @@ als ``priv.va.portfolio.digest.prepared`` an notification.
 - Fehlen Daten fuer einen Baustein (keine Kurse, keine Scores), fehlt nur dieser Teil
   (``missing``); sind die Kopien gar nicht lesbar, scheitert der Bericht.
 - Hinweise aus den gespeicherten Laeufen der Analyse, nicht neu gerechnet: Der Bericht zeigt, was
-  im Zeitraum galt.
+  im Zeitraum galt. Dazu die Namen ihrer Wertpapiere wie im UI (F06), auch verkaufter.
 """
 
 from __future__ import annotations
@@ -35,6 +35,7 @@ from ..domain.depots import Snapshot
 from ..domain.digest import (
     digest_news,
     hint_changes,
+    hint_isins,
     market_titles,
     maturities,
     score_changes,
@@ -53,7 +54,7 @@ if TYPE_CHECKING:
 
     from ..domain.depots import Depot
     from ..domain.hints import TrackedHint
-    from ..domain.valuation import PositionValue
+    from ..domain.valuation import Market, PositionValue, Score, SecurityInfo
     from .depots import DepotStore
     from .market import MarketReader
 
@@ -66,6 +67,17 @@ class NoDepots(LookupError):
 
 def _utcnow() -> datetime:
     return datetime.now(UTC)
+
+
+def _display_name(security: SecurityInfo | None, score: Score | None) -> str | None:
+    """F06/F27: ein Titel aus DAX/MDAX heisst wie im Ranking, sonst wie in den Stammdaten.
+    Dieselbe Regel wie ``display_name`` der Depot-Befunde (F27); wer zuletzt auf ``main``
+    kommt, nimmt deren Funktion."""
+    if score is not None and score.reference == "universe" and score.name:
+        return score.name
+    if security is not None and security.name:
+        return security.name
+    return score.name if score is not None else None
 
 
 def _position(position: PositionValue) -> DigestPositionV1:
@@ -184,10 +196,12 @@ class DigestBuilder:
             if end is None:
                 missing.append("hints")
             changes = hint_changes(end, during)
+            about = hint_isins([*changes.new, *changes.existing, *changes.resolved])
             part["hints"] = DigestHintsV1(
                 new=[hint_contract(t) for t in changes.new],
                 existing=[hint_contract(t) for t in changes.existing],
                 resolved=[hint_contract(t) for t in changes.resolved],
+                names=self._names(about, market),
             )
         if "scores" in modules:
             if not market.scores:
@@ -212,6 +226,19 @@ class DigestBuilder:
             missing=missing,
             **part,
         )
+
+    def _names(self, isins: set[str], market: Market) -> dict[str, str]:
+        """F06: der Anzeigename je ISIN, auch fuer Wertpapiere, die nicht mehr im Depot stehen
+        (ein erledigter Hinweis nach dem Verkauf); ohne Namen fehlt die ISIN."""
+        unknown = isins - set(market.securities) - set(market.scores)
+        extra = self._market.market(unknown) if unknown else None
+        names: dict[str, str] = {}
+        for isin in sorted(isins):
+            source = market if extra is None or isin not in unknown else extra
+            name = _display_name(source.securities.get(isin), source.scores.get(isin))
+            if name:
+                names[isin] = name
+        return names
 
     def _market_part(self) -> DigestMarketV1 | None:
         run_id = self._market.latest_scoring_run()

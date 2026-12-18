@@ -77,6 +77,18 @@ class TestOccursOn:
         schedule = ReportScheduleV1(kind="weekly", weekday=2)
         assert _days(schedule, date(2026, 11, 30), 14) == [date(2026, 12, 2), date(2026, 12, 9)]
 
+    def test_a_chosen_day_may_be_a_weekend(self):
+        """BER-02 (F04 der UI-Sichtung 12/2026): Nur „täglich“ und „letzter Handelstag“ meinen
+        Handelstage. Ein gewählter Wochentag, ein Monatstag und „alle N Tage“ gelten auch am
+        Wochenende, etwa für einen Rückblick am Samstag wie den Marktbericht."""
+        saturday = ReportScheduleV1(kind="weekly", weekday=5)
+        assert _days(saturday, date(2026, 12, 14), 7) == [date(2026, 12, 19)]
+        assert next_due(saturday, _utc(2026, 12, 17, 9, 0)) == _utc(2026, 12, 19, 6, 0)
+        fifth = ReportScheduleV1(kind="monthly", day=5)
+        assert _days(fifth, date(2026, 12, 1), 31) == [date(2026, 12, 5)]  # ein Samstag
+        every = ReportScheduleV1(kind="every_n_days", every_days=1, anchor=date(2026, 12, 18))
+        assert date(2026, 12, 19) in _days(every, date(2026, 12, 18), 3)
+
     def test_every_n_days_across_the_year(self):
         schedule = ReportScheduleV1(kind="every_n_days", every_days=3, anchor=date(2026, 12, 28))
         assert _days(schedule, date(2026, 12, 20), 15) == [

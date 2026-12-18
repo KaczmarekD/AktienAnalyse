@@ -28,7 +28,6 @@
 </div>
 {% for depot in depots %}
 <h2>{{ depot.name }}{% if depot.kind == "watchlist" %} (Beobachtungsliste){% endif %}</h2>
-{% if depot.missing %}<p class="missing">Ohne Daten: {{ depot.missing | join(", ") }}</p>{% endif %}
 
 {% if depot.overview %}
 <h3>Überblick</h3>
@@ -43,8 +42,9 @@
   </tr>
 </table>
 <p class="meta">„Wert zu Beginn“: heutige Mengen zu den Kursen zu Beginn des Zeitraums, ohne Käufe,
-Verkäufe und Ausschüttungen; keine Rendite.{% if not depot.overview.complete %} Nicht alle Positionen
+Verkäufe und Ausschüttungen; keine Rendite.{% if not depot.overview.complete and not depot.missing.overview %} Nicht alle Positionen
 haben einen Kurs.{% endif %}</p>
+{% if depot.missing.overview %}<p class="missing">{{ depot.missing.overview }}</p>{% endif %}
 {% if depot.overview.allocation %}
 <table>
   <tr><th>Anlageklasse</th><th>Wert</th><th>Anteil</th></tr>
@@ -55,26 +55,32 @@ haben einen Kurs.{% endif %}</p>
 {% endif %}
 {% endif %}
 
-{% if depot.hints is not none %}
+{% if depot.hints is not none or depot.missing.hints %}
 <h3>Hinweise</h3>
-{% if not (depot.hints.new or depot.hints.existing or depot.hints.resolved) %}
+{% if depot.missing.hints %}
+<p class="missing">{{ depot.missing.hints }}</p>
+{% elif not (depot.hints.new or depot.hints.existing or depot.hints.resolved) %}
 <p>Keine Hinweise im Zeitraum.</p>
 {% endif %}
+{% if depot.hints %}
 {% for group, items in (("Neu", depot.hints.new), ("Weiterhin", depot.hints.existing), ("Erledigt", depot.hints.resolved)) %}
 {% if items %}
 <p><strong>{{ group }}</strong></p>
 <ul>
   {% for hint in items %}
-  <li><span class="{{ hint.severity }}">{{ hint.severity_label }}</span>: {{ hint.title }} ({{ hint.subject }})</li>
+  <li><span class="{{ hint.severity }}">{{ hint.severity_label }}</span>: {{ hint.title }}{% if hint.subject %} ({{ hint.subject }}){% endif %}</li>
   {% endfor %}
 </ul>
 {% endif %}
 {% endfor %}
 {% endif %}
+{% endif %}
 
-{% if depot.scores is not none %}
+{% if depot.scores is not none or depot.missing.scores %}
 <h3>Scores</h3>
-{% if depot.scores %}
+{% if depot.missing.scores and not depot.scores %}
+<p class="missing">{{ depot.missing.scores }}</p>
+{% elif depot.scores %}
 <table>
   <tr><th>Titel</th><th>Perzentil vorher</th><th>Perzentil jetzt</th><th>Value-Trap</th><th>Stand</th></tr>
   {% for s in depot.scores %}
@@ -135,10 +141,13 @@ haben einen Kurs.{% endif %}</p>
 </table>
 {% endif %}
 {% endfor %}
+{% elif market_missing %}
+<h2>Markt</h2>
+<p class="missing">{{ market_missing }}</p>
 {% endif %}
 
 <div class="footer">
-  Automatisch erstellt durch value-analyzer v{{ version }} &middot; Datenstand: {{ data_as_of }}.
+  Automatisch erstellt durch value-analyzer v{{ version }}{% if data_as_of %} &middot; Datenstand: {{ data_as_of }}{% endif %}.
   {%- if has_csv %} Die Positionen liegen als CSV-Anhang bei.{% endif %}
   <br>Keine Anlageempfehlung. Die Hinweise sind Anlässe zur eigenen Prüfung, keine Aufforderung
   zu kaufen oder zu verkaufen.

@@ -35,6 +35,7 @@ from va_portfolio.domain.depots import CashLine, HoldingLine
 from va_portfolio.domain.digest import (
     digest_news,
     hint_changes,
+    hint_isins,
     market_titles,
     maturities,
     score_changes,
@@ -89,6 +90,40 @@ class TestHintChanges:
     def test_without_any_run_nothing(self):
         changes = hint_changes(None, [])
         assert (changes.new, changes.existing, changes.resolved) == ([], [], [])
+
+    def test_a_short_lived_recognition_is_not_resolved(self):
+        """F06: „Wertpapier nicht erkannt“ (HIN-D03) besteht beim Speichern nur, bis die
+        Stammdaten da sind. Kam und ging er im Zeitraum, ist das keine Meldung; ein aelterer, der
+        nun erkannt ist, schon."""
+        brief = _hint("HIN-D03", SAP)
+        older = _hint("HIN-D03", BMW)
+        during = [
+            _run(2, T_RUN, (brief, "new"), (older, "existing")),
+            _run(3, T_RUN + timedelta(hours=1), (brief, "resolved"), (older, "resolved")),
+        ]
+        changes = hint_changes(_run(4, T_RUN + timedelta(hours=2)), during)
+        assert [t.hint.key for t in changes.resolved] == [older.key]
+
+
+class TestHintIsins:
+    def test_the_securities_the_hints_are_about(self):
+        """F06: ISIN, beide ETFs einer Ueberschneidung und die Position einer Meldung; Depot,
+        Anlageklasse, Sektor, Land, Emittent und Jahr sind keine Wertpapiere."""
+        hints = [
+            TrackedHint(_hint(rule, subject), "new")
+            for rule, subject in (
+                ("HIN-K01", SAP),
+                ("HIN-E02", f"{BMW}+{BUND}"),
+                ("HIN-N01", f"{SAP}@7"),
+                ("HIN-A01", "equity"),
+                ("HIN-A02", "depot"),
+                ("HIN-K03", "Technology"),
+                ("HIN-K04", "DE"),
+                ("HIN-K06", "529900NNUPAGGOMPXZ31"),
+                ("HIN-B03", "2027"),
+            )
+        ]
+        assert hint_isins(hints) == {SAP, BMW, BUND}
 
 
 def _score(isin: str, percentile: float | None, *, run: int = 8, trap: bool = False) -> Score:
@@ -328,6 +363,22 @@ class TestBuilder:
         [part] = builder.build(_request(modules=["overview", "scores"])).depots
         assert part.depot_id == depot_id
         assert part.missing == ["overview", "scores"]
+
+    def test_hints_name_their_securities(self, setup):
+        """F06: Namen wie im UI, auch fuer ein Wertpapier, das nicht mehr im Depot steht."""
+        service, _, market, builder = setup
+        bmw = SecurityInfo(BMW, "BMW AG", "equity", "EUR")
+        market.record_securities(
+            [SecurityCopy(bmw, {"isin": BMW})], as_of=date(2026, 11, 1), at=START
+        )
+        depot = service.create(ANNA, "depot", "DKB", None).depot
+        both = [HoldingLine(SAP, Decimal(10)), HoldingLine(BMW, Decimal(5))]
+        service.save(ANNA, depot.id, 0, both, [])
+        service.save(ANNA, depot.id, 1, [HoldingLine(SAP, Decimal(10))], [])
+        [part] = builder.build(_request(modules=["hints"])).depots
+        assert part.hints is not None
+        assert BMW in {t.subject for t in part.hints.resolved}  # BMW ohne Kurs, dann verkauft
+        assert part.hints.names == {SAP: "SAP SE", BMW: "BMW AG"}
 
 
 # --- Handler ---------------------------------------------------------------------------------

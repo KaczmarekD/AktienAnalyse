@@ -115,6 +115,7 @@ def handlers(
             market=request.market,
             now=clock(),
             version=version,
+            modules=request.modules,
         )
         return DigestRenderReplyV1(subject=mail.subject, html=mail.html)
 
