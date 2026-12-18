@@ -304,21 +304,22 @@ Alles im Schema `identity`, Besitzer web-api, Rolle `va_identity`, jede Tabelle 
 |---|---|---|
 | `webauthn_user` | user_id (Schlüssel), handle (32 Byte zufällig, eindeutig), created_at | einmal je Konto, beim ersten Registrieren |
 | `webauthn_credential` | id, user_id, credential_id (Bytes, eindeutig), public_key (COSE), algorithm, sign_count bei der Registrierung, aaguid, transports, created_at | anfügen |
-| `webauthn_credential_label` | credential (id), label, at | anfügen, gültig die jüngste |
-| `webauthn_credential_revocation` | credential (id, Schlüssel), reason (`user`, `admin`, `cli`, `clone_suspected`), by_user_id, at | einmal je Schlüssel |
-| `webauthn_assertion` | id, credential, sign_count, purpose (`login`, `confirm`), at | anfügen; höchster Zähler und „zuletzt benutzt“ daraus |
-| `webauthn_challenge` | id, purpose (`login`, `register`, `confirm`), user_id, ticket_hash (bei `login`) oder session_hash (sonst), challenge, expires_at, created_at | anfügen |
-| `webauthn_challenge_used` | challenge (id, Schlüssel), ok, at | einmal je Challenge |
+| `webauthn_credential_label` | id, key_id, label (1 bis 64 Zeichen), at | anfügen, gültig die jüngste |
+| `webauthn_credential_revocation` | key_id (Schlüssel), reason (`user`, `admin`, `cli`, `clone_suspected`), by_user_id, at | einmal je Schlüssel |
+| `webauthn_assertion` | id, key_id, sign_count, purpose (`login`, `confirm`), at | anfügen; höchster Zähler und „zuletzt benutzt“ daraus |
+| `webauthn_challenge` | id, purpose (`login`, `register`, `confirm`), user_id, binding_hash (SHA-256 des Tickets bei `login`, sonst der Sitzung), challenge (32 Byte), expires_at, created_at | anfügen |
+| `webauthn_challenge_used` | challenge_id (Schlüssel), ok, at | einmal je Challenge |
 | `recovery_code_set` | id, user_id, created_at | anfügen, gültig der jüngste nicht widerrufene |
-| `recovery_code_set_revocation` | set (id, Schlüssel), reason (`replaced`, `last_key_removed`, `admin`, `cli`), at | einmal je Satz |
+| `recovery_code_set_revocation` | set_id (Schlüssel), reason (`replaced`, `last_key_removed`, `admin`, `cli`), at | einmal je Satz |
 | `recovery_code` | id, set_id, code_hash (SHA-256, eindeutig) | anfügen, zehn je Satz |
-| `recovery_code_used` | code (id, Schlüssel), at | einmal je Code |
-| `session_verification` | id, session (id_hash), method (`password`, `webauthn`, `recovery_code`), credential, at | anfügen |
-| `second_factor_event` | id, user_id, action, credential, actor_user_id, actor_name (beim Kommando `--by`), via (`self`, `admin`, `cli`), at | anfügen, das Prüfprotokoll |
+| `recovery_code_used` | code_id (Schlüssel), at | einmal je Code |
+| `session_verification` | id, id_hash (Sitzung), method (`password`, `webauthn`, `recovery_code`), key_id, at | anfügen |
+| `second_factor_event` | id, user_id, action, key_id, actor_user_id, actor_name (beim Kommando `--by`), via (`self`, `admin`, `cli`), at | anfügen, das Prüfprotokoll |
 
 `login_event` bekommt die Gründe `second_factor_pending`, `wrong_second_factor` und
 `wrong_recovery_code` (Check-Constraint neu mit allen bisherigen Gründen, seit Migration 0045 auch
-`unlocked`; keine neue Spalte). Aktionen in `second_factor_event`:
+`unlocked`), `session_revocation` den Grund `second_factor` (keine neue Spalte). Aktionen in
+`second_factor_event`:
 `key_added`, `key_renamed`, `key_revoked`, `recovery_codes_created`, `recovery_code_used`, `reset`,
 `sign_count_regression`.
 
@@ -327,7 +328,12 @@ mindestens einen aktiven Schlüssel hat. Der Reset schreibt je Schlüssel einen 
 Widerruf des Satzes, ein Ereignis und widerruft die Sitzungen, alles in einer Transaktion.
 
 Die Challenge selbst ist kein Geheimnis (ohne den privaten Schlüssel wertlos) und steht roh in
-der Tabelle; das Ticket nur als SHA-256 wie die Sitzungs-ID.
+der Tabelle; das Ticket nur als SHA-256 wie die Sitzungs-ID. Was genau einmal geschehen darf
+(Challenge, Code, Widerruf), ist eine Zeile mit dem Benutzten als Primärschlüssel: Von zwei
+gleichzeitigen Anfragen gewinnt eine. Schlüssel und Codes eines Kontos ändern sich unter einer
+Transaktionssperre je Konto (Grenze von zehn, „letzter Schlüssel“, neuer Satz). Umgesetzt mit
+D11.1 in Migration 0050 nach 0045 (0046 bis 0049 halten andere Sessions frei; wer später merged, hängt sich
+an den dann aktuellen Kopf).
 
 ## API
 
@@ -526,11 +532,15 @@ wie immer ([Implementierungsplan](../implementierungsplan.md#der-zyklus-test--im
 **D11.1 Domäne, Datenmodell, Adapter 🔒** (MFA-01, 04, 09, 10, 11)
 - **Test:** Domäne und Adapter mit `SoftAuthenticator` (siehe [Tests](#tests)); DB: Tabellen mit
   Löschschutz, Rechte, einmalige Nutzung, `erase_user`; Settings und Prüfung beim Start.
-- **Implementierung:** Migration (nächste freie Nummer, vorher abstimmen), Modelle in
-  `identity_models.py`, Port in `identity/ports.py` (Verifier und Store-Erweiterung),
-  `identity/memory.py`, Postgres-Store, Adapter `adapters/webauthn.py` mit `Fido2Server` und eigener
-  Prüfung der Herkunft, import-linter-Vertrag, `fido2` in `services/web-api/pyproject.toml`,
-  `make lock`, Rechnung in `docker/j4125-check/check_imports.py`, `identity_erasure.py`.
+- **Implementierung:** Migration 0050, Modelle in `identity_models.py`, Domäne
+  `identity/second_factor.py`, Port `identity/second_factor_ports.py` (`SecondFactorStore`,
+  `WebAuthnVerifier`), `identity/second_factor_memory.py`, Postgres-Store
+  `adapters/postgres/second_factor_store.py`, Adapter `adapters/webauthn.py` mit `Fido2Server` und
+  eigener Prüfung der Herkunft, Settings mit Prüfung beim Start, import-linter-Vertrag, `fido2` in
+  `services/web-api/pyproject.toml`, `make lock`, Rechnung in `docker/j4125-check/check_imports.py`,
+  `identity_erasure.py`. Eigene Dateien statt `ports.py` und `memory.py`, damit der zweite Faktor
+  die Anmeldung erst in D11.2 berührt. `cryptography` kommt damit ins App-Image (die J4125-Prüfung
+  lädt seine Erweiterung und rechnet ES256 und EdDSA).
 - **Review:** `/code-review high`, `/security-review`.
 - **NAS:** nichts (`migrate` legt die Tabellen an, ohne RP-ID bleibt alles aus).
 
@@ -542,7 +552,12 @@ wie immer ([Implementierungsplan](../implementierungsplan.md#der-zyklus-test--im
   (`login`, `current_user`, `depot_owner`, `session_admin`), `models.py`, Handshake des WebSocket,
   Snapshot und Client (`make ui-api`). Compose: `WEB_API_WEBAUTHN_RP_ID` und
   `WEB_API_SECOND_FACTOR` beim web-api, `.env.example`, `docker/e2e.env`,
-  `docker-compose.local.yml`, `tests/test_compose.py`.
+  `docker-compose.local.yml`, `tests/test_compose.py`. Pflichten beim Verdrahten (aus dem Review
+  von D11.1, die Speicher prüfen das nicht selbst): vor jeder Prüfung Zweck, Konto,
+  `binding_hash` und Frist der Challenge vergleichen und nur weitermachen, wenn `use_challenge`
+  `True` liefert; `verify_authentication` nur mit `keys(<Konto des Tickets>)` aufrufen, nie über
+  `find_key` das Konto bestimmen; Umbenennen und Entfernen nur für Schlüssel des eigenen Kontos
+  (sonst 404); `second_factor_pending` mit `ok=False` schreiben, sonst setzt es die Sperre zurück.
 - **Review:** `/code-review high`, `/security-review`.
 - **NAS:** `.env` um `UI_RP_ID` und `SECOND_FACTOR` ergänzen, sobald der zweite Faktor genutzt
   werden soll.

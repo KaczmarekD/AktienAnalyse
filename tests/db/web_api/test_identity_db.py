@@ -51,7 +51,7 @@ def test_schema_is_not_shared_by_the_batch_grants():
     assert IDENTITY_ROLE == "va_identity"
 
 
-def test_tables_of_d1_1_d1_6_and_d7(engine):
+def test_tables_of_d1_1_d1_6_d7_and_d11(engine):
     assert _identity_tables(engine) == [
         # D1.6: Bestaetigung der Mail-Adresse und Protokoll des Loeschkommandos
         "identity.email_confirmation",
@@ -61,17 +61,34 @@ def test_tables_of_d1_1_d1_6_and_d7(engine):
         "identity.login_event",
         "identity.outbox",
         "identity.password_credential",
+        # D11.1: zweiter Faktor (Codes)
+        "identity.recovery_code",
+        "identity.recovery_code_set",
+        "identity.recovery_code_set_revocation",
+        "identity.recovery_code_used",
         # D7.2: Abos der Depotberichte, D7.3 ihre Slots
         "identity.report_slot",
         "identity.report_slot_event",
         "identity.report_subscription",
         "identity.report_subscription_version",
+        # D11.1: Pruefprotokoll des zweiten Faktors
+        "identity.second_factor_event",
         "identity.session",
         "identity.session_revocation",
         "identity.session_seen",
+        # D11.1: womit eine Sitzung angemeldet oder bestaetigt wurde
+        "identity.session_verification",
         "identity.user_account",
         "identity.user_profile_version",
         "identity.user_status",
+        # D11.1: Sicherheitsschluessel und ihre Challenges
+        "identity.webauthn_assertion",
+        "identity.webauthn_challenge",
+        "identity.webauthn_challenge_used",
+        "identity.webauthn_credential",
+        "identity.webauthn_credential_label",
+        "identity.webauthn_credential_revocation",
+        "identity.webauthn_user",
     ]
 
 

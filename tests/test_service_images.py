@@ -144,11 +144,13 @@ class TestDepotGatewayImage:
         ]
 
     def test_its_own_packages_get_their_own_j4125_check(self):
-        """D9.2: python-fints und cryptography stehen nicht im App-Image, dessen Pruefung deckt
-        sie nicht ab. Das Image von depot-gateway hat deshalb eine eigene Stufe mit derselben
-        Emulation (run.sh), die Makefile und CI bauen und starten."""
+        """D9.2: python-fints steht nicht im App-Image, dessen Pruefung deckt es nicht ab. Das
+        Image von depot-gateway hat deshalb eine eigene Stufe mit derselben Emulation (run.sh),
+        die Makefile und CI bauen und starten. cryptography steht seit D11.1 (ueber fido2) auch
+        im App-Image."""
         gateway = self._closure([("va-depot-gateway", ())]) - {"va-depot-gateway"}
-        assert {"fints", "cryptography"} <= gateway - self._app_image()
+        assert "fints" in gateway - self._app_image()
+        assert "cryptography" in gateway & self._app_image()
         stage = DOCKERFILE[DOCKERFILE.index("FROM depot-gateway AS j4125-check-depot-gateway") :]
         stage = stage[: stage.index("\nFROM ", 1)]
         assert "check_depot_gateway.py" in stage
@@ -160,6 +162,14 @@ class TestDepotGatewayImage:
         assert "--target j4125-check-depot-gateway" in check[: check.index("\n\n")]
         assert "target: j4125-check-depot-gateway" in WORKFLOW
         assert "docker run --rm va-depot-gateway:j4125-check" in WORKFLOW
+
+    def test_app_check_covers_webauthn(self):
+        """D11.1: fido2 und cryptography stehen im App-Image; dessen Pruefung rechnet die
+        Signaturen der Sicherheitsschluessel."""
+        assert {"fido2", "cryptography"} <= self._app_image()
+        script = (ROOT / "docker" / "j4125-check" / "check_imports.py").read_text(encoding="utf-8")
+        for needle in ("fido2.cose", "SECP256R1", "ed25519", "verify("):
+            assert needle in script
 
     def test_its_check_covers_the_bank(self):
         script = (ROOT / "docker" / "j4125-check" / "check_depot_gateway.py").read_text(

@@ -33,7 +33,32 @@ if TYPE_CHECKING:
 TRIGGER = "va_no_delete"  # aus va_platform.db.ddl.protect_table
 
 # Jede Tabelle mit Bezug zu einem Konto, abhaengige vor denen, auf die sie verweisen
+_KEYS = "SELECT id FROM identity.webauthn_credential WHERE user_id = :id"
+_CODE_SETS = "SELECT id FROM identity.recovery_code_set WHERE user_id = :id"
 PER_USER: tuple[tuple[str, str], ...] = (
+    # D11.1: zweiter Faktor, vor Sitzungen und Konto, auf die er verweist
+    (
+        "session_verification",
+        "id_hash IN (SELECT id_hash FROM identity.session WHERE user_id = :id)",
+    ),
+    ("second_factor_event", "user_id = :id"),
+    ("webauthn_assertion", f"key_id IN ({_KEYS})"),
+    ("webauthn_credential_label", f"key_id IN ({_KEYS})"),
+    ("webauthn_credential_revocation", f"key_id IN ({_KEYS})"),
+    (
+        "webauthn_challenge_used",
+        "challenge_id IN (SELECT id FROM identity.webauthn_challenge WHERE user_id = :id)",
+    ),
+    ("webauthn_challenge", "user_id = :id"),
+    (
+        "recovery_code_used",
+        f"code_id IN (SELECT id FROM identity.recovery_code WHERE set_id IN ({_CODE_SETS}))",
+    ),
+    ("recovery_code", f"set_id IN ({_CODE_SETS})"),
+    ("recovery_code_set_revocation", f"set_id IN ({_CODE_SETS})"),
+    ("recovery_code_set", "user_id = :id"),
+    ("webauthn_credential", "user_id = :id"),
+    ("webauthn_user", "user_id = :id"),
     ("session_seen", "id_hash IN (SELECT id_hash FROM identity.session WHERE user_id = :id)"),
     ("session_revocation", "id_hash IN (SELECT id_hash FROM identity.session WHERE user_id = :id)"),
     ("session", "user_id = :id"),

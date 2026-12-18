@@ -19,6 +19,13 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 from va_platform.tracing import Exporter
 
 from .identity.domain import SessionPolicy
+from .identity.second_factor import (
+    SecondFactorMode,
+    SecondFactorPolicy,
+    matching_origins,
+    origin_problem,
+    rp_id_problem,
+)
 from .runs import Schedule, WatchdogLimits
 
 
@@ -80,6 +87,26 @@ class WebApiSettings(BaseSettings):
     notification_rpc_key: SecretStr | None = None
     market_data_rpc_key: SecretStr | None = None
     portfolio_rpc_key: SecretStr | None = None
+    # D11 (ADR-0015): RP-ID der Sicherheitsschluessel, der Name, unter dem das UI erreichbar ist
+    # (auf der NAS ``<name>``, lokal ``localhost``). Leer: kein zweiter Faktor; ein Konto mit
+    # Schluessel meldet sich dann nicht an (503, MFA-09). Aendert sie sich, gelten alle Schluessel
+    # nicht mehr
+    webauthn_rp_id: str | None = None
+    # D11: Name im Dialog des Browsers
+    webauthn_rp_name: str = Field(default="Value-Analyzer", min_length=1, max_length=64)
+    # D11 (MFA-03): wer einen Schluessel braucht: ``optional``, ``admins`` oder ``all``. Eine
+    # Pflicht ohne RP-ID verhindert den Start
+    second_factor: SecondFactorMode = "optional"
+
+    @field_validator(
+        "webauthn_rp_id",
+        mode="before",
+    )
+    @classmethod
+    def _blank_rp_id_is_none(cls, value: object) -> object:
+        if isinstance(value, str) and not value.strip():
+            return None
+        return value.strip() if isinstance(value, str) else value
 
     @field_validator(
         "bank_rpc_key",
@@ -102,6 +129,37 @@ class WebApiSettings(BaseSettings):
         _ = self.run_schedule  # ungueltiger Ausdruck oder Zeitzone: ValueError beim Start
         _ = self.prices_schedule
         _ = self.news_fetch_schedule
+        return self
+
+    @model_validator(mode="after")
+    def _second_factor_is_valid(self) -> Self:
+        # MFA-09: lieber nicht starten als still ohne zweiten Faktor oder mit Schluesseln, die an
+        # keiner erlaubten Adresse gelten; die Meldung nennt die Variable
+        rp_id = self.webauthn_rp_id
+        if rp_id is None:
+            if self.second_factor != "optional":
+                msg = (
+                    f"WEB_API_SECOND_FACTOR={self.second_factor} braucht WEB_API_WEBAUTHN_RP_ID"
+                    " (in Compose UI_RP_ID)"
+                )
+                raise ValueError(msg)
+            return self
+        problem = rp_id_problem(rp_id)
+        if problem is not None:
+            msg = f"WEB_API_WEBAUTHN_RP_ID ist {problem}"
+            raise ValueError(msg)
+        matching = matching_origins(rp_id, self.origins)
+        if not matching:
+            msg = (
+                "WEB_API_ALLOWED_ORIGINS (in Compose UI_ORIGINS) nennt keine Origin mit dem Host"
+                " aus WEB_API_WEBAUTHN_RP_ID"
+            )
+            raise ValueError(msg)
+        for origin in sorted(matching):
+            problem = origin_problem(origin)
+            if problem is not None:
+                msg = f"WEB_API_ALLOWED_ORIGINS: {origin} ist {problem}"
+                raise ValueError(msg)
         return self
 
     @property
@@ -133,6 +191,10 @@ class WebApiSettings(BaseSettings):
             idle=timedelta(hours=self.session_idle_hours),
             absolute=timedelta(days=self.session_max_days),
         )
+
+    @property
+    def second_factor_policy(self) -> SecondFactorPolicy:
+        return SecondFactorPolicy(mode=self.second_factor, rp_id=self.webauthn_rp_id)
 
     @property
     def cookie_name(self) -> str:

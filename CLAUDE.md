@@ -276,6 +276,17 @@ Jeder Service hängt über einen `ReliableBus` am Bus. Er verarbeitet ein Event 
   web-api und der Endpunkt selbst schicken sie los. `POST /auth/confirm-email` (ohne Sitzung,
   Seite `/confirm-email` im UI) bestätigt. `GET /me/export` liefert alle eigenen Zeilen aus
   `identity` als JSON-Datei, ohne Hashes.
+- Zweiter Faktor (D11, ADR-0015, [zweiter-faktor.md](docs/architecture/depot/zweiter-faktor.md)),
+  seit D11.1 Domäne, Tabellen und Prüfung ohne Endpunkte: Regeln in
+  `va_web_api.identity.second_factor` (Pflicht je Rolle `WEB_API_SECOND_FACTOR`, zehn Codes
+  Base32 nur als SHA-256, Zähler), Port `second_factor_ports` (`SecondFactorStore`,
+  `WebAuthnVerifier`), Speicher `second_factor_memory` und `PostgresSecondFactorStore` (13 Tabellen
+  in `identity`, Migration 0050, einmalig über den Primärschlüssel, Sperre je Konto, im
+  Löschkommando). `Fido2Verifier` (`adapters.webauthn`, nur dort `fido2`, import-linter) prüft
+  Antworten nur von erlaubten Origins mit dem Host `WEB_API_WEBAUTHN_RP_ID`, nie aus fremdem Frame;
+  der Logger `fido2` steht auf ERROR. Eine Pflicht ohne RP-ID oder eine RP-ID ohne passende
+  Origin startet das web-api nicht. Getestet mit `SoftAuthenticator`
+  (`services/web-api/tests/softauthn.py`).
 - Ohne NATS (`make api` aus der `.venv`) startet es über `src.web:create_app`. Diese Composition
   Root rechnet Vorschau und Profil-Befehle mit dem Code von scoring im selben Prozess
   (`LocalCaller`, Rolle `va_profiles`), denn `va_web_api` darf `va_scoring` nicht importieren.
@@ -821,7 +832,8 @@ Gemergt wird erst nach Abnahme durch den User. Abgehakt wird in
   `va-notification`, `va-web-api`, Dockerfile-Stufen mit `uv sync --package`). Sie enthalten
   dieselben Pakete wie das App-Image, dessen J4125-Prüfung deckt sie mit ab. Ausnahme seit D9.2
   ist `va-depot-gateway` (python-fints, cryptography): `make check-j4125` und die CI prüfen es
-  in der eigenen Stufe `j4125-check-depot-gateway`. Die NAS zieht sie
+  in der eigenen Stufe `j4125-check-depot-gateway`. Seit D11.1 steht `cryptography` über `fido2`
+  auch im App-Image; dessen Prüfung rechnet ES256 und EdDSA. Die NAS zieht sie
   (`make pull`) und baut nichts selbst. Node/Bun laufen nie auf der NAS.
 
 ## Was NICHT in dieses Projekt gehört

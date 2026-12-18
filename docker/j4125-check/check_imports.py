@@ -9,7 +9,8 @@ Emulation AVX2 wirklich abfaengt. Ablauf hier:
 2. Jede native Erweiterung im Image importieren; jeder Fehler bricht ab. Sie werden
    automatisch gefunden, es gibt keine Liste, die veralten kann. Danach den Importgraph der
    App ueber src.main laden.
-3. Rechnen wie im Wochenlauf: Scoring, Mail-Report (Jinja2/MarkupSafe), Parquet-Rundlauf.
+3. Rechnen wie im Wochenlauf: Scoring, Mail-Report (Jinja2/MarkupSafe), Parquet-Rundlauf; dazu
+   die Signaturen des zweiten Faktors (fido2 ueber cryptography, D11.1).
 
 Aufruf: make check-j4125 (Stufe j4125-check im Dockerfile)
 """
@@ -161,6 +162,30 @@ buffer = pa.BufferOutputStream()
 pq.write_table(pa.Table.from_pandas(scored), buffer)
 if pq.read_table(pa.BufferReader(buffer.getvalue())).num_rows != len(scored):
     fail("Parquet-Rundlauf fehlerhaft")
+
+# D11.1: Signaturen der Sicherheitsschluessel pruefen, wie es das web-api beim Anmelden tut
+from cryptography.hazmat.primitives import hashes  # noqa: E402
+from cryptography.hazmat.primitives.asymmetric import ec, ed25519  # noqa: E402
+from fido2.cose import CoseKey  # noqa: E402
+
+signed = b"authenticatorData||clientDataHash"
+p256 = ec.generate_private_key(ec.SECP256R1())
+ed = ed25519.Ed25519PrivateKey.generate()
+for private, signature in (
+    (p256, p256.sign(signed, ec.ECDSA(hashes.SHA256()))),
+    (ed, ed.sign(signed)),
+):
+    cose = CoseKey.for_alg(-7 if private is p256 else -8).from_cryptography_key(
+        private.public_key()
+    )
+    cose.verify(signed, signature)  # wirft bei falscher Rechnung
+    try:
+        cose.verify(signed + b"x", signature)
+    except Exception:
+        pass
+    else:
+        fail(f"fido2 nimmt eine falsche Signatur an (Algorithmus {cose.ALGORITHM})")
+print("WebAuthn-Signaturen (ES256, EdDSA) geprueft")
 
 print(
     f"J4125-Pruefung bestanden (Python {sys.version.split()[0]}, numpy {np.__version__}, "

@@ -23,13 +23,23 @@ from va_contracts.reports import ReportScheduleV1
 from va_web_api.adapters.postgres.identity_erasure import UnknownAccount, erase_user
 from va_web_api.adapters.postgres.identity_store import PostgresIdentityStore
 from va_web_api.adapters.postgres.report_store import PostgresSubscriptionStore
+from va_web_api.adapters.postgres.second_factor_store import PostgresSecondFactorStore
 from va_web_api.adapters.postgres.slot_store import PostgresSlotStore
+from va_web_api.identity.second_factor import (
+    new_challenge,
+    new_recovery_codes,
+    new_user_handle,
+    recovery_code_hash,
+)
+from va_web_api.identity.second_factor_ports import EventActor, NewKey
 from va_web_api.reports.slots import SlotTarget, request_envelope
 from va_web_api.reports.subscriptions import SubscriptionSettings
 
 T0 = datetime(2026, 11, 7, 12, 0, tzinfo=UTC)
 HASH = "scrypt$1024$8$1$c2FsdA$aGFzaA"
 
+_KEYS = "SELECT id FROM identity.webauthn_credential WHERE user_id = :id"
+_SETS = "SELECT id FROM identity.recovery_code_set WHERE user_id = :id"
 # Jede Tabelle mit Bezug zu einem Konto und wie man seine Zeilen findet
 PER_USER = {
     "user_account": "id = :id",
@@ -58,6 +68,26 @@ PER_USER = {
         "slot_id IN (SELECT sl.id FROM identity.report_slot sl"
         " JOIN identity.report_subscription s ON s.id = sl.subscription_id WHERE s.user_id = :id)"
     ),
+    # D11.1: zweiter Faktor
+    "webauthn_user": "user_id = :id",
+    "webauthn_credential": "user_id = :id",
+    "webauthn_credential_label": f"key_id IN ({_KEYS})",
+    "webauthn_credential_revocation": f"key_id IN ({_KEYS})",
+    "webauthn_assertion": f"key_id IN ({_KEYS})",
+    "webauthn_challenge": "user_id = :id",
+    "webauthn_challenge_used": (
+        "challenge_id IN (SELECT id FROM identity.webauthn_challenge WHERE user_id = :id)"
+    ),
+    "recovery_code_set": "user_id = :id",
+    "recovery_code_set_revocation": f"set_id IN ({_SETS})",
+    "recovery_code": f"set_id IN ({_SETS})",
+    "recovery_code_used": (
+        f"code_id IN (SELECT id FROM identity.recovery_code WHERE set_id IN ({_SETS}))"
+    ),
+    "session_verification": (
+        "id_hash IN (SELECT id_hash FROM identity.session WHERE user_id = :id)"
+    ),
+    "second_factor_event": "user_id = :id",
 }
 
 
@@ -116,10 +146,46 @@ def _account(store: PostgresIdentityStore, name: str, n: int) -> int:
     return user_id
 
 
+def _second_factor(factor: PostgresSecondFactorStore, user_id: int, n: int) -> None:
+    """D11.1: Zeilen in jeder Tabelle des zweiten Faktors."""
+    me = EventActor("self", user_id)
+    factor.user_handle(user_id, create=new_user_handle(), at=T0)
+    keys = [
+        factor.add_key(
+            user_id,
+            NewKey(bytes([n, k]) * 8, b"\xa1\x01\x02", -7, 0, None, ("usb",)),
+            label=f"K{k}",
+            actor=me,
+            at=T0,
+        )
+        for k in (1, 2)
+    ]
+    factor.rename_key(keys[0], "Schreibtisch", actor=me, at=T0)
+    factor.record_assertion(keys[0], sign_count=1, purpose="login", at=T0)
+    factor.revoke_key(keys[1], reason="user", actor=me, at=T0, action="key_revoked")
+    challenge = factor.add_challenge(
+        purpose="login",
+        user_id=user_id,
+        binding_hash="b" * 64,
+        challenge=new_challenge(),
+        expires_at=T0 + timedelta(minutes=5),
+        at=T0,
+    )
+    factor.use_challenge(challenge, ok=True, at=T0)
+    sets = [[recovery_code_hash(code) for code in new_recovery_codes()] for _ in range(2)]
+    for hashes in sets:  # der erste Satz endet: recovery_code_set_revocation
+        factor.replace_recovery_codes(user_id, hashes, actor=me, at=T0)
+    factor.use_recovery_code(user_id, sets[-1][0], at=T0)
+    factor.add_verification(f"{n}" * 64, method="webauthn", key_id=keys[0], at=T0)
+
+
 @pytest.fixture
 def two(identity_engine: Engine) -> dict[str, int]:
     store = PostgresIdentityStore(identity_engine)
     ids = {"anna": _account(store, "anna", 1), "ben": _account(store, "ben", 2)}
+    factor = PostgresSecondFactorStore(identity_engine)
+    for n, user_id in enumerate(ids.values(), start=1):
+        _second_factor(factor, user_id, n)
     # D7.2: je ein Abo mit zwei Versionen
     subscriptions = PostgresSubscriptionStore(identity_engine)
     settings = SubscriptionSettings((), ReportScheduleV1(kind="daily"), ("overview",))

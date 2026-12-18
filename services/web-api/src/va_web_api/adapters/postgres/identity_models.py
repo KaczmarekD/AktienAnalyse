@@ -16,6 +16,7 @@ from sqlalchemy import (
     ForeignKey,
     Identity,
     Index,
+    LargeBinary,
     Text,
     UniqueConstraint,
     func,
@@ -28,6 +29,17 @@ from va_platform.db import Base, in_values
 from va_platform.messaging import InboxMixin, OutboxMixin, outbox_table_args
 
 from ...identity.domain import LOGIN_REASONS, REVOKE_REASONS, ROLES, STATUSES
+from ...identity.second_factor import (
+    ALGORITHMS,
+    ASSERTION_PURPOSES,
+    CHALLENGE_PURPOSES,
+    CODE_SET_REVOKE_REASONS,
+    EVENT_ACTIONS,
+    EVENT_VIA,
+    KEY_REVOKE_REASONS,
+    LABEL_MAX_LENGTH,
+    VERIFY_METHODS,
+)
 from ...reports.slots import SLOT_STATES
 
 SCHEMA = "identity"
@@ -264,4 +276,217 @@ class ReportSlotEvent(Base):
     attempt: Mapped[int]
     stage: Mapped[str | None]
     reason: Mapped[str | None]
+    at: Mapped[datetime]
+
+
+# --- D11.1 (ADR-0015): zweiter Faktor mit Sicherheitsschluessel ---------------------------------
+# Alles nur zum Anfuegen: Ein Schluessel ist aktiv ohne Widerruf, der Satz Codes gilt ohne
+# Widerruf, jede Nutzung ist eine Zeile mit dem Benutzten als Primaerschluessel (genau einmal).
+# Oeffentliche Schluessel und Challenges sind keine Geheimnisse; Codes nur als SHA-256.
+
+_KEY = f"{SCHEMA}.webauthn_credential.id"
+_ALGORITHMS = f"algorithm IN ({', '.join(str(a) for a in ALGORITHMS)})"
+
+
+class WebAuthnUser(Base):
+    """Kennung des Kontos beim Schluessel (``user.id`` in WebAuthn), einmal je Konto."""
+
+    __tablename__ = "webauthn_user"
+    __table_args__ = (
+        CheckConstraint("length(handle) = 32", name="handle"),
+        {"schema": SCHEMA},
+    )
+
+    user_id: Mapped[int] = mapped_column(ForeignKey(f"{SCHEMA}.user_account.id"), primary_key=True)
+    handle: Mapped[bytes] = mapped_column(LargeBinary, unique=True)
+    created_at: Mapped[datetime]
+
+
+class WebAuthnCredential(Base):
+    """Ein registrierter Schluessel; die Credential-ID gibt es nur einmal (MFA-01)."""
+
+    __tablename__ = "webauthn_credential"
+    __table_args__ = (
+        CheckConstraint(_ALGORITHMS, name="algorithm"),
+        CheckConstraint("sign_count >= 0", name="sign_count"),
+        CheckConstraint("length(credential_id) BETWEEN 1 AND 1023", name="credential_id"),
+        {"schema": SCHEMA},
+    )
+
+    id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey(f"{SCHEMA}.user_account.id"), index=True)
+    credential_id: Mapped[bytes] = mapped_column(LargeBinary, unique=True)
+    public_key: Mapped[bytes] = mapped_column(LargeBinary)  # COSE
+    algorithm: Mapped[int]
+    sign_count: Mapped[int]  # bei der Registrierung
+    aaguid: Mapped[str | None]
+    transports: Mapped[Any] = mapped_column(JSONB)
+    created_at: Mapped[datetime]
+
+
+class WebAuthnCredentialLabel(Base):
+    """Bezeichnung eines Schluessels; gueltig die juengste."""
+
+    __tablename__ = "webauthn_credential_label"
+    __table_args__ = (
+        CheckConstraint(f"length(label) BETWEEN 1 AND {LABEL_MAX_LENGTH}", name="label"),
+        {"schema": SCHEMA},
+    )
+
+    id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
+    key_id: Mapped[int] = mapped_column(ForeignKey(_KEY), index=True)
+    label: Mapped[str]
+    at: Mapped[datetime]
+
+
+class WebAuthnCredentialRevocation(Base):
+    """Widerruf eines Schluessels, einmal je Schluessel. ``by_user_id`` ohne Fremdschluessel:
+    Der Admin kann spaeter geloescht sein."""
+
+    __tablename__ = "webauthn_credential_revocation"
+    __table_args__ = (
+        CheckConstraint(in_values("reason", KEY_REVOKE_REASONS), name="reason"),
+        {"schema": SCHEMA},
+    )
+
+    key_id: Mapped[int] = mapped_column(ForeignKey(_KEY), primary_key=True)
+    reason: Mapped[str]
+    by_user_id: Mapped[int | None]
+    at: Mapped[datetime]
+
+
+class WebAuthnAssertion(Base):
+    """Eine Anmeldung oder Bestaetigung mit dem Schluessel; daraus „zuletzt benutzt“ und der
+    hoechste Zaehler (MFA-11)."""
+
+    __tablename__ = "webauthn_assertion"
+    __table_args__ = (
+        CheckConstraint(in_values("purpose", ASSERTION_PURPOSES), name="purpose"),
+        CheckConstraint("sign_count >= 0", name="sign_count"),
+        {"schema": SCHEMA},
+    )
+
+    id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
+    key_id: Mapped[int] = mapped_column(ForeignKey(_KEY), index=True)
+    sign_count: Mapped[int]
+    purpose: Mapped[str]
+    at: Mapped[datetime]
+
+
+class WebAuthnChallenge(Base):
+    """Eine Challenge, gebunden an das Ticket der Anmeldung oder an die Sitzung (nur als
+    SHA-256). Die Challenge selbst ist ohne den privaten Schluessel wertlos."""
+
+    __tablename__ = "webauthn_challenge"
+    __table_args__ = (
+        CheckConstraint(in_values("purpose", CHALLENGE_PURPOSES), name="purpose"),
+        CheckConstraint("length(challenge) = 32", name="challenge"),
+        Index("ix_webauthn_challenge_user_id_created_at", "user_id", "created_at"),
+        {"schema": SCHEMA},
+    )
+
+    id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
+    purpose: Mapped[str]
+    user_id: Mapped[int] = mapped_column(ForeignKey(f"{SCHEMA}.user_account.id"))
+    binding_hash: Mapped[str]
+    challenge: Mapped[bytes] = mapped_column(LargeBinary)
+    expires_at: Mapped[datetime]
+    created_at: Mapped[datetime]
+
+
+class WebAuthnChallengeUsed(Base):
+    """Die Challenge ist verbraucht; der Primaerschluessel macht das genau einmal moeglich."""
+
+    __tablename__ = "webauthn_challenge_used"
+    __table_args__ = {"schema": SCHEMA}  # noqa: RUF012
+
+    challenge_id: Mapped[int] = mapped_column(
+        ForeignKey(f"{SCHEMA}.webauthn_challenge.id"), primary_key=True
+    )
+    ok: Mapped[bool]
+    at: Mapped[datetime]
+
+
+class RecoveryCodeSet(Base):
+    """Ein Satz Wiederherstellungscodes (MFA-04); gueltig der juengste ohne Widerruf."""
+
+    __tablename__ = "recovery_code_set"
+    __table_args__ = {"schema": SCHEMA}  # noqa: RUF012
+
+    id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey(f"{SCHEMA}.user_account.id"), index=True)
+    created_at: Mapped[datetime]
+
+
+class RecoveryCodeSetRevocation(Base):
+    __tablename__ = "recovery_code_set_revocation"
+    __table_args__ = (
+        CheckConstraint(in_values("reason", CODE_SET_REVOKE_REASONS), name="reason"),
+        {"schema": SCHEMA},
+    )
+
+    set_id: Mapped[int] = mapped_column(
+        ForeignKey(f"{SCHEMA}.recovery_code_set.id"), primary_key=True
+    )
+    reason: Mapped[str]
+    at: Mapped[datetime]
+
+
+class RecoveryCode(Base):
+    """Ein Code, nur als SHA-256; derselbe Hash nirgends zweimal."""
+
+    __tablename__ = "recovery_code"
+    __table_args__ = (
+        CheckConstraint("code_hash ~ '^[0-9a-f]{64}$'", name="code_hash"),
+        {"schema": SCHEMA},
+    )
+
+    id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
+    set_id: Mapped[int] = mapped_column(ForeignKey(f"{SCHEMA}.recovery_code_set.id"), index=True)
+    code_hash: Mapped[str] = mapped_column(Text, unique=True)
+
+
+class RecoveryCodeUsed(Base):
+    __tablename__ = "recovery_code_used"
+    __table_args__ = {"schema": SCHEMA}  # noqa: RUF012
+
+    code_id: Mapped[int] = mapped_column(ForeignKey(f"{SCHEMA}.recovery_code.id"), primary_key=True)
+    at: Mapped[datetime]
+
+
+class SessionVerification(Base):
+    """Womit eine Sitzung angemeldet oder zuletzt bestaetigt wurde (MFA-05)."""
+
+    __tablename__ = "session_verification"
+    __table_args__ = (
+        CheckConstraint(in_values("method", VERIFY_METHODS), name="method"),
+        Index("ix_session_verification_id_hash_id", "id_hash", "id"),
+        {"schema": SCHEMA},
+    )
+
+    id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
+    id_hash: Mapped[str] = mapped_column(ForeignKey(f"{SCHEMA}.session.id_hash"))
+    method: Mapped[str]
+    key_id: Mapped[int | None] = mapped_column(ForeignKey(_KEY))
+    at: Mapped[datetime]
+
+
+class SecondFactorEvent(Base):
+    """Pruefprotokoll (MFA-08): wer wann was am zweiten Faktor eines Kontos geaendert hat.
+    ``actor_user_id`` ohne Fremdschluessel: Der Admin kann spaeter geloescht sein."""
+
+    __tablename__ = "second_factor_event"
+    __table_args__ = (
+        CheckConstraint(in_values("action", EVENT_ACTIONS), name="action"),
+        CheckConstraint(in_values("via", EVENT_VIA), name="via"),
+        {"schema": SCHEMA},
+    )
+
+    id: Mapped[int] = mapped_column(Identity(always=True), primary_key=True)
+    user_id: Mapped[int] = mapped_column(ForeignKey(f"{SCHEMA}.user_account.id"), index=True)
+    action: Mapped[str]
+    key_id: Mapped[int | None] = mapped_column(ForeignKey(_KEY))
+    actor_user_id: Mapped[int | None]
+    actor_name: Mapped[str | None]
+    via: Mapped[str]
     at: Mapped[datetime]

@@ -29,12 +29,16 @@ from .passwords import is_common, is_simple
 
 ROLES = ("admin", "user")
 STATUSES = ("active", "disabled")
-# Gruende in login_event; nur die ersten beiden zaehlen fuer die Sperre. "unlocked" (S04): ein
-# Admin hat die Sperre aufgehoben, danach zaehlt das Konto neu (wie nach "ok", aber kein Erfolg)
-FAILURE_REASONS = ("wrong_password", "unknown_user")
+# Gruende in login_event; nur FAILURE_REASONS zaehlen fuer die Sperre. "unlocked" (S04): ein
+# Admin hat die Sperre aufgehoben, danach zaehlt das Konto neu (wie nach "ok", aber kein Erfolg).
+# D11 (MFA-06): Fehler im zweiten Schritt zaehlen wie ein falsches Passwort;
+# ``second_factor_pending`` (Passwort richtig, zweiter Schritt offen) ist weder Erfolg noch
+# Fehlversuch und setzt den Zaehler nicht zurueck.
+FAILURE_REASONS = ("wrong_password", "unknown_user", "wrong_second_factor", "wrong_recovery_code")
 UNLOCKED = "unlocked"
-LOGIN_REASONS = ("ok", *FAILURE_REASONS, "locked", "disabled", UNLOCKED)
-REVOKE_REASONS = ("logout", "admin", "password_changed", "disabled")
+LOGIN_REASONS = ("ok", *FAILURE_REASONS, "locked", "disabled", UNLOCKED, "second_factor_pending")
+# D11 (MFA-13): ``second_factor`` beendet die anderen Sitzungen, wenn sich der zweite Faktor aendert
+REVOKE_REASONS = ("logout", "admin", "password_changed", "disabled", "second_factor")
 
 USERNAME_PATTERN = re.compile(r"[a-z0-9][a-z0-9._-]{2,31}")
 # F29: derselbe Text steht unter dem Feld im UI und in seiner Pruefung
