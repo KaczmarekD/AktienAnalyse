@@ -282,6 +282,16 @@ Details: [ui-neugestaltung.md](ui-neugestaltung.md)
   - F35: Die Dauer steht sichtbar im Dialog „Lauf starten“, Tooltip am Feld „Mail“.
   - F36: Das jüngste Ranking lädt einmal für die App (`LatestRanking`), nicht je Ansicht.
   - F37: Zugeschaltete Faktoren stehen hinter ihrem Teilscore, die Spalten haben feste Breiten.
+- [ ] Nachtrag aus der UI-Sichtung (12/2026, [Befunde](../research/2026-12-ui-sichtung.md)):
+      Tooltips und Begriffe (F07, F08, F11, F20, F21, F22 Glossar-Suche, F34; Branch
+      `feat/tooltips-begriffe`, ohne Migration; NAS: nichts Neues in der `.env`)
+  - Jeder gesperrte Button und Schalter mit `disabledInteractive` und Grund im Tooltip, der Klick
+    tut dann nichts; `tests/test_frontend_templates.py` prüft alle Templates (die Berichte stellt
+    `feat/berichte-befunde` um)
+  - „Composite-Perzentil“ und „Faktor-Perzentil“ statt zweimal „Perzentil“, Score-Tooltip ohne
+    Prozent-Lesart; Tooltips an Sensitivität, Gewichtung, „Erweitert“ und Glossar-Suche
+  - Neue Installationen kommentieren „Standard“ v1 und v2 ohne Variablennamen, das UI übersetzt
+    die alten Kommentare nur in der Anzeige
 - [ ] NAS (du): mit der Erstinstallation
 
 **Fertig, wenn:** jede Ansicht ihre Frage im ersten Bildschirm beantwortet und die Tooltip-Tests
