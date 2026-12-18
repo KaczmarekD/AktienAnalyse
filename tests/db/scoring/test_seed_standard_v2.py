@@ -19,7 +19,6 @@ from va_platform.db import create_db_engine, session_scope
 from va_scoring.adapters.postgres import ScoringRepository
 from va_scoring.domain.profile import (
     DEFAULT_PROFILE_NAME,
-    STANDARD_V2_COMMENT,
     profile_params,
     standard_v2,
 )
@@ -30,6 +29,13 @@ from va_scoring.domain.scoring import ScoringConfig
 _before = ScriptDirectory(str(MIGRATIONS_DIR)).get_revision("0037").down_revision
 assert isinstance(_before, str)
 BEFORE: str = _before
+
+
+def _migration_0037():
+    """Das Modul der Migration 0037, etwa für ihren Kommentar."""
+    return ScriptDirectory(str(MIGRATIONS_DIR)).get_revision("0037").module
+
+
 V1 = profile_params(ScoringConfig())
 
 
@@ -99,7 +105,8 @@ def test_adds_v2_after_v1_and_keeps_v1_active(before_url):
     v2 = _with_engine(before_url, lambda repo: repo.get_profile_version(profile_id, 2))
     assert v2 is not None
     assert v2.params == standard_v2(V1)
-    assert _comment(before_url, profile_id, 2) == STANDARD_V2_COMMENT
+    # Die Migration behält ihren Text (F34 änderte nur den für neue Installationen)
+    assert _comment(before_url, profile_id, 2) == _migration_0037().COMMENT
     parent = _with_engine(
         before_url,
         lambda repo: repo.session.execute(

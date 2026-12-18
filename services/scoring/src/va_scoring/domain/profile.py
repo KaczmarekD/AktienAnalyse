@@ -48,9 +48,11 @@ STANDARD_V2_CHANGES: dict[str, Any] = {
     "industry_rules": True,
     "trap_momentum_rule": True,
 }
+# F34 der UI-Sichtung: verständlich statt „ADR-0011 (F2.5): …“. Die Migration 0037 schreibt
+# weiter ihren eigenen Text, das UI übersetzt ihn nur in der Anzeige.
 STANDARD_V2_COMMENT = (
-    "ADR-0011 (F2.5): Faktoren mit belegter Praemie, Branchenregel und Value-Trap-Regel mit "
-    "Momentum an"
+    "Neue Methodik: Faktoren mit belegter Prämie, Branchenregel für Finanzwerte und "
+    "Value-Trap-Regel mit Momentum"
 )
 
 # Fuer das UI (P3.3): Name und Methodik-Hinweis je Faktor. Die Richtung steht im Katalog, das UI

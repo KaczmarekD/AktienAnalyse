@@ -26,6 +26,7 @@ from src.worker import serve
 from tests.db.conftest import ROLE_PASSWORDS, _url_for
 from tests.db.test_replay_run_db import FIXTURE, _replay_run, seed_standard_v1
 from tests.rpc_keys import web_api_keys
+from va_scoring.adapters.postgres.store import DEFAULT_PROFILE_COMMENT
 from va_web_api.settings import WebApiSettings
 
 
@@ -115,7 +116,9 @@ class TestProfiles:
         [version] = response.json()["versions"]
         assert (version["version"], version["active"], version["parent_version"]) == (1, True, None)
         assert version["params"]["value_weight"] == 0.6
-        assert version["comment"].startswith("Startwerte aus ENV")
+        # F34 der UI-Sichtung: ohne Namen von Variablen
+        assert version["comment"] == DEFAULT_PROFILE_COMMENT
+        assert "ENV" not in version["comment"]
 
     def test_unknown_profile_is_404(self, api):
         assert api.get("/api/v1/scoring/profiles/999").status_code == 404

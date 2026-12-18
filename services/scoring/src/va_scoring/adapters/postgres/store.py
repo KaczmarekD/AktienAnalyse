@@ -35,7 +35,9 @@ if TYPE_CHECKING:
 
 log = logging.getLogger(__name__)
 
-DEFAULT_PROFILE_COMMENT = "Startwerte aus ENV (VALUE_WEIGHT, QUALITY_WEIGHT, MIN_MARKET_CAP)"
+# F34 der UI-Sichtung: Das UI zeigt den Kommentar, deshalb ohne Namen von Variablen. Gespeicherte
+# Versionen behalten ihren alten Text, das UI uebersetzt ihn nur in der Anzeige.
+DEFAULT_PROFILE_COMMENT = "Startwerte aus der Konfiguration (Gewichtung und Größenschwelle)"
 
 
 class PostgresScoringStore:
