@@ -383,7 +383,9 @@ Spezifikation: [depot/README.md](depot/README.md). Details:
     - [x] D9.6b Oberfläche (`SyncDialog` und Bereich „Bank“ mit Zeilen und Gründen, E2E)
 - [ ] D10 Härtung 🔒 (geschnitten am 17.12.2026, Implementierungsplan; offen aus D1.5, D3.2 und D7.6)
   - [x] D10.1 Signaturen für alle RPCs (je Dienst ein Schlüssel, nur beim Dienst und beim web-api; b90dd59, 17.12.2026; NAS: vier Schlüssel in die `.env`)
-  - [ ] D10.2 Streams mit fremden Subjects (`StreamTampered` statt Warnung)
+  - [x] D10.2 Streams mit fremden Subjects (`StreamTampered` statt Warnung, auch Aufbewahrung von
+        `VA_PRIVATE`, `retention`, `no_ack`; Prüfung nach jedem Wiederverbinden; 2803694, 18.12.2026;
+        NAS nichts)
   - [ ] D10.3 Große Antworten in Teilen (`/me/export` mit vielen Depotständen, bis 16 MiB)
 - [ ] NAS (du): mit der Erstinstallation (HTTPS, alle Passwörter der Rollen in der `.env`)
 - [ ] D11 Zweiter Faktor mit YubiKey (WebAuthn) 🔒 (Plan und Pakete D11.1 bis D11.6:
