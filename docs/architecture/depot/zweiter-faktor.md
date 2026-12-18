@@ -144,7 +144,7 @@ Name) erfüllt der Betrieb seit D1.5 ohnehin. Begründung und verworfene Alterna
 | MFA-01 | Muss | Ein Konto registriert einen oder mehrere Sicherheitsschlüssel (WebAuthn), jeden mit Bezeichnung, höchstens 10 aktive. Derselbe Schlüssel nur einmal (`excludeCredentials`, eindeutige Credential-ID über alle Konten). |
 | MFA-02 | Muss | Hat ein Konto mindestens einen aktiven Schlüssel, braucht die Anmeldung nach dem Passwort einen davon oder einen Wiederherstellungscode. Vorher gibt es keine Sitzung. |
 | MFA-03 | Muss | Pflicht je Rolle über `WEB_API_SECOND_FACTOR` (`optional`, `admins`, `all`). Ein Konto mit Pflicht ohne Schlüssel darf nach der Anmeldung nur sein Konto bearbeiten (wie das Einmal-Passwort, D1.4), bis ein Schlüssel registriert ist. |
-| MFA-04 | Muss | Wiederherstellungscodes: zehn je Satz, je 16 Zeichen Base32 (80 Bit), gespeichert nur als SHA-256, jeder einmal. Ein neuer Satz ersetzt den alten. Codes gelten nur, solange ein Schlüssel aktiv ist. |
+| MFA-04 | Muss | Wiederherstellungscodes: zehn je Satz, je 16 Zeichen Base32 (80 Bit), gespeichert nur als SHA-256, jeder einmal. Der Nutzer bekommt sie einmal als CSV-Datei zum Speichern; sie gelten erst, wenn er das Speichern bestätigt hat. Ein neuer Satz ersetzt den alten. Codes gelten nur, solange ein Schlüssel aktiv ist. |
 | MFA-05 | Muss | Den ersten Schlüssel registriert nur, wer das aktuelle Passwort eingibt. Jeder weitere Schlüssel, das Entfernen und neue Codes brauchen eine frische Bestätigung mit einem Schlüssel oder Code in dieser Sitzung (höchstens 10 Minuten alt). |
 | MFA-06 | Muss | Fehlversuche im zweiten Schritt zählen für die Sperre wie falsche Passwörter (je Konto und IP, 5 in 15 Minuten). Ein richtiges Passwort allein ist kein Erfolg und setzt den Zähler nicht zurück. |
 | MFA-07 | Muss | Reset durch einen Admin im UI (nicht am eigenen Konto) und per Kommando im Container: Alle Schlüssel und Codes des Kontos werden widerrufen, alle seine Sitzungen beendet. |
@@ -223,10 +223,29 @@ prüft die Antwort oder einen Code und schreibt `session_verification`. Sie gilt
 - **Entfernen** (frische Bestätigung): Widerruf mit Grund `user`, alle anderen Sitzungen enden.
   Den letzten Schlüssel entfernt nur, wer keine Pflicht hat (sonst 409); dann ist der zweite
   Faktor aus, und der Satz Codes wird mit widerrufen.
-- **Neue Codes** (frische Bestätigung): Die Codes entstehen im Browser (`crypto.getRandomValues`),
-  wie das Einmal-Passwort seit D1.4: Der Server schickt kein Geheimnis zurück. Er prüft Anzahl,
-  Format und Eindeutigkeit und speichert nur SHA-256. Das UI zeigt sie einmal, zum Kopieren,
-  Herunterladen als Textdatei und Drucken.
+- **Neue Codes** (frische Bestätigung): Die zehn Codes entstehen im Browser
+  (`crypto.getRandomValues`), wie das Einmal-Passwort seit D1.4: Der Server schickt kein Geheimnis
+  zurück. Er prüft Anzahl, Format und Eindeutigkeit und speichert nur SHA-256. Ablauf im Dialog
+  (entschieden 18.12.2026):
+  1. Das UI erzeugt die Codes und zeigt sie einmal an.
+  2. „Als CSV herunterladen“ ist der Hauptweg, dazu Kopieren und Drucken. Die Datei entsteht im
+     Browser wie der Datenexport des Kontos (Blob und Link mit `download`, `account/account-page.ts`);
+     dafür geht nichts an den Server, die CSP bleibt, wie sie ist.
+  3. Erst nach Herunterladen oder Kopieren und dem Häkchen „Ich habe die Codes gespeichert“ schickt
+     das UI sie an `POST /me/second-factor/recovery-codes`. Bis dahin gilt der alte Satz weiter;
+     ein geschlossener Tab kostet also nichts. Scheitert das Speichern, sagt das UI, dass die
+     heruntergeladene Datei nicht gilt.
+  4. Später herunterladen geht nicht, der Server kennt die Codes nicht. Wer die Datei verliert,
+     erzeugt neue Codes (der alte Satz endet damit).
+
+  Die Datei: Name `va-wiederherstellungscodes-<konto>-<JJJJ-MM-TT>.csv`, Format wie die CSV der
+  Mail (UTF-8 mit BOM, `;`, LF). Eine Kopfzeile `nr;code;konto;erzeugt_am`, dann zehn Zeilen mit
+  Nummer 1 bis 10, Code im Format `XXXX-XXXX-XXXX-XXXX`, Anmeldename und Zeitpunkt mit Offset.
+  Sonst nichts, weder Passwort noch Adresse der NAS noch Angaben zu den Schlüsseln. Der Dialog rät,
+  die Datei getrennt von den Schlüsseln und nicht neben gespeicherten Passwörtern abzulegen (etwa
+  auf einem USB-Stick, zusätzlich ausgedruckt): Wer Datei und Passwort hat, kommt ohne Schlüssel
+  ins Konto. Beim Anmelden zählen Bindestriche, Leerzeichen und Groß- oder Kleinschreibung nicht,
+  ein Code aus der Datei passt also auch ohne Bindestriche.
 
 ### Pflicht und Einrichtung
 
@@ -349,7 +368,9 @@ der Tabelle; das Ticket nur als SHA-256 wie die Sitzungs-ID.
 - **Konto** (`/account`): Bereich „Sicherheitsschlüssel“ mit Liste (Bezeichnung, registriert,
   zuletzt benutzt), „YubiKey hinzufügen“ (Dialog mit Bezeichnung, beim ersten Schlüssel mit
   Passwort), „Umbenennen“, „Entfernen“ mit Rückfrage; Bereich „Wiederherstellungscodes“ (übrig,
-  „Neue Codes erzeugen“, Anzeige einmalig mit Kopieren, Herunterladen und Drucken); Protokoll der
+  „Neue Codes erzeugen“, Anzeige einmalig mit „Als CSV herunterladen“, Kopieren und Drucken,
+  gültig erst nach „Ich habe die Codes gespeichert“, siehe [Codes](#entfernen-umbenennen-codes));
+  Protokoll der
   letzten Änderungen; die Sitzungen mit Anmeldeweg. Bei „Einrichtung nötig“ steht der Bereich oben
   mit einer Erklärung.
 - **Nutzer** (`/admin/users`): Spalte „Zweiter Faktor“ (aus, Pflicht nicht eingerichtet, Anzahl
@@ -361,6 +382,8 @@ der Tabelle; das Ticket nur als SHA-256 wie die Sitzungs-ID.
   [Styleguide](../styleguide.md) (Dialoge und Rückfragen aus `shared/ui/`).
 - Hilfsdatei `shared/auth/webauthn.ts`: Prüfung auf `PublicKeyCredential` und `isSecureContext`,
   Umwandlung JSON ↔ Optionen und Antwort, Zuordnung der Fehler zu Meldungen.
+- Hilfsdatei `shared/auth/recovery-codes.ts`: Codes erzeugen, normieren (ohne Bindestriche und
+  Leerzeichen, groß) und die CSV-Datei bauen, als reine Funktionen.
 
 ## Kommandos und Werkzeuge ohne Browser
 
@@ -442,14 +465,18 @@ Liste vergleicht es mit dem `Host`. Der Schlüssel selbst geht nur über `localh
   `test_authz.py`, 422 ohne Eingabe, Log-Filter.
 - **Kommando:** `second-factor-status`, `reset-second-factor` mit und ohne `--yes`.
 - **OpenAPI:** Snapshot, Client (`make ui-api`), `make api-breaking`.
-- **Frontend (Unit):** `webauthn.ts` (Umwandlung, Fehler), zweiter Schritt der Anmeldung, Bereich
-  im Konto, Spalte in der Nutzerverwaltung, Guard bei „Einrichtung nötig“; `navigator.credentials`
-  nachgebildet.
+- **Frontend (Unit):** `webauthn.ts` (Umwandlung, Fehler), `recovery-codes.ts` (zehn
+  verschiedene Codes im Format, CSV mit BOM, `;`, LF, Kopfzeile und zehn Zeilen, Dateiname,
+  Normieren), Dialog der Codes (Speichern erst nach Herunterladen und Häkchen, kein Aufruf des
+  Servers für die Datei, Hinweis bei gescheitertem Speichern), zweiter Schritt der Anmeldung,
+  Bereich im Konto, Spalte in der Nutzerverwaltung, Guard bei „Einrichtung nötig“;
+  `navigator.credentials` nachgebildet.
 - **E2E (Playwright, Chromium):** virtueller Schlüssel über das DevTools-Protokoll
   (`WebAuthn.enable`, `WebAuthn.addVirtualAuthenticator` mit `ctap2`, `usb`, Anwesenheit
   automatisch) gegen `http://localhost:18080`. Ablauf: Admin legt ein Konto an, Nutzer setzt sein
-  Passwort, registriert einen Schlüssel, erzeugt Codes, meldet sich ab, mit Schlüssel an, mit Code
-  an; ein zweiter virtueller Schlüssel wird abgelehnt; der Admin setzt zurück, die Anmeldung geht
+  Passwort, registriert einen Schlüssel, erzeugt Codes und lädt die CSV herunter
+  (`waitForEvent('download')`), meldet sich ab, mit Schlüssel an, mit einem Code aus der Datei
+  (ohne Bindestriche) an; ein zweiter virtueller Schlüssel wird abgelehnt; der Admin setzt zurück, die Anmeldung geht
   wieder nur mit Passwort. Die Konsole bleibt leer (CSP).
 - **J4125:** `make check-j4125` (App-Image mit `cryptography`, Rechnung mit ES256 und Ed25519).
 - **Abnahme (User, D11.6):** echter YubiKey am Rechner (Chrome, Firefox, USB), am Handy (NFC oder
@@ -464,8 +491,8 @@ auf D11 warten.
 - **Kommt D11 vor der Erstinstallation:** „Bereitlegen“ bekommt den endgültigen Namen des UI und
   je Admin einen YubiKey, besser zwei. In die `.env`: `UI_RP_ID=<name>` und `SECOND_FACTOR=admins`
   (oder zunächst `optional`). Nach `create-user --admin` und der ersten Anmeldung führt das UI zum
-  Schlüssel: ersten registrieren, falls vorhanden den Ersatzschlüssel, Codes ausdrucken und
-  getrennt von den Schlüsseln aufbewahren. Probe: abmelden, mit Schlüssel anmelden;
+  Schlüssel: ersten registrieren, falls vorhanden den Ersatzschlüssel, Codes als CSV
+  herunterladen und getrennt von den Schlüsseln aufbewahren (zusätzlich ausgedruckt). Probe: abmelden, mit Schlüssel anmelden;
   `docker compose exec web-api python -m va_web_api.admin second-factor-status <name>`.
 - **Kommt D11 danach:** `make pull`, die beiden Werte in die `.env`, `make up` (`migrate` legt die
   Tabellen an). Mit `admins` führt die nächste Anmeldung jedes Admins zur Einrichtung. Empfohlen:
@@ -529,7 +556,8 @@ wie immer ([Implementierungsplan](../implementierungsplan.md#der-zyklus-test--im
 **D11.4 Oberfläche und E2E**
 - **Test:** Unit-Tests im Frontend, Playwright mit virtuellem Schlüssel, leere Konsole,
   Start-Bundle unter 500 kB.
-- **Implementierung:** `shared/auth/webauthn.ts`, Anmeldeseite, Konto, Nutzerverwaltung,
+- **Implementierung:** `shared/auth/webauthn.ts`, `shared/auth/recovery-codes.ts` (CSV),
+  Anmeldeseite, Konto, Nutzerverwaltung,
   `AuthStore` und Guards, Glossar, `frontend/e2e/second-factor.spec.ts` gegen `localhost`.
 - **Review:** `/code-review high`.
 
@@ -552,7 +580,8 @@ steht.
 ## Offene Fragen
 
 Alle neun am 17.12.2026 entschieden: Pflicht für Admins, ein Schlüssel genügt, sonst die
-Empfehlungen. Sie stehen so in ADR-0015 und in den Abschnitten oben.
+Empfehlungen. Sie stehen so in ADR-0015 und in den Abschnitten oben. Am 18.12.2026 dazu: Die zehn
+Codes bekommt der Nutzer als CSV-Datei zum Speichern ([Codes](#entfernen-umbenennen-codes)).
 
 | Nr. | Frage | Entscheidung |
 |---|---|---|

@@ -38,7 +38,8 @@ App Yubico Authenticator.
   schickt der Server erst nach dem richtigen Passwort. Die knappen Plätze für auffindbare Schlüssel
   auf dem YubiKey bleiben frei.
 - **Mehrere Schlüssel je Konto** (Ersatzschlüssel) und **zehn Wiederherstellungscodes** je Satz,
-  einmal nutzbar, gespeichert nur als SHA-256.
+  einmal nutzbar, gespeichert nur als SHA-256. Der Nutzer bekommt sie einmal als CSV-Datei, die im
+  Browser entsteht, und speichert sie selbst (18.12.2026).
 - **Zwei Schritte bei der Anmeldung:** Das richtige Passwort ergibt bei einem Konto mit Schlüssel
   noch keine Sitzung, sondern ein Anmelde-Ticket (Cookie `__Host-va_login`, 5 Minuten, einmal
   nutzbar). Erst Schlüssel oder Wiederherstellungscode legen die Sitzung an. Sitzungen bleiben, wie
