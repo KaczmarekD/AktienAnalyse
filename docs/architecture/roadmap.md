@@ -317,6 +317,13 @@ Spezifikation: [depot/README.md](depot/README.md). Details:
         E2E-Stack mit Sitzungspflicht, auf der NAS erst mit D1.5)
   - [x] D1.5 Betrieb: HTTPS über DSM, Vertrauenskette der Proxys, NATS-Nutzer je Dienst 🔒
         (`36e5e86`; NAS: Zertifikat wählen und Reverse-Proxy einrichten, Runbook)
+    - Nachtrag aus der Sicherheitsprüfung (12/2026, [Befunde](../research/2026-12-ui-sichtung.md)
+      S01 bis S03, S05 bis S07, S10 bis S12): Container ohne root, nur lesbar und ohne
+      Capabilities; 443 nur aus dem LAN (Runbook); nginx glaubt `X-Forwarded-For` nur dem
+      Gateway; unmögliche IDs im Pfad 404; Kopfzeilen `Permissions-Policy`, COOP, CORP und
+      `no-store` für `/api/`; Access-Log ohne Query; Swagger nur lokal; Platzhalter aus
+      `.env.example` starten nichts (ohne Migration; NAS: `VA_UID` und `VA_GID` in die `.env`,
+      `mkdir -p logs`, Zugriffsprofil und Firewall für 443, Runbook)
   - [x] D1.6 Mail-Bestätigung, Datenexport, Löschkommando für `identity` (`b753158`; Migration
         0017, Stream `VA_PRIVATE`; NAS: nichts Neues in der `.env`)
     - Nachtrag aus der UI-Sichtung (18.12.2026, Paket „Konto und Anmeldung“, F10, F28, F29,

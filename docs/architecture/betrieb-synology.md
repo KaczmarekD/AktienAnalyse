@@ -62,6 +62,10 @@
   `https://<name>` an und reicht an `127.0.0.1:8080` weiter. Port 8080 bindet an `UI_LAN_BIND`
   (Default `127.0.0.1`, nur auf der NAS selbst), so kommt niemand am Proxy vorbei. Einrichten:
   [HTTPS über den Reverse-Proxy von DSM](#https-über-den-reverse-proxy-von-dsm).
+- Port 443 des Reverse-Proxys gibt es nur im LAN: Zugriffssteuerungsprofil am Proxy, Firewall
+  von DSM, keine Portweiterleitung am Router (Regel 4 aus
+  [ADR-0007](../adr/0007-lan-only-ohne-login.md), seit der Sicherheitsprüfung 12/2026, S02).
+  Einrichten: [HTTPS, Schritt 3](#https-über-den-reverse-proxy-von-dsm).
 - `UI_SERVER_NAMES` nennt die Namen, unter denen das UI aufgerufen wird; alle anderen Hostnamen
   bekommen keine Antwort.
 - NATS verlangt seit D1.5 eine Anmeldung: je Dienst ein Nutzer mit Rechten nur auf seine Subjects
@@ -80,7 +84,9 @@ nur von nginx. So zählt die Sperre nach fünf Fehlversuchen je Gerät.
 - **Eigene Domain mit Let's Encrypt:** ein Name, der öffentlich auflöst, etwa eine Subdomain der
   eigenen Domain oder ein Synology-DDNS-Name (`<name>.synology.me`). DSM holt und erneuert das
   Zertifikat selbst. Im Heimnetz zeigt der Name per DNS des Routers auf die NAS-IP. Vorteil: Jeder
-  Browser vertraut dem Zertifikat ohne weiteres Zutun.
+  Browser vertraut dem Zertifikat ohne weiteres Zutun. Ein öffentlicher Name macht die NAS nicht
+  erreichbar, erst eine Portweiterleitung am Router täte das. Verlangt DSM für die Ausstellung
+  oder Erneuerung einen offenen Port, diesen Weg nicht nehmen: 443 bleibt im LAN (unten).
 - **Eigene CA im LAN:** DSM erstellt ein selbstsigniertes Zertifikat mit eigener
   Zertifizierungsstelle („Hinzufügen → Selbstsigniertes Zertifikat erstellen“). Die CA
   (`syno-ca-cert.pem` aus dem Export) wird auf jedem Gerät als vertrauenswürdig importiert. Vorteil:
@@ -91,13 +97,33 @@ nur von nginx. So zählt die Sperre nach fünf Fehlversuchen je Gerät.
 | Feld | Wert |
 |---|---|
 | Quelle | Protokoll HTTPS, Hostname `<name>`, Port 443, HSTS aktivieren |
+| Zugriffssteuerungsprofil | „Nur LAN“ aus Schritt 3 |
 | Ziel | Protokoll HTTP, Hostname `localhost`, Port 8080 |
 | Benutzerdefinierte Kopfzeile | Erstellen → WebSocket; dazu `X-Forwarded-For` mit `$proxy_add_x_forwarded_for` |
 
 Danach unter „Zertifikat → Einstellungen“ dem Eintrag `<name>` das Zertifikat aus Schritt 1
 zuordnen.
 
-**3. `.env`** und Neustart von `frontend` und `web-api` (`make up`):
+**3. Nur aus dem LAN** (S02, Regel 4 aus
+[ADR-0007](../adr/0007-lan-only-ohne-login.md), die seit D1.5 für Port 443 gilt). Das UI ist für
+das Heimnetz gebaut ([ADR-0012](../adr/0012-mehrbenutzer-mit-lokalen-konten.md): nur im LAN oder
+per VPN). Drei Riegel, jeder für sich:
+
+- **Zugriffssteuerungsprofil am Proxy** (Systemsteuerung → Anmeldeportal → Erweitert →
+  Zugriffssteuerungsprofil → Erstellen): Name „Nur LAN“, „Zulassen“ für das eigene Subnetz (etwa
+  `192.168.178.0/24`), „Verweigern“ für alle (`0.0.0.0/0`). In der Regel aus Schritt 2 auswählen.
+- **Firewall von DSM** (Systemsteuerung → Sicherheit → Firewall, Profil bearbeiten): Port 443
+  (und die Ports von DSM) nur für das eigene Subnetz zulassen, darunter eine Regel „Alle
+  verweigern“. Die Firewall muss eingeschaltet sein.
+- **Router:** keine Portweiterleitung auf die NAS, weder 443 noch 80; UPnP am Router und die
+  automatische Router-Konfiguration in DSM (Systemsteuerung → Externer Zugriff →
+  Router-Konfiguration) aus, ebenso QuickConnect, das sonst einen Weg von außen anbietet. Ein
+  DDNS-Name (`<name>.synology.me`) allein öffnet nichts, er ist nur ein Name.
+
+Zugriff von unterwegs nur über ein VPN (etwa VPN Server von DSM oder Tailscale), nie über eine
+Portfreigabe.
+
+**4. `.env`** und Neustart von `frontend` und `web-api` (`make up`):
 
 ```bash
 UI_SERVER_NAMES=<name>
@@ -105,18 +131,25 @@ UI_ORIGINS=https://<name>
 # UI_LAN_BIND nicht setzen: Port 8080 bleibt auf der NAS selbst
 ```
 
-`UI_TRUSTED_PROXY` (Standard `172.16.0.0/12`) ist das Docker-Netz, aus dem der Proxy bei nginx
-ankommt. Nur ändern, wenn Docker andere Netze vergibt (`docker network inspect
-value-analyzer_default`, Feld „Gateway“).
+`UI_TRUSTED_PROXY` bleibt leer: Der Standard `gateway` lässt nginx beim Start das Gateway des
+Docker-Netzes erkennen (`frontend/nginx/16-va-trusted-proxy.envsh`). Über diese eine Adresse kommt
+der Proxy von DSM an `127.0.0.1:8080` an, nur von ihr übernimmt nginx `X-Forwarded-For`. Bis
+12/2026 stand hier das ganze Netz `172.16.0.0/12`; dann hätte jeder Container im Docker-Netz eine
+Adresse vorgeben können (S03). Eine feste Adresse oder ein Netz statt `gateway` ist möglich, `none`
+glaubt keinem Proxy (so der lokale Stack, der ohne Proxy läuft).
 
 **Wichtig:** `UI_LAN_BIND` aus der `.env` entfernen. Liegt Port 8080 im LAN, kommen Geräte am
 Proxy vorbei, je nach Docker über dasselbe Netz wie der Proxy, und könnten über
 `X-Forwarded-For` jede Adresse vorgeben (die Sperre je Gerät liefe dann ins Leere).
 
-**4. Prüfen:**
+**5. Prüfen:**
 - `https://<name>` zeigt die Anmeldeseite; nach der Anmeldung verbindet sich das UI live (kein
   Chip „offline“).
 - `http://<nas-ip>:8080` aus dem LAN antwortet nicht mehr.
+- Von außen, etwa vom Handy im Mobilfunknetz ohne WLAN und VPN: `https://<name>` und
+  `https://<öffentliche IP>` antworten nicht.
+- `docker compose logs frontend | grep va-trusted-proxy` nennt beim Start
+  „X-Forwarded-For nur von 172.x.0.1“ mit dem Gateway des Netzes.
 - `docker compose logs --tail 5 frontend` zeigt am Zeilenanfang die Adresse des eigenen Geräts,
   nicht `172.x.0.1`. Steht dort die Docker-Adresse, fehlt im Proxy der Kopf `X-Forwarded-For`,
   und die Sperre nach Fehlversuchen gälte für alle gemeinsam.
@@ -148,6 +181,13 @@ bekommt nur die Variablen, die in der Compose-Datei bei ihm stehen. SMTP sieht n
 für depot-gateway seit D9.1). Das
 web-api liest mit `va_read`, schreibt Projektionen und Runs mit `va_web` und Konten, Abos und
 Berichts-Slots mit `va_identity` (D1.1).
+
+Seit der Sicherheitsprüfung 12/2026 (S01) läuft kein Container aus unseren Images als root: Sie
+laufen als `va` (10001), ohne Capabilities (`cap_drop: ALL`, `no-new-privileges`) und mit einem
+Dateisystem, das nur lesbar ist (`read_only`). Schreiben dürfen sie nur in `/tmp` (tmpfs, dort
+auch der Cache von yfinance) und in ihre Volumes. Batch, `market-data` und `notification` lesen
+oder schreiben `./data` und `./logs` und laufen deshalb als Besitzer des Checkouts (`VA_UID`,
+`VA_GID`). `db` und `nats` starten als root und bekommen nur `no-new-privileges`.
 
 ### Zeitpläne
 
@@ -187,6 +227,8 @@ offenen NAS-Punkte der Roadmap in einem Durchgang, Dauer etwa eine Stunde.
 cd /volume1/docker/
 git clone https://github.com/KaczmarekD/AktienAnalyse.git value-analyzer
 cd value-analyzer
+mkdir -p logs      # sonst legt Docker es als root an, und der Batch darf nicht hinein
+id -u; id -g       # Besitzer des Checkouts: VA_UID und VA_GID in der .env
 cp .env.example .env
 nano .env          # siehe „Die .env auf einen Blick“ unten
 make pull          # alle Images aus GHCR, die NAS baut nichts
@@ -230,7 +272,9 @@ Batch ohne Datenbank betrieben hat (Parquet und CSV in `data/`, siehe
 Vorlage ist `.env.example`. Passwörter nur aus Buchstaben und Ziffern, die der NATS-Nutzer dürfen
 auch Bindestriche enthalten, denn alle stehen in Verbindungs-URLs. Je Passwort einmal
 `openssl rand -hex 24` erzeugt einen passenden Wert. Fehlt ein Pflichtwert, bricht Compose mit
-einem Hinweis wie „VA_WEB_PASSWORD in .env setzen“ ab.
+einem Hinweis wie „VA_WEB_PASSWORD in .env setzen“ ab. Steht noch ein Platzhalter aus der
+Vorlage darin (`bitte-aendern…`), startet nichts (S12): `migrate` prüft alle Passwörter der
+Datenbank vor dem ersten Zugriff, jeder Dienst seine eigenen, siehe [Störungen](#störungen).
 
 | Variable | Pflicht | Seit | Wert | Bekommt |
 |---|---|---|---|---|
@@ -255,6 +299,8 @@ einem Hinweis wie „VA_WEB_PASSWORD in .env setzen“ ab.
 | `HEALTHCHECK_URL` | nein | – | URL des Checks bei Healthchecks.io | notification |
 | `CRON_SCHEDULE`, `PRICE_SCHEDULE`, `NEWS_SCHEDULE`, `NEWS_GDELT`, `WATCHDOG_FETCH_MINUTES` | nein | – | Standard siehe [Zeitpläne](#zeitpläne) | web-api, market-data |
 | `REG`, `VERSION` | nein | P0.6b | `latest` folgt `main`, `sha-<commit>` pinnt | alle Images |
+| `VA_UID`, `VA_GID` | ja | S01 | `id -u` und `id -g` des Admins, der geklont hat (etwa 1026 und 100), nie 0: den Checkout nicht als root (`sudo -i`) anlegen. Leer heißt 10001, dann dürfen Batch und `notification` nicht in `./data` und `./logs` schreiben | Batch, market-data, notification |
+| `UI_TRUSTED_PROXY` | nein | D1.5 | leer lassen (Standard `gateway`, seit S03), siehe [HTTPS](#https-über-den-reverse-proxy-von-dsm) | frontend |
 
 `BANK_STATE_KEY` erzeugen (nach `make pull`):
 
@@ -402,6 +448,8 @@ ohne Admin-Konto zuerst `create-user --admin` (oben). Stream und Consumer in `./
 | UI meldet 503 „… nicht erreichbar“ | Der zuständige Service läuft nicht. `docker compose ps`, dann `docker compose up -d <dienst>`. |
 | Mail „FEHLER beim Batch-Run“ | Eine Stufe ist gescheitert. Die Mail nennt den Grund, die Logs des Dienstes den Rest. |
 | Ein Dienst startet nicht, `migrate` „exited (1)“ | `docker compose logs migrate`. Meist fehlt eine Variable oder die Datenbank war nicht bereit; `make up` erneut. |
+| `migrate` oder ein Dienst meldet „Platzhalter aus .env.example“ | Die Meldung nennt die Variable, bei einer URL den Nutzer, nie den Wert (S12). Eigene Werte setzen (`openssl rand -hex 24`), dann `make up`. `db` legt `va_owner`, `va_app` und `va_read` nur beim allerersten Start an: Lief es schon mit den Platzhaltern, gelten diese weiter. Bei der Erstinstallation ohne Daten dann `docker compose down`, `pgdata/` leeren (`sudo rm -rf pgdata`) und neu starten, sonst die drei Passwörter mit `ALTER ROLE … PASSWORD` angleichen (`make db-shell`). |
+| Batch oder Dry-Run scheitert mit `PermissionError` unter `/app/data` oder `/app/logs` | Die Container laufen ohne root (S01). `VA_UID` und `VA_GID` in der `.env` müssen dem Besitzer des Checkouts entsprechen (`ls -ln`), `logs/` muss vor dem Start existieren (`mkdir -p logs`, sonst `sudo chown` auf den Besitzer). |
 | market-data, scoring, notification oder portfolio startet immer wieder neu | `docker compose logs <dienst>` nennt „RPC_KEY fehlt oder hat weniger als 32 Zeichen“: `<DIENST>_RPC_KEY` in der `.env` setzen (D10.1), dann `make up`. |
 | `depot-gateway` startet immer wieder neu | `docker compose logs depot-gateway` nennt das Feld, nie den Wert: `BANK_RPC_KEY` kürzer als 32 Zeichen, `BANK_STATE_KEY` kein Fernet-Schlüssel oder `FINTS_PRODUCT_ID` mit anderen Zeichen als Buchstaben und Ziffern. Bis dahin meldet das UI bei Dateien in fremdem Format und unter „Banken“ 503, das eigene Dateiformat geht weiter. |
 | Unter „Banken“ lässt sich keine Verbindung anlegen | depot-gateway bietet keine Bank an: `FINTS_PRODUCT_ID` oder `BANK_STATE_KEY` fehlt (D9.5b). |

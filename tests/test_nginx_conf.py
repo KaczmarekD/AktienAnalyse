@@ -200,7 +200,8 @@ class TestAccessLog:
             ]
 
     @pytest.mark.parametrize(
-        "variable", ["$request ", "$request\"", "$request_uri", "$args", "$query_string", "$http_referer"]
+        "variable",
+        ["$request ", '$request"', "$request_uri", "$args", "$query_string", "$http_referer"],
     )
     def test_no_query_string_and_no_raw_referer(self, variable):
         assert variable not in self._format()
@@ -212,7 +213,9 @@ class TestAccessLog:
     def test_path_and_referer_without_query(self):
         conf = _conf()
         assert re.search(r'map \$request_uri \$va_log_path \{\s*"~\^\(\?<\w+>\[\^\?\]\*\)"', conf)
-        assert re.search(r'map \$http_referer \$va_log_referer \{\s*"~\^\(\?<\w+>\[\^\?\]\+\)"', conf)
+        assert re.search(
+            r'map \$http_referer \$va_log_referer \{\s*"~\^\(\?<\w+>\[\^\?\]\+\)"', conf
+        )
         assert "$va_log_path" in self._format()
         assert "$va_log_referer" in self._format()
 

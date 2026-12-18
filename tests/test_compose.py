@@ -304,6 +304,7 @@ class TestLocalWebApi:
             "WEB_API_NEWS_SCHEDULE",  # D6.3: Termine der News
             "WEB_API_BANK_RPC_KEY",  # D8.4: Anfragen an depot-gateway
             *(f"WEB_API_{name}" for name in RPC_KEYS.values()),  # D10.1: an alle Dienste
+            "WEB_API_DOCS",  # S11: Swagger nur lokal
         }
         assert env["WEB_API_DATABASE_URL"].startswith("postgresql+psycopg://va_read:")
         assert env["WEB_API_PROJECTIONS_DATABASE_URL"].startswith("postgresql+psycopg://va_web:")
@@ -364,6 +365,10 @@ class TestLocalFrontend:
     def test_starts_only_on_demand(self, local):
         # Der Node-Build braucht viel Platz; zum Entwickeln gibt es make ui (ng serve)
         assert local["services"]["frontend"]["profiles"] == ["ui"]
+
+    def test_the_e2e_stack_trusts_the_gateway_like_the_nas(self, e2e):
+        """S03: Der E2E-Test steht an der Stelle des DSM-Proxys (Sperre je Geraet)."""
+        assert e2e["services"]["frontend"]["environment"]["VA_TRUSTED_PROXY"] == "gateway"
 
     def test_trusts_no_proxy(self, local):
         """S03: Lokal kommt der Browser direkt; sein X-Forwarded-For zaehlt nie."""

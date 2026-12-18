@@ -66,15 +66,25 @@ unten zeigen die Idee, die Dateien den Stand.
 - **web-api:** `/api/` geht mit `^~` an das web-api. Es wird erst bei der Anfrage aufgelöst
   (Docker-DNS), nginx startet also auch, wenn das web-api noch fehlt.
 - **Sicherheits-Header:** CSP mit `script-src 'self'`, `X-Frame-Options DENY`, `nosniff`,
-  `Referrer-Policy same-origin`. Kein Abschnitt setzt ein eigenes `add_header`, sonst gingen
-  diese Header dort verloren.
+  `Referrer-Policy same-origin`, seit 12/2026 (S06, S07) dazu `Permissions-Policy` (Kamera,
+  Mikrofon, Standort, Zahlung, USB aus), `Cross-Origin-Opener-Policy` und
+  `Cross-Origin-Resource-Policy` (`same-origin`) und `Cache-Control: no-store` für alles unter
+  `/api/`. Den Cache-Kopf wählt eine `map` nach dem Pfad, denn kein Abschnitt setzt ein eigenes
+  `add_header`, sonst gingen die übrigen Header dort verloren.
+- **Access-Log ohne Query (S10):** Das Log schreibt Pfad und Referer ohne `?…`
+  (`log_format va_no_query`), so landet das Token aus `/confirm-email?token=…` nie im Log.
+- **Client-Adresse (S03):** `X-Forwarded-For` übernimmt nginx nur vom Gateway des Docker-Netzes
+  (`VA_TRUSTED_PROXY=gateway`, erkannt beim Start von `16-va-trusted-proxy.envsh`), auch im
+  E2E-Stack, wo der Test an der Stelle des DSM-Proxys steht; lokal von niemandem (`none`).
 - **Kein Inline-Skript im Build (seit U5.3):** Angular legt das Stylesheet beim Inlining der
   kritischen CSS mit `media="print"` an und schaltet es per Inline-Skript um. Die CSP blockiert
   das Skript, die globalen Styles griffen dann nie. Der Browser-Test hat das gefunden. Deshalb
   steht in `angular.json` `inlineCritical: false`, und `tests/test_nginx_conf.py` prüft das.
 - **Cache:** `index.html` wird nie gecacht, Dateien mit Hash im Namen ein Jahr.
-- **Swagger:** `/api/docs` geht hinter nginx nicht, weil Swagger sein Skript von einem CDN
-  lädt. Lokal bleibt es am web-api auf Port 8000.
+- **Swagger:** `/api/docs` lädt sein Skript von einem CDN und geht hinter nginx nicht. Seit
+  12/2026 (S11) gibt es es nur mit `WEB_API_DOCS=true`: im lokalen Stack und mit `make api`
+  direkt am web-api auf Port 8000, auf der NAS und im E2E-Stack nicht. `openapi.json` bleibt
+  überall (NUT-09).
 
 Der `frontend`-Container ist der **einzige Einstiegspunkt** im LAN. Er liefert den Angular-Build
 aus und leitet `/api/*` und `/ws` intern an das web-api weiter. Für den Browser ist alles eine

@@ -43,6 +43,13 @@ Details: [web-api-realtime.md](../architecture/web-api-realtime.md#sicherheitsre
   - Der Zugriff soll von außerhalb möglich sein. Dann bevorzugt per VPN (z. B. Tailscale) statt
     Portfreigabe.
 
+## Nachtrag (12/2026, Sicherheitsprüfung S02)
+
+Seit D1.5 bindet Port 8080 nur an `127.0.0.1`, im LAN antwortet der Reverse-Proxy von DSM auf
+Port 443. Regel 4 gilt dort: Zugriffssteuerungsprofil am Proxy und Firewall von DSM geben 443
+nur für das eigene Subnetz frei, der Router leitet keinen Port auf die NAS weiter. Von außen nur
+per VPN. Einrichten: [Runbook](../architecture/betrieb-synology.md#https-über-den-reverse-proxy-von-dsm).
+
 ## Verworfene Alternativen
 
 - **Einfacher Login sofort:** sauber, aber im LAN mit nicht sensiblen Daten zunächst ohne Mehrwert.

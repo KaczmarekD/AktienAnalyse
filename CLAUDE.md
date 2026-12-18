@@ -255,8 +255,11 @@ Jeder Service hängt über einen `ReliableBus` am Bus. Er verarbeitet ein Event 
   (`require_admin`). Seit D1.5 gilt die Sitzungspflicht überall, auf der NAS hinter HTTPS über den
   Reverse-Proxy von DSM. `WEB_API_AUTH_REQUIRED=false` schaltet sie noch ab (Verhalten von
   ADR-0007, `LAN_USER`), keine Compose-Datei setzt das mehr. Die Client-Adresse für die Sperre je IP
-  übernimmt nginx nur vom Proxy davor (`VA_TRUSTED_PROXY`), uvicorn nur aus dem Docker-Netz
-  (`FORWARDED_ALLOW_IPS`). Jede schreibende Anfrage mit fremdem `Origin` ergibt 403
+  übernimmt nginx nur vom Proxy davor (`VA_TRUSTED_PROXY`, seit S03 nur vom Gateway des
+  Docker-Netzes, lokal von niemandem), uvicorn nur aus dem Docker-Netz
+  (`FORWARDED_ALLOW_IPS`). Eine ID im Pfad außerhalb von 1 bis 2^63−1 ist 404
+  (`api.deps.path_ids`, nach der Anmeldung beim Einbinden der Router, S05). Swagger gibt es nur
+  mit `WEB_API_DOCS=true` (lokal, S11). Jede schreibende Anfrage mit fremdem `Origin` ergibt 403
   (`OriginCheckMiddleware`). `va_platform.redaction` schwärzt Mail-Adressen und Geheimnisse in
   den Logs von Services, Batch und web-api. Ein neuer Endpunkt braucht einen Eintrag in den
   Tabellen von `services/web-api/tests/test_authz.py`, falls er offen sein oder nur Admins
@@ -629,7 +632,11 @@ allein der Batch braucht. Ein neues Feld braucht auch einen Eintrag beim Dienst 
 `docker-compose.yml`, denn die Services bekommen nur die Variablen, die dort stehen (keine
 `env_file`). Leer heißt dort Standardwert. Ausnahme seit P2b.3 (ADR-0009): Die fachlichen
 Scoring-Parameter stehen in den Profilen. `VALUE_WEIGHT`, `QUALITY_WEIGHT` und `MIN_MARKET_CAP`
-sind nur die Startwerte für das Profil „Standard“.
+sind nur die Startwerte für das Profil „Standard“. Passwörter und Schlüssel stehen in
+`.env.example` mit einem Platzhalter `bitte-aendern…`; damit startet nichts (S12,
+`va_platform.placeholders`, geprüft in `va_platform.service._main`, web-api, `src.db.migrate`,
+Batch und Worker). Ein neues Geheimnis muss einen Container erreichen, der es prüft
+(`tests/test_compose.py`).
 
 **Magic Numbers im Scoring gehören in die Profil-Parameter**: Felder, Grenzen und Regeln stehen
 im Contract `ProfileParamsV1` (`va_contracts.profile`, seit P3.3, das web-api braucht ihn für
@@ -840,6 +847,11 @@ Gemergt wird erst nach Abnahme durch den User. Abgehakt wird in
   in der eigenen Stufe `j4125-check-depot-gateway`. Seit D11.1 steht `cryptography` über `fido2`
   auch im App-Image; dessen Prüfung rechnet ES256 und EdDSA. Die NAS zieht sie
   (`make pull`) und baut nichts selbst. Node/Bun laufen nie auf der NAS.
+- Ohne root (S01): Jedes eigene Image endet mit `USER 10001:10001` (`va`), Compose startet die
+  Container mit `read_only`, `cap_drop: ALL` und `no-new-privileges` (Anker `x-hardening`).
+  Schreiben geht nur nach `/tmp` (tmpfs, `XDG_CACHE_HOME` für yfinance) und in Volumes; wer
+  `./data` oder `./logs` braucht, läuft als `VA_UID:VA_GID`. Ein neuer Schreibpfad braucht ein
+  Volume oder tmpfs, `docker/service_smoke.sh` startet die Images in der CI so.
 
 ## Was NICHT in dieses Projekt gehört
 

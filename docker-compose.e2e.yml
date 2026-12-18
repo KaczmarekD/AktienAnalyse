@@ -122,6 +122,10 @@ services:
       additional_contexts:
         dist: ./frontend/dist/va-frontend/browser
     profiles: !reset []
+    environment:
+      # S03: wie auf der NAS. Der Test kommt wie dort der DSM-Proxy ueber das Gateway des
+      # Docker-Netzes und gibt die Adresse des Geraets in X-Forwarded-For an (test_auth.py)
+      VA_TRUSTED_PROXY: gateway
     ports: !override
       - "127.0.0.1:18080:8080"
 

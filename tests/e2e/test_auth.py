@@ -38,6 +38,9 @@ def test_without_session_no_websocket(base_url):
     assert rejected.value.response.status_code == 403
 
 
+# Nur im Wegwerf-Stack: Dort glaubt nginx wie auf der NAS dem Gateway (S03). Der lokale Stack
+# glaubt niemandem (none); dort sperrte der Test das eigene Geraet fuer 15 Minuten.
+@pytest.mark.usefixtures("expected")
 def test_the_lock_counts_per_device_behind_the_proxy(base_url, account):
     """D1.5: nginx uebernimmt die Adresse vom Proxy davor (hier der Test, auf der NAS der
     DSM-Proxy), uvicorn die von nginx. Fuenf Fehlversuche von einem Geraet sperren nur dieses."""

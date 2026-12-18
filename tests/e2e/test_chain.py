@@ -51,13 +51,13 @@ class TestUi:
         assert headers["x-content-type-options"] == "nosniff"
         assert "default-src 'self'" in headers["content-security-policy"]
         assert "no-cache" in headers["cache-control"]  # index.html nie aus dem Cache
-        # S06 (UI-Sichtung 12/2026)
+        # S07 (UI-Sichtung 12/2026)
         assert "camera=()" in headers["permissions-policy"]
         assert headers["cross-origin-opener-policy"] == "same-origin"
         assert headers["cross-origin-resource-policy"] == "same-origin"
 
     def test_api_answers_are_never_cached(self, ui):
-        """S07: Antworten der API landen in keinem Cache, auch nicht mit Sitzung."""
+        """S06: Antworten der API landen in keinem Cache, auch nicht mit Sitzung."""
         headers = ui.get("/api/v1/health").headers
         assert headers["cache-control"] == "no-store"
         assert headers["cross-origin-opener-policy"] == "same-origin"

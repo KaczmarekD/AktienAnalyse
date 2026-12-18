@@ -106,7 +106,9 @@ Firewall auf das eigene Subnetz. Dazu kommen:
     (`set_real_ip_from`), uvicorn nur von nginx (`forwarded_allow_ips`). Sonst sieht das web-api
     für alle Anfragen dieselbe Adresse, und ein Angreifer könnte `X-Forwarded-For` fälschen.
     Umgesetzt mit D1.5 (`VA_TRUSTED_PROXY`, `FORWARDED_ALLOW_IPS`; nginx reicht genau die erkannte
-    Adresse weiter, nicht die Kette).
+    Adresse weiter, nicht die Kette). Seit 12/2026 (S03) glaubt nginx nur dem Gateway des
+    Docker-Netzes (`gateway`, beim Start erkannt) statt dem ganzen `172.16.0.0/12`, lokal
+    niemandem (`none`).
 11. **NATS mit Anmeldung:** Jeder Dienst hat einen eigenen NATS-Nutzer mit Rechten nur auf seine
     Subjects und seine Inbox (seit D1.5, [events.md](../events.md#nats-nutzer-und-rechte-seit-d15)).
     Ab D8 sind die Bank-Subjects (`rpc.va.bank.>`) nur für web-api und depot-gateway
