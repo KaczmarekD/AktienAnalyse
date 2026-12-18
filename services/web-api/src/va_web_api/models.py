@@ -594,6 +594,7 @@ class PositionValue(_Model):
     difference_eur: Decimal | None
     missing: Literal["price", "fx", "unit"] | None
     score: PositionScore | None  # D4.2: nur bei Aktien, die ein Bewertungslauf kennt
+    note: str | None  # F13 (DEP-11): die eigene Notiz der Position
 
 
 class DepotValuation(_Model):
@@ -934,7 +935,9 @@ class DepotTarget(_Model):
 
 
 class DepotHints(_Model):
-    """Die Hinweise des juengsten Laufs der Analyse; ohne Marktdaten ohne Lauf."""
+    """Die Hinweise des juengsten Laufs der Analyse; ohne Marktdaten ohne Lauf. ``names``
+    (F27): Anzeigename je ISIN der Gegenstaende, auch von Positionen, die nicht mehr im Depot
+    stehen."""
 
     analysis_run_id: int | None
     computed_at: datetime | None
@@ -942,6 +945,7 @@ class DepotHints(_Model):
     hints: list[DepotHint]
     # D5.5: Pruefkandidaten eingeschaltet (HIN-06)
     candidates: bool
+    names: dict[str, str]
 
 
 class DepotBankLink(_Model):
@@ -1024,13 +1028,15 @@ class ImportFile(_Model):
 
 class ImportEntry(_Model):
     """Eine ISIN im Abgleich: ``new``, ``changed``, ``unchanged`` oder ``removed``; ``pending``:
-    noch ohne Stammdaten ("wird geprueft")."""
+    noch ohne Stammdaten ("wird geprueft"); ``name`` (F27): der Anzeigename wie bei den
+    Positionen, ohne Stammdaten leer."""
 
     isin: str
     status: Literal["new", "changed", "unchanged", "removed"]
     before: HoldingLine | None
     after: HoldingLine | None
     pending: bool
+    name: str | None
 
 
 class RejectedRow(_Model):

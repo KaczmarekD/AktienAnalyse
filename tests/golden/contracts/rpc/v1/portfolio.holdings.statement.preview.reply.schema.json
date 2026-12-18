@@ -72,7 +72,7 @@
       "type": "object"
     },
     "ImportEntryV1": {
-      "description": "Eine ISIN im Abgleich (D3.5, DEP-05): vorher und nachher; ``pending``: noch ohne\nStammdaten (\"wird geprueft\").",
+      "description": "Eine ISIN im Abgleich (D3.5, DEP-05): vorher und nachher; ``pending``: noch ohne\nStammdaten (\"wird geprueft\"). F27 (additiv): ``name``, der Anzeigename wie bei den\nPositionen, ohne Stammdaten leer.",
       "properties": {
         "after": {
           "anyOf": [
@@ -100,6 +100,18 @@
           "pattern": "^[A-Z]{2}[A-Z0-9]{9}[0-9]$",
           "title": "Isin",
           "type": "string"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Name"
         },
         "pending": {
           "default": false,

@@ -70,6 +70,11 @@ class TestReading:
         parsed = _parse(f'{SAP};1;;"Kauf; Nachkauf"\n')
         assert parsed.lines[0].note == "Kauf; Nachkauf"
 
+    def test_line_breaks_in_a_note_become_one_space(self):
+        """S08: wie beim Speichern, damit der Abgleich zeigt, was gespeichert wird."""
+        parsed = _parse(f'{SAP};1;;"Kauf\r\nNachkauf\x07"\n')
+        assert parsed.lines[0].note == "Kauf Nachkauf"
+
     def test_isin_in_lower_case_and_blank_lines(self):
         parsed = _parse(f"\n{SAP.lower()};1\n\n")
         assert [line.isin for line in parsed.lines] == [SAP]
@@ -211,6 +216,22 @@ class TestWriting:
         [_, row] = list(csv.reader(io.StringIO(content.decode("utf-8-sig")), delimiter=";"))
         assert row[3] == f"'{note}"
         assert parse_holdings(content, "depot").lines[0].note == note
+
+    def test_amounts_with_two_decimals(self):
+        """F25: Einstand immer mit zwei Nachkommastellen, mehr nur, wenn er sie hat."""
+        lines = [
+            HoldingLine(SAP, Decimal(1), cost_basis_eur=Decimal("1500.5")),
+            HoldingLine(APPLE, Decimal(2), cost_basis_eur=Decimal(450)),
+            HoldingLine(BUND, Decimal(10000), "nominal", cost_basis_eur=Decimal("9876.543")),
+        ]
+        rows = write_holdings(lines).decode("utf-8-sig").splitlines()[1:]
+        assert [row.split(";")[2] for row in rows] == ["1500,50", "450,00", "9876,543"]
+        parsed = parse_holdings(write_holdings(lines), "depot")
+        assert [p.cost_basis_eur for p in parsed.lines] == [
+            Decimal("1500.5"),
+            Decimal(450),
+            Decimal("9876.543"),
+        ]
 
     def test_watchlist_without_quantities(self):
         text = write_holdings([HoldingLine(SAP, None)]).decode("utf-8-sig")

@@ -29,6 +29,7 @@ from va_portfolio.domain.hints import (
     alert_reasons,
     evaluate,
     still_acknowledged,
+    subject_isins,
     track,
 )
 from va_portfolio.domain.valuation import Market, Quote, Score, SecurityInfo, value_depot
@@ -516,3 +517,23 @@ class TestAcknowledged:
     def test_without_measured_value_while_it_exists(self):
         ack = Ack(f"HIN-Q01:{SAP}", None, "warning", self.AT)
         assert still_acknowledged(Hint("HIN-Q01", SAP, "warning"), ack)
+
+
+class TestSubjectIsins:
+    """F27: die Wertpapiere im Gegenstand eines Hinweises, fuer ihre Namen."""
+
+    @pytest.mark.parametrize(
+        ("subject", "isins"),
+        [
+            ("DE0007164600", ["DE0007164600"]),
+            ("DE0007164600,US0378331005", ["DE0007164600", "US0378331005"]),
+            ("DE0007164600@42", ["DE0007164600"]),
+            ("depot", []),
+            ("Technology", []),
+            ("2031", []),
+            ("equity", []),
+            ("DE0007164601", []),  # falsche Pruefziffer
+        ],
+    )
+    def test_isins(self, subject, isins):
+        assert subject_isins(subject) == isins

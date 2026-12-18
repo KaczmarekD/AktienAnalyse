@@ -195,6 +195,18 @@ class TestOverRpc:
         assert k01.approach.endswith(".")
         assert reply.hints.version == 1
 
+    def test_names_for_each_isin_also_resolved_ones(self):
+        """F27: Eine Position, die nicht mehr im Depot steht, behaelt unter „Erledigt“ ihren
+        Namen; die Namen stehen beim Lauf, nicht nur bei den Positionen."""
+        _, _, _, service = _setup()
+        depot_id = _depot(service)
+        service.save(ANNA, depot_id, 1, [], [CashLine(Decimal(7000))])
+        reply = self._ask(service, ANNA, depot_id)
+        assert reply.hints is not None
+        k01 = next(h for h in reply.hints.hints if h.rule == "HIN-K01")
+        assert (k01.status, k01.subject) == ("resolved", SAP)
+        assert reply.hints.names == {SAP: "SAP SE"}
+
     def test_without_run_one_is_computed(self):
         _, _, store, service = _setup()
         depot = service.create(ANNA, "watchlist", "Ideen", None).depot

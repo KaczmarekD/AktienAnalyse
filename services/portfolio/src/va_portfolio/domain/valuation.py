@@ -14,6 +14,8 @@ Reine Rechnung aus dem Depotstand und den Kopien der Marktdaten (``Market``):
 - Eine Beobachtungsliste hat keine Mengen, also keinen Wert, nur die Kurse.
 - Seit D4.2 traegt jede Position die Scores ihrer ISIN aus dem juengsten Bewertungslauf, der sie
   kennt (``Score``), auch in einer Beobachtungsliste; ohne fehlen sie.
+- Ein Anzeigename je Wertpapier (F27, ``display_name``): Titel aus DAX/MDAX heissen wie im
+  Ranking und im Titel-Detail, alle anderen wie in den Stammdaten.
 """
 
 from __future__ import annotations
@@ -85,6 +87,19 @@ class Score:
     name: str | None = None  # D5.5: Titel des Rankings, fuer die Pruefkandidaten
 
 
+def display_name(security: SecurityInfo | None, score: Score | None) -> str | None:
+    """Der Name, unter dem das UI ein Wertpapier zeigt (F27).
+
+    Fuer einen Titel des Rankings (``reference`` ``universe``) der Name aus dem Ranking: So heisst
+    er auch dort und im Titel-Detail, kurz und ohne Gattung („SAP“ statt „SAP SE Inhaber-Aktien
+    o.N.“). Sonst der Name der Stammdaten (ESMA FIRDS, ohne Eintrag dort OpenFIGI): Fuer Titel
+    ausserhalb von DAX/MDAX ist er die einzige gepflegte Quelle. Ohne beides keiner.
+    """
+    if score is not None and score.reference == "universe" and score.name and score.name.strip():
+        return score.name.strip()
+    return security.name if security is not None else None
+
+
 def score_reason(value: float | None, quality: float | None) -> str | None:
     """Warum es keinen Composite gibt (wie ``PlacementV1.reason``); mit beiden ``None``."""
     if value is None and quality is None:
@@ -121,6 +136,11 @@ class PositionValue:
     def pending(self) -> bool:
         """ "Wird geprueft": market-data hat noch keine Stammdaten geliefert."""
         return self.security is None
+
+    @property
+    def name(self) -> str | None:
+        """F27: der Anzeigename (``display_name``)."""
+        return display_name(self.security, self.score)
 
     @property
     def difference_eur(self) -> Decimal | None:

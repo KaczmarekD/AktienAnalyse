@@ -34,7 +34,7 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
 from typing import TYPE_CHECKING, Any, Protocol
@@ -103,7 +103,7 @@ from ..domain.holdings_file import (
 )
 from ..domain.news import DepotNews, SecurityNews, group, matched
 from ..domain.statement import Statement, StatementLines, statement_lines
-from ..domain.valuation import DepotValue, Score, value_depot
+from ..domain.valuation import DepotValue, Score, display_name, value_depot
 from .analysis import analysis_input, fund_isins, fund_sizes, securities
 
 if TYPE_CHECKING:
@@ -362,6 +362,8 @@ class ImportPreview:
     # D8.4: nur bei einem Bestand aus depot-gateway
     as_of: date | None = None
     warnings: tuple[str, ...] = ()
+    # F27: Anzeigename je ISIN, soweit bekannt
+    names: Mapping[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -887,8 +889,13 @@ class DepotService:
             if securities is None
             else frozenset(line.isin for line in lines if line.isin not in securities)
         )
+        entries = compare(current.lines, lines)
         return ImportPreview(
-            current.version, compare(current.lines, lines), parsed.rejected, pending
+            current.version,
+            entries,
+            parsed.rejected,
+            pending,
+            names=self.names(entry.isin for entry in entries),
         )
 
     def import_file(
@@ -929,13 +936,15 @@ class DepotService:
             if classes is None
             else frozenset(line.isin for line in result.lines if line.isin not in classes)
         )
+        entries = compare(current.lines, result.lines)
         return ImportPreview(
             current.version,
-            compare(current.lines, result.lines),
+            entries,
             result.rejected,
             pending,
             as_of=statement.as_of,
             warnings=result.warnings,
+            names=self.names(entry.isin for entry in entries),
         )
 
     def import_statement(
@@ -996,6 +1005,23 @@ class DepotService:
             allow_empty=allow_empty,
         )
         return result, classes
+
+    def names(self, isins: Iterable[str]) -> dict[str, str]:
+        """F27: der Anzeigename je ISIN (``display_name``), soweit Stammdaten oder ein
+        Bewertungslauf ihn kennen; ohne lesbare Marktdaten keiner (die ISIN steht dann da)."""
+        wanted = set(isins)
+        if self._market is None or not wanted:
+            return {}
+        try:
+            market = self._market.market(wanted)
+        except Exception:
+            log.warning("Marktdaten nicht lesbar - Namen ohne sie", exc_info=True)
+            return {}
+        names = {
+            isin: display_name(market.securities.get(isin), market.scores.get(isin))
+            for isin in wanted
+        }
+        return {isin: name for isin, name in names.items() if name}
 
     def _asset_classes(self, isins: set[str]) -> dict[str, str] | None:
         """Anlageklasse je ISIN aus den Stammdaten; ``None``, wenn sie nicht lesbar sind."""

@@ -111,6 +111,8 @@ class PositionValueV1(Contract):
     missing: ValueMissing | None = None
     # D4.2 (additiv): nur bei Aktien, die ein Bewertungslauf kennt
     score: PositionScoreV1 | None = None
+    # F13 (additiv, DEP-11): die eigene Notiz der Position, wie im Depotstand
+    note: str | None = None
 
 
 class DepotValuationV1(Contract):
@@ -225,13 +227,15 @@ class HistoryEntryV1(Contract):
 
 class ImportEntryV1(Contract):
     """Eine ISIN im Abgleich (D3.5, DEP-05): vorher und nachher; ``pending``: noch ohne
-    Stammdaten ("wird geprueft")."""
+    Stammdaten ("wird geprueft"). F27 (additiv): ``name``, der Anzeigename wie bei den
+    Positionen, ohne Stammdaten leer."""
 
     isin: IsinStr
     status: ImportStatus
     before: HoldingLineV1 | None = None
     after: HoldingLineV1 | None = None
     pending: bool = False
+    name: str | None = None
 
 
 class RejectedRowV1(Contract):
@@ -561,6 +565,8 @@ class DepotHintsV1(Contract):
     hints: list[HintV1] = Field(default_factory=list)
     # D5.5 (additiv): Pruefkandidaten eingeschaltet (HIN-06), das UI bietet sie dann an
     candidates: bool = False
+    # F27 (additiv): Anzeigename je ISIN der Gegenstaende, auch erledigter Positionen
+    names: dict[IsinStr, str] = Field(default_factory=dict)
 
 
 # --- D5.3: Einstellungen je Depot (Schwellen, Zielallokation) ----------------------------------

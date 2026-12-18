@@ -114,6 +114,8 @@ class TestPreview:
             (APPLE, "removed", False),
         ]
         assert preview.entries[1].after.unit == "nominal"  # Anleihe laut Stammdaten
+        # F27: mit dem Anzeigenamen, ohne Stammdaten ohne Namen
+        assert [e.name for e in preview.entries] == ["SAP SE", "Bund 2033", None, None]
         [rejected] = preview.rejected
         assert rejected.line == 4
         assert service.holdings(ANNA, depot_id).version == 1  # nichts gespeichert
@@ -125,10 +127,16 @@ class TestPreview:
         entry = _preview(rpc, depot.id, _file(f"{other};2000")).preview.entries[0]
         assert (entry.status, entry.after.unit) == ("changed", "nominal")
 
-    def test_the_largest_preview_fits_through_nats(self, service, rpc):
-        """1000 Positionen, alle geaendert, Notizen mit 500 Zeichen vorher und nachher."""
+    def test_the_largest_preview_fits_through_nats(self, service, rpc, market):
+        """1000 Positionen, alle geaendert, Notizen mit 500 Zeichen vorher und nachher, lange
+        Namen aus den Stammdaten."""
         depot = service.create(ANNA, "depot", "DKB", None).depot
         isins = [_isin(n) for n in range(1000)]
+        market.record_securities(
+            [SecurityCopy(SecurityInfo(i, "N" * 350, "equity", "EUR"), {}) for i in isins],
+            as_of=date(2026, 11, 21),
+            at=T0,
+        )
         before = [HoldingLine(i, Decimal(1), note="v" * 500) for i in isins]
         service.save(ANNA, depot.id, 0, before, [])
         content = "".join(f"{i};2;123456,78;{'n' * 500}\n" for i in isins).encode()
@@ -136,6 +144,7 @@ class TestPreview:
         assert len(reply.preview.entries) == 1000
         assert len(reply.model_dump_json()) < 900_000  # NATS: max_payload 1 MB
         assert reply.preview.entries[0].after.note.endswith("\u2026")
+        assert reply.preview.entries[0].name.endswith("\u2026")
 
     def test_a_broken_file_is_invalid(self, service, rpc):
         depot_id = _depot(service)

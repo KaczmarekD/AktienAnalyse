@@ -38,6 +38,8 @@ from decimal import Decimal
 from itertools import combinations
 from typing import TYPE_CHECKING, Literal
 
+from va_contracts.securities import valid_isin
+
 from .funds import look_through, overlap
 from .news import ReadMarker
 
@@ -508,6 +510,16 @@ def news_window(params: HintParamsV1) -> int:
 def news_subject(isin: str, news_id: int) -> str:
     """Gegenstand von HIN-N01/N02: Wertpapier und Meldung."""
     return f"{isin}@{news_id}"
+
+
+def subject_isins(subject: str) -> list[str]:
+    """F27: die Wertpapiere im Gegenstand eines Hinweises (eine ISIN, mehrere mit Komma oder
+    ``<ISIN>@<Meldung>``), fuer ihre Namen; Sektoren, Laender, Jahre und ``depot`` haben keine."""
+    return [
+        part
+        for part in (piece.split("@")[0].strip() for piece in subject.split(","))
+        if valid_isin(part)
+    ]
 
 
 def _news(source: HintInput, params: HintParamsV1) -> Iterable[Hint]:

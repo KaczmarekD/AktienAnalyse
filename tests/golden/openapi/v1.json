@@ -2001,7 +2001,7 @@
       },
       "DepotHints": {
         "additionalProperties": false,
-        "description": "Die Hinweise des juengsten Laufs der Analyse; ohne Marktdaten ohne Lauf.",
+        "description": "Die Hinweise des juengsten Laufs der Analyse; ohne Marktdaten ohne Lauf. ``names``\n(F27): Anzeigename je ISIN der Gegenstaende, auch von Positionen, die nicht mehr im Depot\nstehen.",
         "properties": {
           "analysis_run_id": {
             "anyOf": [
@@ -2037,6 +2037,13 @@
             "title": "Hints",
             "type": "array"
           },
+          "names": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "title": "Names",
+            "type": "object"
+          },
           "version": {
             "title": "Version",
             "type": "integer"
@@ -2047,7 +2054,8 @@
           "computed_at",
           "version",
           "hints",
-          "candidates"
+          "candidates",
+          "names"
         ],
         "title": "DepotHints",
         "type": "object"
@@ -3424,7 +3432,7 @@
       },
       "ImportEntry": {
         "additionalProperties": false,
-        "description": "Eine ISIN im Abgleich: ``new``, ``changed``, ``unchanged`` oder ``removed``; ``pending``:\nnoch ohne Stammdaten (\"wird geprueft\").",
+        "description": "Eine ISIN im Abgleich: ``new``, ``changed``, ``unchanged`` oder ``removed``; ``pending``:\nnoch ohne Stammdaten (\"wird geprueft\"); ``name`` (F27): der Anzeigename wie bei den\nPositionen, ohne Stammdaten leer.",
         "properties": {
           "after": {
             "anyOf": [
@@ -3450,6 +3458,17 @@
             "title": "Isin",
             "type": "string"
           },
+          "name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Name"
+          },
           "pending": {
             "title": "Pending",
             "type": "boolean"
@@ -3470,7 +3489,8 @@
           "status",
           "before",
           "after",
-          "pending"
+          "pending",
+          "name"
         ],
         "title": "ImportEntry",
         "type": "object"
@@ -4503,6 +4523,17 @@
             ],
             "title": "Name"
           },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
           "pending": {
             "title": "Pending",
             "type": "boolean"
@@ -4617,7 +4648,8 @@
           "cost_basis_eur",
           "difference_eur",
           "missing",
-          "score"
+          "score",
+          "note"
         ],
         "title": "PositionValue",
         "type": "object"

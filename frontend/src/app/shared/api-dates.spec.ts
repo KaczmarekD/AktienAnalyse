@@ -26,6 +26,7 @@ describe('Zeitpunkte der API', () => {
         version: 1,
         hints: [],
         candidates: false,
+        names: {},
       };
       expect(zDepotHints.safeParse(hints).success, at).toBe(true);
     }
@@ -38,6 +39,7 @@ describe('Zeitpunkte der API', () => {
       version: 1,
       hints: [],
       candidates: false,
+      names: {},
     };
     expect(zDepotHints.safeParse(hints).success).toBe(false);
   });

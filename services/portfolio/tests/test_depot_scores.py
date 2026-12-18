@@ -8,7 +8,7 @@
 
 from __future__ import annotations
 
-from datetime import date
+from datetime import UTC, date, datetime
 from decimal import Decimal
 
 from va_contracts import new_envelope
@@ -28,7 +28,9 @@ from va_contracts.rpc.v1 import DEPOTS_GET, DepotRefRequestV1, DepotReplyV1
 from va_platform.bus import InProcessBus
 from va_portfolio.adapters.memory import MemoryDepotStore, MemoryMarketStore
 from va_portfolio.application.depots import DepotService
+from va_portfolio.application.market import SecurityCopy
 from va_portfolio.domain.depots import HoldingLine
+from va_portfolio.domain.valuation import SecurityInfo
 from va_portfolio.entrypoints import handlers as market_handlers
 from va_portfolio.entrypoints.rpc import handlers
 
@@ -40,9 +42,13 @@ FRIDAY = date(2026, 11, 20)
 NEXT_FRIDAY = date(2026, 11, 27)
 
 
-def _row(symbol: str, isin: str | None, rank: int, **values: object) -> RankingRowV1:
+def _row(
+    symbol: str, isin: str | None, rank: int, *, name: str | None = None, **values: object
+) -> RankingRowV1:
     return RankingRowV1(
-        fundamentals=FundamentalsV1(identity=IdentityV1(symbol=symbol, name=symbol, index="DAX")),
+        fundamentals=FundamentalsV1(
+            identity=IdentityV1(symbol=symbol, name=name or symbol, index="DAX")
+        ),
         rank_overall=rank,
         isin=isin,
         **values,  # type: ignore[arg-type]
@@ -192,6 +198,24 @@ class TestDepotWithScores:
         _, _, service = _setup()
         depot_id = _depot_with(service, HoldingLine(SAP, Decimal(1)))
         assert _positions(service, depot_id)[SAP].score is None
+
+    def test_the_name_of_the_ranking_for_titles_of_dax_and_mdax(self):
+        """F27: SAP heisst im Depot wie im Ranking, Apple wie in den Stammdaten."""
+        bus, market, service = _setup()
+        market.record_securities(
+            [
+                SecurityCopy(SecurityInfo(SAP, "SAP SE Inhaber-Aktien o.N.", "equity", "EUR"), {}),
+                SecurityCopy(SecurityInfo(APPLE, "Apple Inc.", "equity", "USD"), {}),
+            ],
+            as_of=FRIDAY,
+            at=datetime(2026, 11, 20, 10, tzinfo=UTC),
+        )
+        bus.publish(_completed(8, FRIDAY, [_row("SAP.DE", SAP, 12, name="SAP")], [APPLE_PLACED]))
+        depot_id = _depot_with(
+            service, HoldingLine(SAP, Decimal(10)), HoldingLine(APPLE, Decimal(3))
+        )
+        positions = _positions(service, depot_id)
+        assert (positions[SAP].name, positions[APPLE].name) == ("SAP", "Apple Inc.")
 
 
 class TestRightAway:

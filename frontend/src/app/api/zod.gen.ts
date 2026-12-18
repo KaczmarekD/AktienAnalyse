@@ -426,13 +426,16 @@ export const zDepotHint = z.object({
 /**
  * DepotHints
  *
- * Die Hinweise des juengsten Laufs der Analyse; ohne Marktdaten ohne Lauf.
+ * Die Hinweise des juengsten Laufs der Analyse; ohne Marktdaten ohne Lauf. ``names``
+ * (F27): Anzeigename je ISIN der Gegenstaende, auch von Positionen, die nicht mehr im Depot
+ * stehen.
  */
 export const zDepotHints = z.object({
   analysis_run_id: z.int().nullable(),
   candidates: z.boolean(),
   computed_at: z.iso.datetime({ offset: true }).nullable(),
   hints: z.array(zDepotHint),
+  names: z.record(z.string(), z.string()),
   version: z.int(),
 });
 
@@ -765,12 +768,14 @@ export const zHoldings = z.object({
  * ImportEntry
  *
  * Eine ISIN im Abgleich: ``new``, ``changed``, ``unchanged`` oder ``removed``; ``pending``:
- * noch ohne Stammdaten ("wird geprueft").
+ * noch ohne Stammdaten ("wird geprueft"); ``name`` (F27): der Anzeigename wie bei den
+ * Positionen, ohne Stammdaten leer.
  */
 export const zImportEntry = z.object({
   after: zHoldingLineOutput.nullable(),
   before: zHoldingLineOutput.nullable(),
   isin: z.string(),
+  name: z.string().nullable(),
   pending: z.boolean(),
   status: z.enum(['new', 'changed', 'unchanged', 'removed']),
 });
@@ -1039,6 +1044,7 @@ export const zPositionValue = z.object({
   isin: z.string(),
   missing: z.enum(['price', 'fx', 'unit']).nullable(),
   name: z.string().nullable(),
+  note: z.string().nullable(),
   pending: z.boolean(),
   percent_of_par: z.boolean(),
   price: z

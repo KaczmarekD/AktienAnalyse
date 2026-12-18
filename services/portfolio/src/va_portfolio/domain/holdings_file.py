@@ -16,6 +16,7 @@ Lesen ist nachsichtig, aber nie still:
 
 Schreiben: dasselbe Format; eine Notiz, die wie eine Formel beginnt (``=``, ``+``, ``-``, ``@``),
 bekommt ein ``'`` davor (Tabellenprogramme fuehren sie sonst aus), das Lesen nimmt es wieder weg.
+Der Einstand hat mindestens zwei Nachkommastellen (F25, ``1500,50``).
 """
 
 from __future__ import annotations
@@ -31,7 +32,7 @@ from typing import TYPE_CHECKING, Literal
 from va_contracts.portfolio import MAX_FILE_BYTES, MAX_LINES, MAX_TEXT
 from va_contracts.securities import valid_isin
 
-from .depots import DepotError, HoldingLine, same_position
+from .depots import DepotError, HoldingLine, clean_text, same_position
 
 if TYPE_CHECKING:
     from va_contracts.portfolio import DepotKind, HoldingUnit
@@ -50,6 +51,7 @@ __all__ = [
     "write_holdings",
 ]
 COLUMNS = ("isin", "menge", "einstand", "notiz", "einheit")
+CENT = Decimal("0.01")
 UNITS: dict[str, HoldingUnit] = {
     "stueck": "pieces",
     "stück": "pieces",
@@ -155,7 +157,7 @@ def _number(raw: str, label: str) -> Decimal | None:
 
 
 def _note(raw: str) -> str | None:
-    note = raw.strip()
+    note = clean_text(raw).strip()  # S08: wie beim Speichern, der Abgleich zeigt das Ergebnis
     if note.startswith("'") and note[1:2] and note[1] in FORMULA_START:
         note = note[1:]
     if len(note) > MAX_TEXT:
@@ -278,6 +280,16 @@ def _decimal(value: Decimal | None) -> str:
     return "" if value is None else format(value.normalize(), "f").replace(".", ",")
 
 
+def _amount(value: Decimal | None) -> str:
+    """Ein Betrag in Euro (F25): mindestens zwei Nachkommastellen, mehr nur, wenn er sie hat."""
+    if value is None:
+        return ""
+    value = value.normalize()
+    exponent = value.as_tuple().exponent
+    assert isinstance(exponent, int)
+    return format(value.quantize(CENT) if exponent > -2 else value, "f").replace(".", ",")
+
+
 def _guarded(note: str | None) -> str:
     if not note:
         return ""
@@ -294,7 +306,7 @@ def write_holdings(lines: Sequence[HoldingLine]) -> bytes:
             [
                 line.isin,
                 _decimal(line.quantity),
-                _decimal(line.cost_basis_eur),
+                _amount(line.cost_basis_eur),
                 _guarded(line.note),
                 UNIT_NAMES[line.unit],
             ]

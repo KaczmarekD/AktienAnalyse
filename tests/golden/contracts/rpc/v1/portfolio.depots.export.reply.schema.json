@@ -1189,6 +1189,18 @@
           "default": null,
           "title": "Name"
         },
+        "note": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Note"
+        },
         "pending": {
           "default": false,
           "title": "Pending",

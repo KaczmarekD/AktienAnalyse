@@ -6,10 +6,15 @@
 - Beobachtungsliste (DEP-09): Wertpapiere ohne Menge, ohne Einstand, ohne Kasse.
 - Verknuepfung mit einem Depotkonto der Bank (D9.3b, BANK-08): je Depot hoechstens eines, je
   Depotkonto hoechstens ein Depot des Nutzers; gueltig ist die juengste Zeile.
+- Texte ohne Steuerzeichen (S08, ``clean_text``): Zeilenumbrueche und Tabs werden zu einem
+  Leerzeichen, andere Steuerzeichen fallen weg. Ein Umbruch im Namen landete sonst im Betreff der
+  Depotberichte und im Log. Bereinigt statt abgelehnt: Notizen alter Depotstaende und aus Dateien
+  laufen beim naechsten Speichern oder Abruf hier durch und duerfen ihn nicht scheitern lassen.
 """
 
 from __future__ import annotations
 
+import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime
@@ -51,6 +56,7 @@ __all__ = [
     "check_bank_link",
     "check_holdings",
     "check_name",
+    "clean_text",
     "diff",
     "next_version",
     "same_position",
@@ -209,10 +215,22 @@ class Diff:
     removed: int
 
 
+# S08: Zeilenumbrueche (auch NEL, Zeilen- und Absatztrenner) und Tabs; dann alle uebrigen
+# Steuerzeichen (C0, DEL, C1)
+_BREAKS = re.compile(r"[\t\n\v\f\r\x1c-\x1f\x85\u2028\u2029]+")
+_CONTROLS = re.compile(r"[\x00-\x1f\x7f-\x9f]")
+
+
+def clean_text(value: str) -> str:
+    """Ein Text ohne Steuerzeichen: Umbrueche und Tabs werden zu einem Leerzeichen, der Rest
+    faellt weg (S08)."""
+    return _CONTROLS.sub("", _BREAKS.sub(" ", value))
+
+
 def _text(value: str | None, label: str, limit: int) -> str | None:
     if value is None:
         return None
-    text = value.strip()
+    text = clean_text(value).strip()
     if len(text) > limit:
         msg = f"{label} hat hoechstens {limit} Zeichen"
         raise DepotError(msg)

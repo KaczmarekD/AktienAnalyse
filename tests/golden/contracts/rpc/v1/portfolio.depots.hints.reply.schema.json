@@ -41,6 +41,15 @@
           "title": "Hints",
           "type": "array"
         },
+        "names": {
+          "patternProperties": {
+            "^[A-Z]{2}[A-Z0-9]{9}[0-9]$": {
+              "type": "string"
+            }
+          },
+          "title": "Names",
+          "type": "object"
+        },
         "version": {
           "default": 0,
           "minimum": 0,

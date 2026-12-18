@@ -67,6 +67,7 @@ export function position(
     difference_eur: null,
     missing: null,
     score: null,
+    note: null,
     ...values,
   };
 }
@@ -123,6 +124,7 @@ export const DETAIL = depot({
         cost_basis_eur: '2000',
         difference_eur: '315.00',
         score: score(),
+        note: 'Kauf',
       }),
       position({
         isin: APPLE,
@@ -283,6 +285,7 @@ export function hints(list: DepotHint[], values: Partial<DepotHints> = {}): Depo
     version: 2,
     hints: list,
     candidates: false,
+    names: {},
     ...values,
   };
 }

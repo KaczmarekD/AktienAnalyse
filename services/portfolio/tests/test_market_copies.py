@@ -152,6 +152,17 @@ class TestValuationOverRpc:
         # Im JSON Zahlen im String, nie float
         assert reply.model_dump(mode="json")["depot"]["valuation"]["value_eur"] == "2315.00"
 
+    def test_get_carries_the_note_of_each_position(self, service, rpc):
+        # F13 (DEP-11): die Notiz steht auch in der Positionsansicht, nicht nur im Editor
+        depot_id = _depot_with(
+            service,
+            HoldingLine(SAP, Decimal(10), note="Kaufgrund: Cloud"),
+            HoldingLine(APPLE, Decimal(3)),
+        )
+        reply = rpc[DEPOTS_GET](DepotRefRequestV1(user_id=ANNA, depot_id=depot_id))
+        sap, apple = reply.depot.valuation.positions
+        assert (sap.note, apple.note) == ("Kaufgrund: Cloud", None)
+
     def test_export_without_valuation(self, service, rpc):
         _depot_with(service, HoldingLine(SAP, Decimal(10)))
         [exported] = rpc[DEPOTS_EXPORT](DepotExportRequestV1(user_id=ANNA)).depots

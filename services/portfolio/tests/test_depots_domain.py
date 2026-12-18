@@ -52,6 +52,42 @@ class TestName:
             check_name("DKB", "x" * 501)
 
 
+class TestControlCharacters:
+    """S08: Steuerzeichen in Namen, Beschreibungen und Notizen speichert portfolio nicht. Ein
+    Zeilenumbruch im Namen landete sonst im Betreff der Depotberichte (und im Log)."""
+
+    def test_line_breaks_in_the_name_become_one_space(self):
+        name, _ = check_name("SEC-Test\r\nBcc: probe@example.invalid", None)
+        assert name == "SEC-Test Bcc: probe@example.invalid"
+
+    @pytest.mark.parametrize(
+        "raw", ["a\tb", "a\nb", "a\r\n\r\nb", "a\vb", "a\fb", "a\x85b", "a\u2028b", "a\u2029b"]
+    )
+    def test_each_kind_of_line_break_and_tab(self, raw):
+        assert check_name(raw, raw) == ("a b", "a b")
+
+    @pytest.mark.parametrize("raw", ["a\x00b", "a\x07b", "a\x1bb", "a\x7fb", "a\x9bb"])
+    def test_other_control_characters_are_removed(self, raw):
+        assert check_name(raw, raw) == ("ab", "ab")
+
+    def test_a_name_of_control_characters_only_is_missing(self):
+        with pytest.raises(DepotError, match="Name fehlt"):
+            check_name("\r\n\x00", None)
+
+    def test_the_length_counts_after_cleaning(self):
+        assert check_name("x" * 100 + "\r\n", "\x00" + "y" * 500) == ("x" * 100, "y" * 500)
+
+    def test_notes_too(self):
+        lines, _ = check_holdings(
+            "depot", [_line(SAP, note="Kauf\r\ngrund\x1b[31m"), _line(APPLE, note="\n")], []
+        )
+        assert [line.note for line in lines] == ["Kauf grund[31m", None]
+
+    def test_ordinary_text_stays(self):
+        text = "Ölwerte & Co. – „Sparplan“ (2026) ✓ 中文"  # noqa: RUF001
+        assert check_name(text, text) == (text, text)
+
+
 class TestHoldings:
     def test_a_depot_with_fractions_cost_and_cash(self):
         lines, cash = check_holdings(

@@ -4,7 +4,9 @@ auch der Datenexport aller eigenen Depots (``portfolio.depots.export``).
 Seit D3.5 Datei im eigenen Format: Abgleich (``holdings.import.preview``), Uebernahme
 (``holdings.import``) und die Positionen als Datei (``holdings.file``). Im Abgleich sind Notizen
 auf ``PREVIEW_NOTE`` Zeichen gekuerzt: 1000 geaenderte Positionen mit langen Notizen vorher und
-nachher passten sonst nicht durch NATS (1 MB). Uebernommen wird die volle Notiz.
+nachher passten sonst nicht durch NATS (1 MB). Uebernommen wird die volle Notiz. Seit F27 traegt
+jede ISIN im Abgleich ihren Anzeigenamen (ebenso gekuerzt), die Hinweise die Namen ihrer
+Gegenstaende, auch erledigter Positionen.
 
 Seit D3.4 traegt jedes Depot seine Bewertung (``DepotValuationV1``), ``depots.get`` dazu jede
 Position; der Export nicht.
@@ -24,7 +26,7 @@ haengt schon an einem anderen Depot). Ein unerwarteter Fehler wird beim Transpor
 
 from __future__ import annotations
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import asdict
 from typing import TYPE_CHECKING, Any
 
@@ -125,7 +127,7 @@ from ..domain.depots import (
     HoldingLine,
     VersionConflict,
 )
-from ..domain.hints import HINT_CATALOG, NOT_EVALUATED
+from ..domain.hints import HINT_CATALOG, NOT_EVALUATED, subject_isins
 from ..domain.holdings_file import RejectedRow
 from ..domain.statement import Statement, StatementRow
 
@@ -175,7 +177,7 @@ def _position(position: PositionValue) -> PositionValueV1:
     line, security, quote = position.line, position.security, position.quote
     return PositionValueV1(
         isin=line.isin,
-        name=security.name if security else None,
+        name=position.name,  # F27: wie im Ranking, sonst die Stammdaten
         asset_class=security.asset_class if security else None,  # type: ignore[arg-type]
         pending=position.pending,
         quantity=line.quantity,
@@ -191,6 +193,7 @@ def _position(position: PositionValue) -> PositionValueV1:
         difference_eur=position.difference_eur,
         missing=position.missing,
         score=_score(position.score),
+        note=line.note,  # F13: auch in der Positionsansicht
     )
 
 
@@ -216,10 +219,14 @@ def _score(score: Score | None) -> PositionScoreV1 | None:
 
 
 def _hints(
-    run: StoredRun | None, acknowledged: set[str] | None = None, *, candidates: bool = False
+    run: StoredRun | None,
+    acknowledged: set[str] | None = None,
+    *,
+    candidates: bool = False,
+    names: Mapping[str, str] | None = None,
 ) -> DepotHintsV1:
     """D5.2: ein Lauf mit seinen Hinweisen, die Texte aus dem Katalog; seit D5.3 mit den noch
-    zur Kenntnis genommenen."""
+    zur Kenntnis genommenen, seit F27 mit den Namen der Wertpapiere."""
     acknowledged = acknowledged or set()
     if run is None:
         return DepotHintsV1(candidates=candidates)
@@ -249,6 +256,7 @@ def _hints(
         version=run.version,
         hints=hints,
         candidates=candidates,
+        names=dict(names or {}),
     )
 
 
@@ -436,10 +444,15 @@ def _bank_link(link: BankLink | None) -> DepotBankLinkV1 | None:
 PREVIEW_NOTE = 120
 
 
+def _short(text: str | None, limit: int | None) -> str | None:
+    """Ein Text hoechstens ``limit`` Zeichen lang, gekuerzt mit "…" (Abgleich: passt durch NATS)."""
+    if text is None or limit is None or len(text) <= limit:
+        return text
+    return text[: limit - 1] + "\u2026"
+
+
 def _line(line: HoldingLine, *, note_limit: int | None = None) -> HoldingLineV1:
-    note = line.note
-    if note is not None and note_limit is not None and len(note) > note_limit:
-        note = note[: note_limit - 1] + "\u2026"
+    note = _short(line.note, note_limit)
     return HoldingLineV1(
         isin=line.isin,
         quantity=line.quantity,
@@ -459,6 +472,7 @@ def _preview(preview: ImportPreview) -> ImportPreviewV1:
                 before=None if e.before is None else _line(e.before, note_limit=PREVIEW_NOTE),
                 after=None if e.after is None else _line(e.after, note_limit=PREVIEW_NOTE),
                 pending=e.after is not None and e.isin in preview.pending,
+                name=_short(preview.names.get(e.isin), PREVIEW_NOTE),
             )
             for e in preview.entries
         ],
@@ -616,7 +630,15 @@ def handlers(
     def with_acks(depot_id: int, run: StoredRun | None) -> DepotHintsReplyV1:
         acknowledged = service.acknowledged(depot_id, run) if run is not None else set()
         enabled = service.candidates_enabled(depot_id)
-        return DepotHintsReplyV1(hints=_hints(run, acknowledged, candidates=enabled))
+        # F27: Namen auch fuer erledigte Positionen, die nicht mehr im Depot stehen
+        isins = (
+            isin
+            for tracked in (run.hints if run else ())
+            for isin in subject_isins(tracked.hint.subject)
+        )
+        return DepotHintsReplyV1(
+            hints=_hints(run, acknowledged, candidates=enabled, names=service.names(isins))
+        )
 
     def comparison(request: ComparisonRequestV1) -> DepotComparisonReplyV1:
         def work() -> DepotComparisonReplyV1:

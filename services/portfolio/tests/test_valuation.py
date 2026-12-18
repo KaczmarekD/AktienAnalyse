@@ -20,6 +20,7 @@ from va_portfolio.domain.valuation import (
     Quote,
     Score,
     SecurityInfo,
+    display_name,
     score_reason,
     value_depot,
 )
@@ -210,3 +211,29 @@ class TestScores:
         assert score_reason(0.4, None) == "no_quality"
         assert score_reason(None, 0.6) == "no_value"
         assert score_reason(None, None) == "no_data"
+
+
+class TestDisplayName:
+    """F27: ein Anzeigename je Wertpapier. Titel aus DAX/MDAX heissen wie im Ranking und im
+    Titel-Detail, alle anderen wie in den Stammdaten (ESMA FIRDS, sonst OpenFIGI)."""
+
+    MASTER = SecurityInfo(SAP, "SAP SE Inhaber-Aktien o.N.", "equity", "EUR")
+
+    def _score(self, reference: str, name: str | None) -> Score:
+        return Score(SAP, 7, FRIDAY, "SAP.DE", reference, name=name)
+
+    def test_a_title_of_the_ranking_keeps_its_ranking_name(self):
+        assert display_name(self.MASTER, self._score("universe", "SAP")) == "SAP"
+
+    def test_otherwise_the_master_data(self):
+        assert display_name(self.MASTER, None) == "SAP SE Inhaber-Aktien o.N."
+        for reference in ("below_size_filter", "outside"):
+            assert display_name(self.MASTER, self._score(reference, None)) == self.MASTER.name
+
+    def test_a_ranking_row_without_name_falls_back(self):
+        assert display_name(self.MASTER, self._score("universe", None)) == self.MASTER.name
+        assert display_name(self.MASTER, self._score("universe", "  ")) == self.MASTER.name
+
+    def test_without_master_data_only_the_ranking_name(self):
+        assert display_name(None, self._score("universe", "SAP")) == "SAP"
+        assert display_name(None, None) is None

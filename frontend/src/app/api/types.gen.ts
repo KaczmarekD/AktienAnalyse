@@ -1107,7 +1107,9 @@ export type DepotHintParams = {
 /**
  * DepotHints
  *
- * Die Hinweise des juengsten Laufs der Analyse; ohne Marktdaten ohne Lauf.
+ * Die Hinweise des juengsten Laufs der Analyse; ohne Marktdaten ohne Lauf. ``names``
+ * (F27): Anzeigename je ISIN der Gegenstaende, auch von Positionen, die nicht mehr im Depot
+ * stehen.
  */
 export type DepotHints = {
   /**
@@ -1126,6 +1128,12 @@ export type DepotHints = {
    * Hints
    */
   hints: Array<DepotHint>;
+  /**
+   * Names
+   */
+  names: {
+    [key: string]: string;
+  };
   /**
    * Version
    */
@@ -1923,7 +1931,8 @@ export type Holdings = {
  * ImportEntry
  *
  * Eine ISIN im Abgleich: ``new``, ``changed``, ``unchanged`` oder ``removed``; ``pending``:
- * noch ohne Stammdaten ("wird geprueft").
+ * noch ohne Stammdaten ("wird geprueft"); ``name`` (F27): der Anzeigename wie bei den
+ * Positionen, ohne Stammdaten leer.
  */
 export type ImportEntry = {
   after: HoldingLineOutput | null;
@@ -1932,6 +1941,10 @@ export type ImportEntry = {
    * Isin
    */
   isin: string;
+  /**
+   * Name
+   */
+  name: string | null;
   /**
    * Pending
    */
@@ -2475,6 +2488,10 @@ export type PositionValue = {
    * Name
    */
   name: string | null;
+  /**
+   * Note
+   */
+  note: string | null;
   /**
    * Pending
    */
