@@ -637,7 +637,7 @@ class TestUniverseSourceInReport:
     def test_shows_source_with_as_of(self, settings, mock_tickers, mock_universe_df):
         html = self._preview(settings, _universe(mock_tickers), mock_universe_df)
         assert "iShares" in html
-        assert "Stand 2026-09-29" in html
+        assert "Stand 29.09.2026" in html  # F16: deutsches Datum
 
     def test_shows_csv_drift(self, settings, mock_tickers, mock_universe_df):
         uni = _universe(
