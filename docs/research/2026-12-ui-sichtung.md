@@ -7,6 +7,8 @@
 > (Abschnitt „Einordnung“). Lokal gab es einen Bewertungslauf vom 09.12. mit Profil „Standard“ v1,
 > noch keinen Kursabruf. Das ist eine Bestandsaufnahme, keine Entscheidung: Was davon umgesetzt
 > wird, legt der User fest.
+>
+> Ob die Pakete vollständig gelandet sind, prüft der [Kontrolllauf](2026-12-kontrolllauf.md).
 
 ## Kurzfassung
 
