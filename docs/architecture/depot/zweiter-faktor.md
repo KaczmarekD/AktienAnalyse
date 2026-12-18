@@ -519,10 +519,11 @@ Im Format der [Roadmap](../roadmap.md), Track D. Reihenfolge D11.1 → D11.2 →
 wie immer ([Implementierungsplan](../implementierungsplan.md#der-zyklus-test--implementierung--grün--review)),
 🔒 heißt `/security-review` ist Pflicht.
 
-- [ ] D11 Zweiter Faktor mit YubiKey (WebAuthn) 🔒 (Entwurf 17.12.2026, noch nicht geschnitten)
+- [ ] D11 Zweiter Faktor mit YubiKey (WebAuthn) 🔒 (Entwurf 17.12.2026, Umsetzung seit 18.12.2026)
   - [x] D11.0 Entscheidung (du): ADR-0015 angenommen, offene Fragen 1 bis 9 entschieden
         (17.12.2026: Pflicht für Admins, ein Schlüssel genügt, sonst die Empfehlungen)
-  - [ ] D11.1 Domäne, Datenmodell, Adapter `fido2`, J4125-Prüfung 🔒
+  - [x] D11.1 Domäne, Datenmodell, Adapter `fido2`, J4125-Prüfung 🔒 (4dc7410, 18.12.2026,
+        Migration 0050)
   - [ ] D11.2 Anmeldung in zwei Schritten, Schlüssel und Codes verwalten (API) 🔒
   - [ ] D11.3 Admin: Status und Reset im UI und per Kommando, Runbook 🔒
   - [ ] D11.4 Oberfläche: zweiter Schritt, Konto, Nutzerverwaltung, E2E mit virtuellem Schlüssel

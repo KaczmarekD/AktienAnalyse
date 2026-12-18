@@ -387,10 +387,17 @@ Spezifikation: [depot/README.md](depot/README.md). Details:
   - [ ] D10.3 Große Antworten in Teilen (`/me/export` mit vielen Depotständen, bis 16 MiB)
 - [ ] NAS (du): mit der Erstinstallation (HTTPS, alle Passwörter der Rollen in der `.env`)
 - [ ] D11 Zweiter Faktor mit YubiKey (WebAuthn) 🔒 (Plan und Pakete D11.1 bis D11.6:
-      [zweiter-faktor.md](depot/zweiter-faktor.md#arbeitspakete), noch nicht geschnitten; nach D10)
+      [zweiter-faktor.md](depot/zweiter-faktor.md#arbeitspakete); Umsetzung seit 18.12.2026)
   - [x] D11.0 Entscheidung (du): [ADR-0015](../adr/0015-zweiter-faktor-mit-sicherheitsschluessel.md)
         angenommen, offene Fragen entschieden (17.12.2026: Pflicht für Admins, ein Schlüssel
         genügt, sonst die Empfehlungen)
+  - [x] D11.1 Domäne, Datenmodell, Adapter `fido2`, J4125-Prüfung (4dc7410, 18.12.2026; Migration
+        0050, NAS nur `make up`: ohne RP-ID bleibt alles aus)
+  - [ ] D11.2 Anmeldung in zwei Schritten, Schlüssel und Codes verwalten (API)
+  - [ ] D11.3 Admin: Status und Reset im UI und per Kommando, Runbook
+  - [ ] D11.4 Oberfläche: zweiter Schritt, Konto, Nutzerverwaltung, E2E mit virtuellem Schlüssel
+  - [ ] D11.5 Sicherheitsmeldungen per Mail (Soll)
+  - [ ] D11.6 Abnahme mit echtem YubiKey (du)
 
 **Fertig, wenn:** Nutzer ihre Depots angelegt haben, Analyse, Hinweise, News und Berichte darauf
 laufen und der Bestand der DKB nur lesend abrufbar ist.
