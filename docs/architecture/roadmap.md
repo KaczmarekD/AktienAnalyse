@@ -429,7 +429,8 @@ Spezifikation: [depot/README.md](depot/README.md). Details:
         genügt, sonst die Empfehlungen)
   - [x] D11.1 Domäne, Datenmodell, Adapter `fido2`, J4125-Prüfung (4dc7410, 18.12.2026; Migration
         0050, NAS nur `make up`: ohne RP-ID bleibt alles aus)
-  - [ ] D11.2 Anmeldung in zwei Schritten, Schlüssel und Codes verwalten (API)
+  - [x] D11.2 Anmeldung in zwei Schritten, Schlüssel und Codes verwalten (API) (298f429,
+        18.12.2026; ohne Migration, NAS nichts, bis `UI_RP_ID` gesetzt ist)
   - [ ] D11.3 Admin: Status und Reset im UI und per Kommando, Runbook
   - [ ] D11.4 Oberfläche: zweiter Schritt, Konto, Nutzerverwaltung, E2E mit virtuellem Schlüssel
   - [ ] D11.5 Sicherheitsmeldungen per Mail (Soll)
