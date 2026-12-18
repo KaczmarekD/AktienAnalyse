@@ -659,6 +659,21 @@ Entschieden am 30.10.2026 (Variante 1 aus P1.10).
   - **Bewusst so belassen** (Entscheidung 30.10.2026): Die Mail zählt Titel ohne Composite
     weiter als „fehlgeschlagen“, der Lauf heißt dann `partial`. Sie getrennt von gescheiterten
     Abrufen zu zählen, änderte Template und Golden-Files und wäre ein eigenes Paket.
+  - **Nachtrag (UI-Sichtung 12/2026, F03):** Dieses Paket ist umgesetzt. Fehlgeschlagen ist
+    nur noch ein Titel, dessen Abruf scheiterte (ohne Marktkapitalisierung, wie
+    `fetch_run.ok_count`):
+    - scoring schreibt die Zahl der abgerufenen Titel als `fetched_count` in
+      `scoring.run.completed` (optional, ältere Events ohne sie zählen wie bisher die Titel im
+      Ranking).
+    - Der `RunTracker` des Batches zählt sie aus `marketdata.snapshot.completed`, die Projektion
+      im web-api aus `web.snapshot_row.fetch_ok`. Der Lauf ist `partial` nur bei gescheiterten
+      Abrufen.
+    - Die Mail heißt `[ok 90/90] Value-Screening DAX/MDAX …` (sonst `[teilweise 89/90]`), im
+      Kopf „88 bewertet, 2 ohne Composite, 0 fehlgeschlagen“. „Ohne Composite“ umfasst auch die
+      Titel unter der Größenschwelle.
+    - Das UI leitet „ohne Composite“ aus Universum, Bewerteten und Gescheiterten ab, ohne neues
+      Feld in der API.
+    - Gespeicherte Läufe behalten Status und Zähler (die DB ändert abgeschlossene Läufe nicht).
 
 ### Track U – Umgebungen (lokal und NAS)
 

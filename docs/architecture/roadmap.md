@@ -98,6 +98,11 @@ Bewusste Änderungen am Ranking außerhalb von ADR-0011. Details:
 [Implementierungsplan, Methodik-Korrekturen](implementierungsplan.md#methodik-korrekturen)
 
 - [x] M1 Kein Composite ohne beide Teilscores (`25c260b`)
+  - Nachtrag aus der UI-Sichtung (12/2026, F03): Lauf, Mail und UI zählen gescheiterte Abrufe
+    getrennt von Titeln ohne Composite. Ein Lauf, bei dem alle Abrufe gelangen, ist
+    „erfolgreich“, Betreff `[ok 90/90]` mit den abgerufenen Titeln, im UI „88 von 90 bewertet,
+    2 ohne Composite“. `scoring.run.completed` trägt dafür `fetched_count` (additiv). Ohne
+    Migration; gespeicherte Läufe behalten ihren Status. NAS: nichts Neues in der `.env`.
 
 ## Track U – Umgebungen (lokal und NAS)
 
@@ -266,6 +271,17 @@ Details: [ui-neugestaltung.md](ui-neugestaltung.md)
 - [x] Abnahme über den ganzen Stack (du, 06.11.2026)
 - [x] G9 Start-Bundle entlasten: Hülle und Tooltip-Voreinstellungen laden nach dem Start (398 statt
       498 kB, `b4e763e`)
+- Nachtrag aus der UI-Sichtung (12/2026), Läufe, Mails und Ranking (ohne Migration):
+  - F16: Ein Präfix für alle Mails, `[Value-Analyzer]` (`MAIL_SUBJECT_PREFIX`); die Ranking-Mail
+    mit deutschen Sektoren wie im UI, deutschem Datum und Zahlen, Prozent ohne Umbruch; die
+    Bestätigungsmail nennt den Link statt eines Knopfs. NAS: nichts Neues in der `.env` (steht
+    dort noch der alte Präfix, gilt er weiter).
+  - F09: Ein unbekannter Bewertungslauf (`/ranking/999`) sagt das, mit Link zum aktuellen.
+  - F22 (Ranking): Tooltip am Suchfeld. F23: Index und Suche stehen in der Adresse
+    (`?index=DAX&q=SAP`), „← Ranking“ im Titel-Detail kehrt dorthin zurück.
+  - F35: Die Dauer steht sichtbar im Dialog „Lauf starten“, Tooltip am Feld „Mail“.
+  - F36: Das jüngste Ranking lädt einmal für die App (`LatestRanking`), nicht je Ansicht.
+  - F37: Zugeschaltete Faktoren stehen hinter ihrem Teilscore, die Spalten haben feste Breiten.
 - [ ] NAS (du): mit der Erstinstallation
 
 **Fertig, wenn:** jede Ansicht ihre Frage im ersten Bildschirm beantwortet und die Tooltip-Tests
