@@ -77,6 +77,85 @@ export const zAnswerBankSync = z.object({
 });
 
 /**
+ * AuthenticatorAssertionResponseJSON
+ */
+export const zAuthenticatorAssertionResponseJson = z.object({
+  authenticatorData: z
+    .string()
+    .max(2048)
+    .regex(/^[A-Za-z0-9_-]*$/),
+  clientDataJSON: z
+    .string()
+    .max(4096)
+    .regex(/^[A-Za-z0-9_-]*$/),
+  signature: z
+    .string()
+    .max(1024)
+    .regex(/^[A-Za-z0-9_-]*$/),
+  userHandle: z
+    .string()
+    .max(128)
+    .regex(/^[A-Za-z0-9_-]*$/)
+    .nullish(),
+});
+
+/**
+ * AuthenticationResponseJSON
+ *
+ * Antwort von ``navigator.credentials.get`` (``PublicKeyCredential.toJSON()``).
+ */
+export const zAuthenticationResponseJson = z.object({
+  authenticatorAttachment: z.string().max(32).nullish(),
+  clientExtensionResults: z.record(z.string(), z.unknown()).optional(),
+  id: z
+    .string()
+    .max(1400)
+    .regex(/^[A-Za-z0-9_-]*$/),
+  rawId: z
+    .string()
+    .max(1400)
+    .regex(/^[A-Za-z0-9_-]*$/),
+  response: zAuthenticatorAssertionResponseJson,
+  type: z.literal('public-key'),
+});
+
+/**
+ * AuthenticatorAttestationResponseJSON
+ */
+export const zAuthenticatorAttestationResponseJson = z.object({
+  attestationObject: z
+    .string()
+    .max(16384)
+    .regex(/^[A-Za-z0-9_-]*$/),
+  authenticatorData: z
+    .string()
+    .max(8192)
+    .regex(/^[A-Za-z0-9_-]*$/)
+    .nullish(),
+  clientDataJSON: z
+    .string()
+    .max(4096)
+    .regex(/^[A-Za-z0-9_-]*$/),
+  publicKey: z
+    .string()
+    .max(2048)
+    .regex(/^[A-Za-z0-9_-]*$/)
+    .nullish(),
+  publicKeyAlgorithm: z.int().nullish(),
+  transports: z.array(z.string().max(32)).max(8).optional(),
+});
+
+/**
+ * AuthenticatorSelectionCriteria
+ */
+export const zAuthenticatorSelectionCriteria = z.object({
+  authenticatorAttachment: z.string().nullish(),
+  requireResidentKey: z.boolean().nullish(),
+  residentKey: z.string().nullish(),
+  userVerification: z.string().nullish(),
+});
+
+/**
  * BankAccount
  *
  * D9.1: ein Konto einer Bankverbindung, nur maskiert (``…4711``).
@@ -819,6 +898,23 @@ export const zInstrumentAnchors = z.object({
 });
 
 /**
+ * KeyLabel
+ */
+export const zKeyLabel = z.object({
+  label: z.string().min(1).max(64),
+});
+
+/**
+ * KeyOptionsRequest
+ *
+ * Der erste Schluessel braucht das aktuelle Passwort, jeder weitere die frische
+ * Bestaetigung.
+ */
+export const zKeyOptionsRequest = z.object({
+  password: z.string().min(1).max(1024).nullish(),
+});
+
+/**
  * LineValueV1
  */
 export const zLineValueV1 = z.object({
@@ -886,8 +982,10 @@ export const zMe = z.object({
   email_confirmed_at: z.iso.datetime({ offset: true }).nullish(),
   id: z.int(),
   must_change_password: z.boolean(),
+  must_enroll_second_factor: z.boolean().optional().default(false),
   pending_email: z.string().nullish(),
   role: z.enum(['admin', 'user']),
+  second_factor_required: z.boolean().optional().default(false),
   username: z.string(),
 });
 
@@ -1282,6 +1380,94 @@ export const zProfileDetail = z.object({
 });
 
 /**
+ * PublicKeyCredentialDescriptorJSON
+ */
+export const zPublicKeyCredentialDescriptorJson = z.object({
+  id: z
+    .string()
+    .max(1400)
+    .regex(/^[A-Za-z0-9_-]*$/),
+  transports: z.array(z.string().max(32)).nullish(),
+  type: z.literal('public-key'),
+});
+
+/**
+ * PublicKeyCredentialParameters
+ */
+export const zPublicKeyCredentialParameters = z.object({
+  alg: z.int(),
+  type: z.literal('public-key'),
+});
+
+/**
+ * PublicKeyCredentialRequestOptionsJSON
+ *
+ * ``publicKey`` fuer ``navigator.credentials.get``.
+ */
+export const zPublicKeyCredentialRequestOptionsJson = z.object({
+  allowCredentials: z.array(zPublicKeyCredentialDescriptorJson).optional(),
+  challenge: z.string(),
+  hints: z.array(z.string()).optional(),
+  rpId: z.string().nullish(),
+  timeout: z.int().nullish(),
+  userVerification: z.string().nullish(),
+});
+
+/**
+ * AuthenticationChallenge
+ */
+export const zAuthenticationChallenge = z.object({
+  challenge_id: z.int(),
+  public_key: zPublicKeyCredentialRequestOptionsJson,
+});
+
+/**
+ * LoginChallenge
+ *
+ * Passwort richtig, der zweite Schritt fehlt (MFA-02): Optionen fuer den Schluessel. Das
+ * Ticket steht im Cookie, nie in der Antwort.
+ */
+export const zLoginChallenge = z.object({
+  expires_at: z.iso.datetime({ offset: true }),
+  methods: z.array(z.enum(['webauthn', 'recovery_code'])),
+  public_key: zPublicKeyCredentialRequestOptionsJson,
+});
+
+/**
+ * PublicKeyCredentialRpEntity
+ */
+export const zPublicKeyCredentialRpEntity = z.object({
+  id: z.string(),
+  name: z.string(),
+});
+
+/**
+ * PublicKeyCredentialUserEntityJSON
+ */
+export const zPublicKeyCredentialUserEntityJson = z.object({
+  displayName: z.string(),
+  id: z.string(),
+  name: z.string(),
+});
+
+/**
+ * PublicKeyCredentialCreationOptionsJSON
+ *
+ * ``publicKey`` fuer ``navigator.credentials.create``.
+ */
+export const zPublicKeyCredentialCreationOptionsJson = z.object({
+  attestation: z.string().nullish(),
+  authenticatorSelection: zAuthenticatorSelectionCriteria.nullish(),
+  challenge: z.string(),
+  excludeCredentials: z.array(zPublicKeyCredentialDescriptorJson).optional(),
+  hints: z.array(z.string()).optional(),
+  pubKeyCredParams: z.array(zPublicKeyCredentialParameters),
+  rp: zPublicKeyCredentialRpEntity,
+  timeout: z.int().nullish(),
+  user: zPublicKeyCredentialUserEntityJson,
+});
+
+/**
  * Quintile
  */
 export const zQuintile = z.object({
@@ -1355,6 +1541,52 @@ export const zRankingRow = z.object({
   value_score: z.number().nullable(),
   value_trap_flag: z.boolean().nullable(),
   value_trap_reason: z.enum(['quality', 'momentum']).nullable(),
+});
+
+/**
+ * RecoveryCodeSet
+ *
+ * Ein neuer Satz Wiederherstellungscodes aus dem Browser (MFA-04).
+ */
+export const zRecoveryCodeSet = z.object({
+  codes: z.array(z.string().max(64)).min(1).max(20),
+});
+
+/**
+ * RegistrationChallenge
+ */
+export const zRegistrationChallenge = z.object({
+  challenge_id: z.int(),
+  public_key: zPublicKeyCredentialCreationOptionsJson,
+});
+
+/**
+ * RegistrationResponseJSON
+ *
+ * Antwort von ``navigator.credentials.create`` (``PublicKeyCredential.toJSON()``).
+ */
+export const zRegistrationResponseJson = z.object({
+  authenticatorAttachment: z.string().max(32).nullish(),
+  clientExtensionResults: z.record(z.string(), z.unknown()).optional(),
+  id: z
+    .string()
+    .max(1400)
+    .regex(/^[A-Za-z0-9_-]*$/),
+  rawId: z
+    .string()
+    .max(1400)
+    .regex(/^[A-Za-z0-9_-]*$/),
+  response: zAuthenticatorAttestationResponseJson,
+  type: z.literal('public-key'),
+});
+
+/**
+ * KeyRegistration
+ */
+export const zKeyRegistration = z.object({
+  challenge_id: z.int(),
+  credential: zRegistrationResponseJson,
+  label: z.string().min(1).max(64),
 });
 
 /**
@@ -1660,6 +1892,75 @@ export const zScorePoint = z.object({
 });
 
 /**
+ * SecondFactorAnswer
+ *
+ * Zweiter Schritt der Anmeldung: die Antwort des Schluessels oder ein Code, genau eins.
+ */
+export const zSecondFactorAnswer = z.object({
+  credential: zAuthenticationResponseJson.nullish(),
+  recovery_code: z.string().min(1).max(64).nullish(),
+});
+
+/**
+ * SecondFactorConfirm
+ *
+ * Frische Bestaetigung (MFA-05): mit dem Schluessel samt ``challenge_id`` oder einem Code.
+ */
+export const zSecondFactorConfirm = z.object({
+  challenge_id: z.int().nullish(),
+  credential: zAuthenticationResponseJson.nullish(),
+  recovery_code: z.string().min(1).max(64).nullish(),
+});
+
+/**
+ * SecondFactorConfirmation
+ */
+export const zSecondFactorConfirmation = z.object({
+  confirmed_until: z.iso.datetime({ offset: true }),
+});
+
+/**
+ * SecondFactorEvent
+ */
+export const zSecondFactorEvent = z.object({
+  action: z.string(),
+  actor_name: z.string().nullish(),
+  actor_user_id: z.int().nullish(),
+  at: z.iso.datetime({ offset: true }),
+  key_id: z.int().nullable(),
+  via: z.enum(['self', 'admin', 'cli']),
+});
+
+/**
+ * SecondFactorKey
+ *
+ * Ein aktiver Schluessel, ohne Credential-ID und oeffentlichen Schluessel.
+ */
+export const zSecondFactorKey = z.object({
+  aaguid: z.string().nullish(),
+  created_at: z.iso.datetime({ offset: true }),
+  id: z.int(),
+  label: z.string(),
+  last_used_at: z.iso.datetime({ offset: true }).nullable(),
+  transports: z.array(z.string()),
+});
+
+/**
+ * SecondFactorState
+ *
+ * Stand des zweiten Faktors am eigenen Konto (D11.2).
+ */
+export const zSecondFactorState = z.object({
+  available: z.boolean(),
+  confirmed_until: z.iso.datetime({ offset: true }).nullable(),
+  events: z.array(zSecondFactorEvent),
+  keys: z.array(zSecondFactorKey),
+  must_enroll: z.boolean(),
+  recovery_codes_left: z.int(),
+  required: z.boolean(),
+});
+
+/**
  * Security
  *
  * Ein Wertpapier mit Stammdaten, Listings und dem Listing fuer den Datenabruf.
@@ -1716,6 +2017,7 @@ export const zSessionInfo = z.object({
   ip: z.string().nullish(),
   key: z.string(),
   last_seen: z.iso.datetime({ offset: true }),
+  method: z.enum(['password', 'webauthn', 'recovery_code']).nullish(),
   user_agent: z.string().nullable(),
 });
 
@@ -1852,6 +2154,7 @@ export const zDataExport = z.object({
   profiles: z.array(z.record(z.string(), z.unknown())),
   report_slots: z.array(z.record(z.string(), z.unknown())).optional(),
   report_subscriptions: z.array(z.record(z.string(), z.unknown())).optional(),
+  second_factor: z.record(z.string(), z.array(z.record(z.string(), z.unknown()))).optional(),
   sessions: z.array(z.record(z.string(), z.unknown())),
   statuses: z.array(z.record(z.string(), z.unknown())),
 });
@@ -1991,10 +2294,14 @@ export const zConfirmEmailResponse = z.void();
 
 export const zLoginBody = zLoginRequest;
 
+export const zLoginResponse = z.union([zLoginChallenge, z.void()]);
+
+export const zLoginSecondFactorBody = zSecondFactorAnswer;
+
 /**
  * Successful Response
  */
-export const zLoginResponse = z.void();
+export const zLoginSecondFactorResponse = z.void();
 
 /**
  * Successful Response
@@ -2450,6 +2757,64 @@ export const zUpdateProfileBody = zProfileUpdate;
  * Successful Response
  */
 export const zUpdateProfileResponse = zMe;
+
+/**
+ * Successful Response
+ */
+export const zSecondFactorStateResponse = zSecondFactorState;
+
+export const zConfirmBody = zSecondFactorConfirm;
+
+/**
+ * Successful Response
+ */
+export const zConfirmResponse = zSecondFactorConfirmation;
+
+/**
+ * Successful Response
+ */
+export const zConfirmOptionsResponse = zAuthenticationChallenge;
+
+export const zRegisterKeyBody = zKeyRegistration;
+
+/**
+ * Successful Response
+ */
+export const zRegisterKeyResponse = zSecondFactorKey;
+
+export const zKeyOptionsBody = zKeyOptionsRequest;
+
+/**
+ * Successful Response
+ */
+export const zKeyOptionsResponse = zRegistrationChallenge;
+
+export const zRenameKeyBody = zKeyLabel;
+
+export const zRenameKeyPath = z.object({
+  key_id: z.int(),
+});
+
+/**
+ * Successful Response
+ */
+export const zRenameKeyResponse = zSecondFactorKey;
+
+export const zRevokeKeyPath = z.object({
+  key_id: z.int(),
+});
+
+/**
+ * Successful Response
+ */
+export const zRevokeKeyResponse = z.void();
+
+export const zReplaceRecoveryCodesBody = zRecoveryCodeSet;
+
+/**
+ * Successful Response
+ */
+export const zReplaceRecoveryCodesResponse = z.void();
 
 /**
  * Response List Sessions

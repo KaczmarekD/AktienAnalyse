@@ -27,6 +27,7 @@ from va_web_api.identity.second_factor_ports import (
     CodeExists,
     CredentialExists,
     EventActor,
+    LastKey,
     NewKey,
     SecondFactorStore,
     TooManyKeys,
@@ -184,6 +185,21 @@ class TestKeys:
         assert stores.factor.recovery_codes_left(user_id) == 0
         assert not stores.factor.use_recovery_code(user_id, hashes[0], at=T0)
 
+    def test_keep_last(self, stores):
+        """D11.2: Bei Pflicht bleibt der letzte Schluessel, geprueft unter der Sperre."""
+        user_id = _user(stores)
+        first = stores.factor.add_key(user_id, _new_key(1), label="A", actor=SELF, at=T0)
+        second = stores.factor.add_key(user_id, _new_key(2), label="B", actor=SELF, at=T0)
+        assert stores.factor.revoke_key(
+            first, reason="user", actor=SELF, at=T0, action="key_revoked", keep_last=True
+        )
+        with pytest.raises(LastKey):
+            stores.factor.revoke_key(
+                second, reason="user", actor=SELF, at=T0, action="key_revoked", keep_last=True
+            )
+        assert [k.id for k in stores.factor.keys(user_id)] == [second]
+        assert [e.action for e in stores.factor.events(user_id)].count("key_revoked") == 1
+
     def test_clone_suspected_is_its_own_action(self, stores):
         user_id = _user(stores)
         key_id = stores.factor.add_key(user_id, _new_key(), label="K", actor=SELF, at=T0)
@@ -245,6 +261,13 @@ class TestChallenges:
         self._add(stores, anna, at=T0 + timedelta(minutes=1), purpose="confirm")
         self._add(stores, bert, at=T0)
         assert stores.factor.count_challenges(anna, since=T0 - timedelta(hours=1)) == 2
+        self._add(stores, anna, at=T0)
+        # D11.2: Die Grenze zaehlt nur Registrieren und Bestaetigen
+        since = T0 - timedelta(hours=1)
+        assert stores.factor.count_challenges(anna, since=since) == 3
+        assert stores.factor.count_challenges(anna, since=since, purposes=("register",)) == 1
+        both = ("register", "confirm")
+        assert stores.factor.count_challenges(anna, since=since, purposes=both) == 2
 
 
 class TestRecoveryCodes:
@@ -260,6 +283,22 @@ class TestRecoveryCodes:
             "recovery_code_used",
             "recovery_codes_created",
         ]
+
+    def test_usable_uses_nothing(self, stores):
+        anna, bert = _user(stores, "anna"), _user(stores, "bert")
+        hashes = [recovery_code_hash(c) for c in new_recovery_codes()]
+        assert not stores.factor.recovery_code_usable(anna, hashes[0])
+        stores.factor.replace_recovery_codes(anna, hashes, actor=_actor(anna), at=T0)
+        assert stores.factor.recovery_code_usable(anna, hashes[0])
+        assert stores.factor.recovery_code_usable(anna, hashes[0])
+        assert not stores.factor.recovery_code_usable(bert, hashes[0])
+        assert stores.factor.recovery_codes_left(anna) == 10
+        stores.factor.use_recovery_code(anna, hashes[0], at=T0)
+        assert not stores.factor.recovery_code_usable(anna, hashes[0])
+        stores.factor.replace_recovery_codes(
+            anna, [recovery_code_hash(c) for c in new_recovery_codes()], actor=_actor(anna), at=T0
+        )
+        assert not stores.factor.recovery_code_usable(anna, hashes[1])
 
     def test_without_set(self, stores):
         user_id = _user(stores)
@@ -306,6 +345,25 @@ class TestVerification:
         last = stores.factor.last_verification(id_hash)
         assert last is not None
         assert (last.method, last.key_id, last.at) == ("webauthn", key_id, T0 + timedelta(1))
+
+    def test_the_first_names_the_login(self, stores):
+        """D11.2: Wie eine Sitzung begann, zeigt die Liste der Sitzungen; spaetere Bestaetigungen
+        aendern das nicht."""
+        user_id = _user(stores)
+        key_id = stores.factor.add_key(user_id, _new_key(), label="K", actor=SELF, at=T0)
+        first, second, plain = "a" * 64, "b" * 64, "c" * 64
+        for id_hash in (first, second, plain):
+            _session(stores, user_id, id_hash)
+        stores.factor.add_verification(first, method="recovery_code", key_id=None, at=T0)
+        stores.factor.add_verification(
+            first, method="webauthn", key_id=key_id, at=T0 + timedelta(1)
+        )
+        stores.factor.add_verification(second, method="password", key_id=None, at=T0)
+        assert stores.factor.session_methods([first, second, plain]) == {
+            first: "recovery_code",
+            second: "password",
+        }
+        assert stores.factor.session_methods([]) == {}
 
 
 class TestEvents:

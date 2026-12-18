@@ -17,6 +17,9 @@ einer Transaktion in die Outbox. Export aller eigenen Zeilen ohne Hashes.
 Seit S04: Ein Admin sieht, bis wann ein Konto gesperrt ist, und hebt die Sperre auf; wird ein
 Konto gesperrt, steht eine Warnung im Log (ID und Rolle, ohne Name und Adresse). Seit S09
 beendet ein Nutzer einzelne eigene Sitzungen.
+
+Seit D11.2 (ADR-0015): Ein Konto mit Sicherheitsschluessel meldet sich in zwei Schritten an, die
+Ablaeufe des zweiten Faktors stehen in ``second_factor_service`` (``SecondFactorFlows``).
 """
 
 from __future__ import annotations
@@ -27,7 +30,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from functools import cached_property
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from va_contracts import Envelope, new_envelope
 from va_contracts.events.v1 import (
@@ -52,6 +55,11 @@ from .domain import (
     valid_email,
 )
 from .ports import IdentityStore, SessionRecord, UserRecord
+from .second_factor import SecondFactorPolicy
+from .second_factor_service import LoginPending, SecondFactorFlows, SecondFactorUnavailable
+
+if TYPE_CHECKING:
+    from .second_factor_ports import SecondFactorStore, WebAuthnVerifier
 
 SOURCE = "va/web-api"
 log = logging.getLogger(__name__)
@@ -122,9 +130,12 @@ class User:
     email: str | None
     must_change_password: bool = False  # D1.4: Einmal-Passwort, vor allem anderen zu ersetzen
     email_confirmed_at: datetime | None = None  # F28: per Link bestaetigt
+    # D11.2 (MFA-03): Pflicht fuer die Rolle; ohne aktiven Schluessel „Einrichtung noetig“
+    second_factor_required: bool = False
+    must_enroll_second_factor: bool = False
 
     @classmethod
-    def of(cls, record: UserRecord) -> User:
+    def of(cls, record: UserRecord, *, required: bool = False, must_enroll: bool = False) -> User:
         return cls(
             record.id,
             record.username,
@@ -133,6 +144,8 @@ class User:
             record.email,
             must_change_password=record.must_change,
             email_confirmed_at=record.email_confirmed_at,
+            second_factor_required=required,
+            must_enroll_second_factor=must_enroll,
         )
 
 
@@ -177,6 +190,7 @@ class ActiveSession:
     current: bool
     key: str = ""
     ip: str | None = None
+    method: str | None = None  # D11.2: password, webauthn oder recovery_code
 
 
 # D1.2, Uebergang bis D1.4/D1.5 (WEB_API_AUTH_REQUIRED=false): wie unter ADR-0007 darf jeder im
@@ -198,7 +212,7 @@ def _utcnow() -> datetime:
     return datetime.now(UTC)
 
 
-class IdentityService:
+class IdentityService(SecondFactorFlows):
     def __init__(
         self,
         store: IdentityStore,
@@ -207,8 +221,16 @@ class IdentityService:
         sessions: SessionPolicy | None = None,
         lockout: LockoutPolicy | None = None,
         clock: Callable[[], datetime] = _utcnow,
+        second_factor: SecondFactorStore | None = None,
+        verifier: WebAuthnVerifier | None = None,
+        second_factor_policy: SecondFactorPolicy | None = None,
     ) -> None:
+        """``second_factor`` und ``verifier`` (D11.2): ohne Speicher kein zweiter Faktor, ohne
+        Pruefung (keine RP-ID) melden sich Konten mit Schluessel nicht an (MFA-09)."""
         self._store = store
+        self._second = second_factor
+        self._verifier = verifier
+        self.second_factor_policy = second_factor_policy or SecondFactorPolicy()
         self._hasher = hasher or PasswordHasher()
         self.sessions = sessions or SessionPolicy()
         self.lockout = lockout or LockoutPolicy()
@@ -279,7 +301,12 @@ class IdentityService:
 
     def login(
         self, username: str, password: str, *, ip: str | None, user_agent: str | None = None
-    ) -> LoginResult:
+    ) -> LoginResult | LoginPending:
+        """Erster Schritt; mit aktivem Schluessel ``LoginPending`` statt einer Sitzung (MFA-02).
+
+        Wirft ``LoginLocked``, ``LoginFailed`` oder ``SecondFactorUnavailable`` (Konto mit
+        Schluessel, aber keine RP-ID: nie ohne zweiten Faktor, MFA-09).
+        """
         now = self.now()
         name = username.strip().lower()
         self._ensure_not_locked(name, ip, now)
@@ -295,18 +322,50 @@ class IdentityService:
         if not record.active:
             self._log(name, record.id, ip, "disabled", now)
             raise LoginFailed
+        keys = self.active_keys(record.id)
+        if keys:
+            if self._verifier is None:
+                self._log(name, record.id, ip, "second_factor_pending", now)
+                raise SecondFactorUnavailable
+            return self._start_second_step(record, keys, ip=ip, now=now)
+        return self._open_session(record, ip=ip, user_agent=user_agent, now=now, method="password")
+
+    def _open_session(
+        self,
+        record: UserRecord,
+        *,
+        ip: str | None,
+        user_agent: str | None,
+        now: datetime,
+        method: str,
+        key_id: int | None = None,
+    ) -> LoginResult:
+        """Die Sitzung nach vollstaendiger Anmeldung; ``method`` gilt als ihre erste
+        Bestaetigung (D11.2)."""
         token = new_session_token()
         expires_at = self.sessions.expires_at(now)
+        id_hash = token_hash(token)
         self._store.create_session(
-            id_hash=token_hash(token),
+            id_hash=id_hash,
             user_id=record.id,
             created_at=now,
             expires_at=expires_at,
             user_agent=(user_agent or "")[:300] or None,
             ip=ip,
         )
-        self._log(name, record.id, ip, "ok", now)
-        return LoginResult(token=token, user=User.of(record), expires_at=expires_at)
+        if self._second is not None:
+            self._second.add_verification(id_hash, method=method, key_id=key_id, at=now)
+        self._log(record.username, record.id, ip, "ok", now)
+        return LoginResult(token=token, user=self._user(record), expires_at=expires_at)
+
+    def _user(self, record: UserRecord) -> User:
+        """Das Konto mit Pflicht und „Einrichtung noetig“ (MFA-03)."""
+        required = self.second_factor_policy.required(record.role)
+        return User.of(
+            record,
+            required=required,
+            must_enroll=required and not self.active_keys(record.id),
+        )
 
     def authenticate(self, token: str | None, *, touch: bool = True) -> User | None:
         """Der Nutzer einer gueltigen Sitzung, sonst ``None``.
@@ -331,7 +390,7 @@ class IdentityService:
             return None
         if touch and self.sessions.needs_touch(session.last_seen, now):
             self._store.touch_session(id_hash, at=now)
-        return User.of(record)
+        return self._user(record)
 
     def logout(self, token: str | None) -> None:
         if not token:
@@ -355,17 +414,7 @@ class IdentityService:
         Anmeldung. Wer die Sitzung hat, kann ohnehin nur dieses Konto angreifen.
         """
         now = self.now()
-        self._ensure_not_locked(user.username, None, now)
-        record = self._store.get_user(user.id)
-        if (
-            record is None
-            or record.password_hash is None
-            or not self._verify(current, record.password_hash)
-        ):
-            self._log(user.username, user.id, None, "wrong_password", now)
-            if record is not None:
-                self._warn_if_locked(record, now)
-            raise WrongPassword
+        self._require_password(user, current, now)
         problems = password_problems(new, username=user.username)
         if new == current:
             problems.append("Das neue Passwort muss sich vom bisherigen unterscheiden")
@@ -374,13 +423,28 @@ class IdentityService:
         self._store.set_password(user.id, self._hash(new), must_change=False, at=now)
         return self._store.revoke_sessions(user.id, reason="password_changed", at=now, keep=session)
 
+    def _require_password(self, user: User, password: str, now: datetime) -> None:
+        """Das aktuelle Passwort eines angemeldeten Kontos; falsch zaehlt als Fehlversuch, nur
+        fuer das Konto. Wirft ``LoginLocked`` oder ``WrongPassword``."""
+        self._ensure_not_locked(user.username, None, now)
+        record = self._store.get_user(user.id)
+        if (
+            record is None
+            or record.password_hash is None
+            or not self._verify(password, record.password_hash)
+        ):
+            self._log(user.username, user.id, None, "wrong_password", now)
+            if record is not None:
+                self._warn_if_locked(record, now)
+            raise WrongPassword
+
     def set_display_name(self, user: User, display_name: str | None) -> User:
         name = display_name.strip() if display_name else None
         self._store.set_display_name(user.id, name or None, at=self.now())
         record = self._store.get_user(user.id)
         if record is None:
             raise UnknownUser(user.id)
-        return User.of(record)
+        return self._user(record)
 
     # --- Mail-Adresse und Export (D1.6, NUT-10, NUT-12) ---
 
@@ -467,6 +531,7 @@ class IdentityService:
     def active_sessions(self, user: User, *, current: str | None) -> list[ActiveSession]:
         """Die gueltigen Sitzungen, zuletzt aktive zuerst. ``current``: Hash dieser Sitzung."""
         active = sorted(self._active(user), key=lambda s: (s.last_seen, s.created_at), reverse=True)
+        methods = self.session_methods([s.id_hash for s in active])
         return [
             ActiveSession(
                 s.created_at,
@@ -476,6 +541,7 @@ class IdentityService:
                 s.id_hash == current,
                 key=session_key(s.id_hash),
                 ip=s.ip,
+                method=methods.get(s.id_hash),
             )
             for s in active
         ]

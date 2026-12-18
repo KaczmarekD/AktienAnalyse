@@ -57,7 +57,7 @@ async def _session_user(ws: WebSocket, settings: WebApiSettings) -> tuple[User, 
     """Wer sich verbindet, mit dem Hash der Sitzung; ``None``: abzulehnen.
 
     Im Uebergang ohne Sitzungspflicht ``LAN_USER`` ohne Sitzung (wie unter ADR-0007). Mit
-    Einmal-Passwort keine Verbindung, wie bei REST (D1.4).
+    Einmal-Passwort (D1.4) oder bei „Einrichtung noetig“ (D11.2) keine Verbindung, wie bei REST.
     """
     if not settings.auth_required:
         return LAN_USER, None
@@ -67,7 +67,7 @@ async def _session_user(ws: WebSocket, settings: WebApiSettings) -> tuple[User, 
         return None
     # Die Pruefung liest die Datenbank: nicht in der Event-Loop
     user = await asyncio.to_thread(identity.authenticate, token)
-    if user is None or user.must_change_password:
+    if user is None or user.must_change_password or user.must_enroll_second_factor:
         return None
     return user, token_hash(token)
 

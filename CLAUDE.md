@@ -295,6 +295,19 @@ Jeder Service hängt über einen `ReliableBus` am Bus. Er verarbeitet ein Event 
   der Logger `fido2` steht auf ERROR. Eine Pflicht ohne RP-ID oder eine RP-ID ohne passende
   Origin startet das web-api nicht. Getestet mit `SoftAuthenticator`
   (`services/web-api/tests/softauthn.py`).
+  Seit D11.2 die Abläufe (`identity.second_factor_service.SecondFactorFlows`, Mixin von
+  `IdentityService`) und die API: Ein Konto mit Schlüssel bekommt beim Login 200 `LoginChallenge`
+  und das Ticket-Cookie (`__Host-va_login`, `<ID der Challenge>.<Ticket>`, 5 Minuten, einmal),
+  die Sitzung erst über `POST /auth/login/second-factor` (Schlüssel oder Code, Fehlversuch zählt
+  zur Sperre). Router `api/second_factor.py` unter `/me/second-factor` (Status, frische
+  Bestätigung 10 Minuten, Schlüssel registrieren, umbenennen, entfernen, Codes): echte Sitzung,
+  fremder Schlüssel 404, ohne frische Bestätigung 428, ohne RP-ID 503 (der Status sagt
+  `available: false`). Pflicht ohne Schlüssel: `must_enroll_second_factor`, alles außer `/me/*`
+  403, kein WebSocket. Der erste Schlüssel braucht das Passwort und beendet die anderen
+  Sitzungen. Ein Zähler, der zurückgeht, lehnt ab und widerruft den Schlüssel nur, wenn ein
+  weiterer aktiv ist. `GET /me/sessions` nennt `method`, `/me/export` `second_factor`.
+  `va_platform.redaction` schwärzt Codes in Logs. In Compose `UI_RP_ID` und `SECOND_FACTOR`
+  (lokal und im E2E-Stack `localhost`).
 - Ohne NATS (`make api` aus der `.venv`) startet es über `src.web:create_app`. Diese Composition
   Root rechnet Vorschau und Profil-Befehle mit dem Code von scoring im selben Prozess
   (`LocalCaller`, Rolle `va_profiles`), denn `va_web_api` darf `va_scoring` nicht importieren.

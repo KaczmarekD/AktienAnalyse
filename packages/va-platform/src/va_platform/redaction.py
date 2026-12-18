@@ -2,7 +2,8 @@
 docs/architecture/depot/nutzer.md).
 
 ``RedactingFilter`` schwaerzt in jeder Log-Zeile Mail-Adressen und die Werte hinter
-``password``, ``passwort``, ``pin``, ``tan``, ``token``, ``secret`` und ``session``. Er haengt an
+``password``, ``passwort``, ``pin``, ``tan``, ``token``, ``secret`` und ``session``, seit D11.2
+auch alles im Format eines Wiederherstellungscodes des zweiten Faktors. Er haengt an
 den Handlern (``install_redaction``), nicht an Loggern: Ein Filter am Logger saehe die Zeilen
 seiner Kind-Logger nicht. Tracebacks (``exc_info``) werden ebenso geschwaerzt.
 """
@@ -19,10 +20,17 @@ SECRET_VALUE = re.compile(
     r"(\"[^\"]*\"|'[^']*'|\S+)"
 )
 URL_PASSWORD = re.compile(r"(://[^:/@\s]+:)([^@\s]+)(@)")
+# D11.2: Wiederherstellungscodes (16 Zeichen Base32), mit Bindestrichen in jeder Schreibweise,
+# ohne nur mit einer Ziffer 2 bis 7 darin (sonst traefe es lange Woerter)
+RECOVERY_CODE = re.compile(
+    r"(?i)\b[a-z2-7]{4}-[a-z2-7]{4}-[a-z2-7]{4}-[a-z2-7]{4}\b"
+    r"|\b(?=[a-z]*[2-7])[a-z2-7]{16}\b"
+)
 MASK = "***"
 
 
 def redact(text: str) -> str:
+    text = RECOVERY_CODE.sub(MASK, text)
     text = URL_PASSWORD.sub(lambda m: f"{m.group(1)}{MASK}{m.group(3)}", text)
     text = SECRET_VALUE.sub(lambda m: f"{m.group(1)}{m.group(2)}{MASK}", text)
     return EMAIL.sub("<mail>", text)

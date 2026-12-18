@@ -183,7 +183,11 @@ def export_data(request: Request, user: SessionUser, identity: Identity) -> JSON
         raise HTTPException(status_code=502, detail=str(e)) from e
     connections = [BankConnectionExport.model_validate(c.model_dump()) for c in exported]
     data = DataExport(
-        exported_at=now, depots=depots, bank_connections=connections, **identity.export(user)
+        exported_at=now,
+        depots=depots,
+        bank_connections=connections,
+        second_factor=identity.second_factor_export(user.id),  # D11.2
+        **identity.export(user),
     )
     filename = f"va-daten-{user.username}-{now:%Y-%m-%d}.json"
     return JSONResponse(
@@ -206,6 +210,7 @@ def list_sessions(
             current=s.current,
             key=s.key,
             ip=s.ip,
+            method=s.method,  # type: ignore[arg-type]
         )
         for s in identity.active_sessions(user, current=session_hash(request, settings))
     ]

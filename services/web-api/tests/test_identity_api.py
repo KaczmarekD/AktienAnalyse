@@ -169,6 +169,8 @@ class TestSession:
             "must_change_password": False,  # D1.4
             "pending_email": None,  # D1.6: neue Adresse, bis sie bestaetigt ist
             "email_confirmed_at": None,  # F28: vom Admin eingetragen, nicht per Link
+            "second_factor_required": False,  # D11.2: ohne RP-ID nie Pflicht
+            "must_enroll_second_factor": False,
         }
 
     def test_me_without_session(self, client):

@@ -25,6 +25,10 @@ from va_platform.redaction import RedactingFilter, install_redaction, redact
         ('secret: "s3cr3t"', "s3cr3t"),
         ("session_id=Zx9", "Zx9"),
         ("Verbinde postgresql+psycopg://va_web:Geheim42@db:5432/x", "Geheim42"),
+        # D11.2: Wiederherstellungscodes in jeder Schreibweise
+        ("Code ABCD-EF23-GH45-JK67 benutzt", "ABCD-EF23-GH45-JK67"),
+        ("code abcdef23gh45jk67 abgelehnt", "abcdef23gh45jk67"),
+        ("Eingabe abcd-efgh-ijkl-mnop", "abcd-efgh-ijkl-mnop"),
     ],
 )
 def test_secrets_and_addresses_are_blacked_out(text, secret):
@@ -38,6 +42,10 @@ def test_secrets_and_addresses_are_blacked_out(text, secret):
         "Token abgelaufen",  # ohne Wert
         "Spinner gestartet",  # pin nur als Teil eines Wortes
         "postgresql+psycopg://db:5432/value_analyzer",
+        # D11.2: lange Woerter und Kennungen sind keine Codes
+        "Wiederherstellungscodes fuer Konto 5 erzeugt",
+        "Sicherheitsschluessel registriert",
+        "DE0007164600 mit Kurs 182,5",
     ],
 )
 def test_ordinary_lines_stay_unchanged(text):

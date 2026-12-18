@@ -360,6 +360,10 @@ class Me(_Model):
     # F28: wann ``email`` per Link bestaetigt wurde; fehlt auch bei einer Adresse, die ein Admin
     # eingetragen hat (sie gilt als bestaetigt)
     email_confirmed_at: datetime | None = None
+    # D11.2 (MFA-03): Pflicht fuer die Rolle; ohne aktiven Schluessel „Einrichtung noetig“: bis
+    # dahin antworten die anderen Endpunkte mit 403
+    second_factor_required: bool = False
+    must_enroll_second_factor: bool = False
 
 
 class SessionState(_Model):
@@ -403,6 +407,9 @@ class DataExport(_Model):
     depots: list[DepotExport] = Field(default_factory=list)
     # D7.2: Abos der Depotberichte mit allen Versionen
     report_subscriptions: list[dict[str, Any]] = Field(default_factory=list)
+    # D11.2: zweiter Faktor je Tabelle, ohne oeffentliche Schluessel, Credential-IDs, Hashes und
+    # Challenges (MFA-10)
+    second_factor: dict[str, list[dict[str, Any]]] = Field(default_factory=dict)
     # D7.3: Slots der Depotberichte mit allen Zustaenden
     report_slots: list[dict[str, Any]] = Field(default_factory=list)
     # D9.1: Bankverbindungen aus depot-gateway mit allen Namen, Status und Konten (maskiert)
@@ -422,6 +429,8 @@ class SessionInfo(_Model):
     current: bool
     key: str
     ip: str | None = None
+    # D11.2: womit die Sitzung angemeldet wurde
+    method: Literal["password", "webauthn", "recovery_code"] | None = None
 
 
 class Account(_Model):
@@ -1272,3 +1281,210 @@ class DepotExport(_Model):
     bank_links: list[BankLinkEntryV1] = Field(default_factory=list)
     # D9.6: alle Ergebnisse der Abrufe bei der Bank, aelteste zuerst
     bank_imports: list[BankImport] = Field(default_factory=list)
+
+
+# --- D11.2: zweiter Faktor (ADR-0015), Optionen und Antworten nach WebAuthn Level 3 -------------
+# Bytes als base64url ohne Auffuellen, Namen der Felder wie in der Spezifikation (der Browser
+# liefert und erwartet sie so). Die Grenzen halten nur uebergrosse Eingaben ab; was gilt, prueft
+# ``Fido2Verifier``.
+_B64URL = r"^[A-Za-z0-9_-]*$"
+_Transport = Annotated[str, Field(max_length=32)]
+SecondFactorMethod = Literal["webauthn", "recovery_code"]
+
+
+class PublicKeyCredentialDescriptorJSON(_Model):
+    type: Literal["public-key"]
+    id: str = Field(max_length=1400, pattern=_B64URL)
+    transports: list[_Transport] | None = None
+
+
+class PublicKeyCredentialRpEntity(_Model):
+    id: str
+    name: str
+
+
+class PublicKeyCredentialUserEntityJSON(_Model):
+    id: str
+    name: str
+    displayName: str
+
+
+class PublicKeyCredentialParameters(_Model):
+    type: Literal["public-key"]
+    alg: int
+
+
+class AuthenticatorSelectionCriteria(_Model):
+    authenticatorAttachment: str | None = None
+    residentKey: str | None = None
+    requireResidentKey: bool | None = None
+    userVerification: str | None = None
+
+
+class PublicKeyCredentialCreationOptionsJSON(_Model):
+    """``publicKey`` fuer ``navigator.credentials.create``."""
+
+    rp: PublicKeyCredentialRpEntity
+    user: PublicKeyCredentialUserEntityJSON
+    challenge: str
+    pubKeyCredParams: list[PublicKeyCredentialParameters]
+    timeout: int | None = None
+    excludeCredentials: list[PublicKeyCredentialDescriptorJSON] = Field(default_factory=list)
+    authenticatorSelection: AuthenticatorSelectionCriteria | None = None
+    hints: list[str] = Field(default_factory=list)
+    attestation: str | None = None
+
+
+class PublicKeyCredentialRequestOptionsJSON(_Model):
+    """``publicKey`` fuer ``navigator.credentials.get``."""
+
+    challenge: str
+    timeout: int | None = None
+    rpId: str | None = None
+    allowCredentials: list[PublicKeyCredentialDescriptorJSON] = Field(default_factory=list)
+    userVerification: str | None = None
+    hints: list[str] = Field(default_factory=list)
+
+
+class AuthenticatorAssertionResponseJSON(_Model):
+    clientDataJSON: str = Field(max_length=4096, pattern=_B64URL)
+    authenticatorData: str = Field(max_length=2048, pattern=_B64URL)
+    signature: str = Field(max_length=1024, pattern=_B64URL)
+    userHandle: str | None = Field(default=None, max_length=128, pattern=_B64URL)
+
+
+class AuthenticationResponseJSON(_Model):
+    """Antwort von ``navigator.credentials.get`` (``PublicKeyCredential.toJSON()``)."""
+
+    id: str = Field(max_length=1400, pattern=_B64URL)
+    rawId: str = Field(max_length=1400, pattern=_B64URL)
+    type: Literal["public-key"]
+    response: AuthenticatorAssertionResponseJSON
+    authenticatorAttachment: str | None = Field(default=None, max_length=32)
+    clientExtensionResults: dict[str, Any] = Field(default_factory=dict)
+
+
+class AuthenticatorAttestationResponseJSON(_Model):
+    clientDataJSON: str = Field(max_length=4096, pattern=_B64URL)
+    attestationObject: str = Field(max_length=16384, pattern=_B64URL)
+    transports: list[_Transport] = Field(default_factory=list, max_length=8)
+    # liefert ``toJSON()`` zusaetzlich; geprueft wird nur ``attestationObject``
+    authenticatorData: str | None = Field(default=None, max_length=8192, pattern=_B64URL)
+    publicKey: str | None = Field(default=None, max_length=2048, pattern=_B64URL)
+    publicKeyAlgorithm: int | None = None
+
+
+class RegistrationResponseJSON(_Model):
+    """Antwort von ``navigator.credentials.create`` (``PublicKeyCredential.toJSON()``)."""
+
+    id: str = Field(max_length=1400, pattern=_B64URL)
+    rawId: str = Field(max_length=1400, pattern=_B64URL)
+    type: Literal["public-key"]
+    response: AuthenticatorAttestationResponseJSON
+    authenticatorAttachment: str | None = Field(default=None, max_length=32)
+    clientExtensionResults: dict[str, Any] = Field(default_factory=dict)
+
+
+class LoginChallenge(_Model):
+    """Passwort richtig, der zweite Schritt fehlt (MFA-02): Optionen fuer den Schluessel. Das
+    Ticket steht im Cookie, nie in der Antwort."""
+
+    methods: list[SecondFactorMethod]
+    public_key: PublicKeyCredentialRequestOptionsJSON
+    expires_at: datetime
+
+
+class SecondFactorAnswer(_Model):
+    """Zweiter Schritt der Anmeldung: die Antwort des Schluessels oder ein Code, genau eins."""
+
+    credential: AuthenticationResponseJSON | None = None
+    recovery_code: str | None = Field(default=None, min_length=1, max_length=64)
+
+    @model_validator(mode="after")
+    def _exactly_one(self) -> SecondFactorAnswer:
+        if (self.credential is None) == (self.recovery_code is None):
+            msg = "Genau eins: credential oder recovery_code"
+            raise ValueError(msg)
+        return self
+
+
+class SecondFactorConfirm(SecondFactorAnswer):
+    """Frische Bestaetigung (MFA-05): mit dem Schluessel samt ``challenge_id`` oder einem Code."""
+
+    challenge_id: int | None = None
+
+    @model_validator(mode="after")
+    def _challenge_with_key(self) -> SecondFactorConfirm:
+        if self.credential is not None and self.challenge_id is None:
+            msg = "challenge_id fehlt"
+            raise ValueError(msg)
+        return self
+
+
+class SecondFactorConfirmation(_Model):
+    confirmed_until: datetime
+
+
+class AuthenticationChallenge(_Model):
+    challenge_id: int
+    public_key: PublicKeyCredentialRequestOptionsJSON
+
+
+class RegistrationChallenge(_Model):
+    challenge_id: int
+    public_key: PublicKeyCredentialCreationOptionsJSON
+
+
+class KeyOptionsRequest(_Model):
+    """Der erste Schluessel braucht das aktuelle Passwort, jeder weitere die frische
+    Bestaetigung."""
+
+    password: str | None = Field(default=None, min_length=1, max_length=PASSWORD_MAX)
+
+
+class KeyRegistration(_Model):
+    challenge_id: int
+    label: str = Field(min_length=1, max_length=64)
+    credential: RegistrationResponseJSON
+
+
+class KeyLabel(_Model):
+    label: str = Field(min_length=1, max_length=64)
+
+
+class SecondFactorKey(_Model):
+    """Ein aktiver Schluessel, ohne Credential-ID und oeffentlichen Schluessel."""
+
+    id: int
+    label: str
+    created_at: datetime
+    last_used_at: datetime | None
+    transports: list[str]
+    aaguid: str | None = None  # nur zur Anzeige, falls der Schluessel ihn nennt
+
+
+class SecondFactorEvent(_Model):
+    action: str
+    key_id: int | None
+    via: Literal["self", "admin", "cli"]
+    actor_user_id: int | None = None
+    actor_name: str | None = None  # beim Kommando der Name aus ``--by``
+    at: datetime
+
+
+class SecondFactorState(_Model):
+    """Stand des zweiten Faktors am eigenen Konto (D11.2)."""
+
+    available: bool  # auf diesem Server eingerichtet (RP-ID gesetzt)
+    required: bool
+    must_enroll: bool
+    keys: list[SecondFactorKey]
+    recovery_codes_left: int
+    confirmed_until: datetime | None  # frische Bestaetigung dieser Sitzung
+    events: list[SecondFactorEvent]
+
+
+class RecoveryCodeSet(_Model):
+    """Ein neuer Satz Wiederherstellungscodes aus dem Browser (MFA-04)."""
+
+    codes: list[Annotated[str, Field(max_length=64)]] = Field(min_length=1, max_length=20)

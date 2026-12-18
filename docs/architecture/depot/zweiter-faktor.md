@@ -151,7 +151,7 @@ Name) erfüllt der Betrieb seit D1.5 ohnehin. Begründung und verworfene Alterna
 | MFA-08 | Muss | Prüfprotokoll: wer wann welchen Schlüssel registriert, umbenannt oder entfernt, Codes erzeugt oder benutzt, zurückgesetzt hat, und Auffälligkeiten (Zähler). Der Nutzer sieht das eigene, Admins den Status je Konto. |
 | MFA-09 | Muss | Fail closed: Ohne RP-ID oder ohne Bibliothek meldet sich ein Konto mit Schlüssel nicht an (503), nie ohne zweiten Faktor. Pflicht ohne RP-ID verhindert den Start des web-api. |
 | MFA-10 | Muss | Keine Codes, Tickets, Challenges oder Antworten des Schlüssels in Logs und Traces. Der Export enthält Schlüssel und Protokoll ohne öffentliche Schlüssel und Hashes; das Löschkommando umfasst alle neuen Tabellen. |
-| MFA-11 | Muss | Signaturzähler: Meldet ein Schlüssel einen Zähler über 0, der nicht größer ist als der zuletzt gesehene, wird die Anmeldung abgelehnt, der Schlüssel widerrufen (Grund `clone_suspected`) und das als „möglicherweise kopiert“ protokolliert. Weiter geht es mit einem anderen Schlüssel oder einem Code. |
+| MFA-11 | Muss | Signaturzähler: Meldet ein Schlüssel einen Zähler über 0, der nicht größer ist als der zuletzt gesehene, wird die Anmeldung abgelehnt und das als „möglicherweise kopiert“ protokolliert (`sign_count_regression`). Hat das Konto einen weiteren aktiven Schlüssel, wird der verdächtige widerrufen (Grund `clone_suspected`); weiter geht es mit dem anderen Schlüssel oder einem Code. Der einzige Schlüssel bleibt (seit D11.2): Sonst schaltete eine einzige gefälschte Antwort den zweiten Faktor ab, und das Konto wäre nur noch mit Passwort geschützt. |
 | MFA-12 | Soll | Sicherheitsmeldung per Mail an die bestätigte Adresse: Schlüssel hinzugefügt oder entfernt, Code benutzt, Reset. |
 | MFA-13 | Soll | Mit dem ersten Schlüssel, beim Entfernen eines Schlüssels und beim Reset enden alle anderen Sitzungen des Kontos. |
 | MFA-14 | Kann | Anmeldung ohne Passwort mit Passkey (auffindbarer Schlüssel mit PIN). Eigenes ADR. |
@@ -166,15 +166,16 @@ Name) erfüllt der Betrieb seit D1.5 ohnehin. Begründung und verworfene Alterna
    bekommt seine Sitzung wie bisher (204 mit Cookie).
 3. Ein Konto mit Schlüssel bekommt **kein** Sitzungs-Cookie, sondern ein Anmelde-Ticket: 256 Bit im
    Cookie `__Host-va_login` (`HttpOnly`, `Secure`, `SameSite=Strict`, Pfad `/`, 5 Minuten; lokal
-   `va_login`), in der Datenbank sein SHA-256 mit einer Challenge von 32 Byte. `login_event`
+   `va_login`), in der Datenbank sein SHA-256 mit einer Challenge von 32 Byte. Das Cookie trägt
+   `<ID der Challenge>.<Ticket>`: Die ID findet die Zeile, verglichen wird der Hash des Tickets. `login_event`
    bekommt `second_factor_pending`. Antwort 200 mit den Optionen für `navigator.credentials.get`:
    `challenge`, `rpId`, `allowCredentials` (die aktiven Schlüssel des Kontos mit Transporten),
    `userVerification: discouraged`, `timeout` 120 s, `hints: ["security-key"]`.
 4. Das UI zeigt „YubiKey einstecken und berühren“; ein Klick startet die Abfrage im Browser.
 5. `POST /api/v1/auth/login/second-factor` mit der Antwort des Schlüssels (oder einem
    Wiederherstellungscode), das Ticket kommt als Cookie mit.
-6. Das web-api prüft die Sperre, dann das Ticket (bekannt, nicht abgelaufen, nicht benutzt) und
-   vermerkt es als benutzt (Primärschlüssel, auch bei gleichzeitigen Anfragen nur einmal). Dann die
+6. Das web-api prüft das Ticket (bekannt, nicht abgelaufen, nicht benutzt), dann die Sperre und den
+   Status des Kontos (gesperrt 429, deaktiviert wie ein ungültiges Ticket) und vermerkt es als benutzt (Primärschlüssel, auch bei gleichzeitigen Anfragen nur einmal). Dann die
    Antwort: Typ `webauthn.get`, Challenge, Herkunft aus der Liste, Hash der RP-ID, Flag „Nutzer
    anwesend“, Schlüssel gehört dem Konto des Tickets und ist nicht widerrufen, Signatur, Zähler.
 7. Erfolg: Nutzung in `webauthn_assertion`, Sitzung wie heute, dazu `session_verification`
@@ -215,7 +216,9 @@ falsch sieht aus wie heute.
 Für Änderungen am zweiten Faktor (MFA-05). `POST /me/second-factor/confirm/options` liefert
 Optionen wie bei der Anmeldung (Challenge an die Sitzung gebunden), `POST /me/second-factor/confirm`
 prüft die Antwort oder einen Code und schreibt `session_verification`. Sie gilt 10 Minuten
-(`CONFIRM_WINDOW`). Die Anmeldung selbst zählt als Bestätigung.
+(`CONFIRM_WINDOW`). Die Anmeldung mit Schlüssel oder Code zählt als Bestätigung, die nur mit
+Passwort nicht. Eine falsche Antwort zählt als Fehlversuch des Kontos (nicht der IP) und ergibt 400,
+nicht 401: Das UI liest 401 als abgelaufene Sitzung.
 
 ### Entfernen, umbenennen, Codes
 
@@ -252,9 +255,10 @@ prüft die Antwort oder einen Code und schreibt `session_verification`. Sie gilt
 - `optional`: Jeder kann einen Schlüssel einrichten, niemand muss.
 - `admins`: Admins müssen, Nutzer können. `all`: alle müssen.
 - Ein Konto mit Pflicht ohne aktiven Schlüssel ist nach der Anmeldung im Zustand „Einrichtung
-  nötig“ (`must_enroll_second_factor` in `GET /me`): Alle Endpunkte außer `/me` antworten 403, der
-  WebSocket nimmt nichts an, das UI führt zum Konto. Nach dem Einmal-Passwort kommt erst das neue
-  Passwort, dann der Schlüssel.
+  nötig“ (`must_enroll_second_factor` in `GET /me`): Alle Endpunkte außer `/me` und dem eigenen
+  Konto (`/me/*`) antworten 403, der WebSocket nimmt nichts an, das UI führt zum Konto. Nach dem
+  Einmal-Passwort kommt erst das neue Passwort, dann der Schlüssel (bis dahin antworten die
+  ändernden Endpunkte unter `/me/second-factor` mit 403).
 - Der erste Schlüssel eines Kontos braucht nur das Passwort. Wer das Passwort eines noch nicht
   eingerichteten Kontos kennt, könnte seinen eigenen Schlüssel registrieren. Abhilfe: neue Konten
   starten mit Einmal-Passwort, die Sicherheitsmeldung (MFA-12) geht an die bestätigte Adresse, und
@@ -352,7 +356,8 @@ an den dann aktuellen Kopf).
 | `POST /api/v1/admin/users/{id}/reset-second-factor` | Reset (nicht am eigenen Konto, sonst 409 wie beim Einmal-Passwort) | Admin |
 
 - Fremder Schlüssel: 404. Keine RP-ID: 503 an allen neuen Endpunkten und beim Anmelden eines Kontos
-  mit Schlüssel.
+  mit Schlüssel; nur `GET /me/second-factor` antwortet 200 mit `available: false`, damit das UI den
+  Bereich ausblenden kann.
 - `GET /me` und `GET /auth/session` bekommen die optionalen Felder `second_factor_required` und
   `must_enroll_second_factor`; `GET /me/sessions` je Sitzung `method`.
 - Optionen und Antworten als Modelle nach WebAuthn Level 3 (`PublicKeyCredentialCreationOptionsJSON`
@@ -429,7 +434,7 @@ an den dann aktuellen Kopf).
 | Setting | Standard | Bedeutung |
 |---|---|---|
 | `WEB_API_WEBAUTHN_RP_ID` | leer | RP-ID, auf der NAS `<name>`; leer heißt: kein zweiter Faktor. In Compose aus `UI_RP_ID`. |
-| `WEB_API_WEBAUTHN_RP_NAME` | `Value-Analyzer` | Name im Dialog des Browsers |
+| `WEB_API_WEBAUTHN_RP_NAME` | `Value-Analyzer` | Name im Dialog des Browsers. In Compose aus `UI_RP_NAME`. |
 | `WEB_API_SECOND_FACTOR` | `optional` | `optional`, `admins` oder `all`. In Compose aus `SECOND_FACTOR`. |
 | `WEB_API_ALLOWED_ORIGINS` | (besteht) | erlaubte Herkunft; mit RP-ID muss mindestens eine Origin mit diesem Host darin stehen |
 
@@ -440,12 +445,14 @@ stille Änderung machte alle Schlüssel ungültig.
 | Umgebung | RP-ID | Origins | Pflicht |
 |---|---|---|---|
 | NAS | `<name>` | `https://<name>` | `admins` (entschieden 17.12.2026), bis zur Abnahme `optional` |
-| lokal (`docker-compose.local.yml`) | `localhost` | `http://localhost:8080`, `http://127.0.0.1:8080` | `optional` |
+| lokal (`docker-compose.local.yml`) | `localhost` | `http://localhost:8080`, `http://127.0.0.1:8080`, dazu 4200 (`make ui`) und 8000 (Swagger) je unter beiden Namen | `optional` |
 | E2E (`docker/e2e.env`) | `localhost` | `http://localhost:18080`, `http://127.0.0.1:18080` | `optional` |
 
 Lokal und im E2E-Stack nennt die Liste beide Adressen: Ist sie gesetzt, lässt
 `va_web_api.security.origin_allowed` schreibende Anfragen nur von genau diesen Origins zu, ohne
-Liste vergleicht es mit dem `Host`. Der Schlüssel selbst geht nur über `localhost`.
+Liste vergleicht es mit dem `Host`. Der Schlüssel selbst geht nur über `localhost`. Der E2E-Stack
+setzt beide Werte in `docker-compose.e2e.yml` selbst, sonst erbte er die Liste für 8080 aus
+`docker-compose.local.yml`.
 
 ## Tests
 
@@ -559,6 +566,11 @@ wie immer ([Implementierungsplan](../implementierungsplan.md#der-zyklus-test--im
   `True` liefert; `verify_authentication` nur mit `keys(<Konto des Tickets>)` aufrufen, nie über
   `find_key` das Konto bestimmen; Umbenennen und Entfernen nur für Schlüssel des eigenen Kontos
   (sonst 404); `second_factor_pending` mit `ok=False` schreiben, sonst setzt es die Sperre zurück.
+  Umgesetzt in `identity/second_factor_service.py` (`SecondFactorFlows`, Mixin von
+  `IdentityService`), `api/second_factor.py`, `api/auth.py`; Tests in
+  `services/web-api/tests/test_second_factor_api.py`. Abweichungen vom Entwurf: MFA-11 widerruft
+  den einzigen Schlüssel nicht, eine falsche Bestätigung ist 400, `GET /me/second-factor` ohne
+  RP-ID 200 (siehe oben).
 - **Review:** `/code-review high`, `/security-review`.
 - **NAS:** `.env` um `UI_RP_ID` und `SECOND_FACTOR` ergänzen, sobald der zweite Faktor genutzt
   werden soll.

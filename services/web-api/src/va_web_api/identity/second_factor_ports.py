@@ -32,6 +32,10 @@ class UnknownKey(LookupError):
     """Diesen Schluessel gibt es nicht."""
 
 
+class LastKey(Exception):
+    """Der letzte aktive Schluessel bleibt (``revoke_key(..., keep_last=True)``)."""
+
+
 class CodeExists(ValueError):
     """Ein Code des neuen Satzes ist schon vergeben (in diesem oder einem frueheren Satz)."""
 
@@ -167,10 +171,19 @@ class SecondFactorStore(Protocol):
     def rename_key(self, key_id: int, label: str, *, actor: EventActor, at: datetime) -> None: ...
 
     def revoke_key(
-        self, key_id: int, *, reason: str, actor: EventActor, at: datetime, action: str
+        self,
+        key_id: int,
+        *,
+        reason: str,
+        actor: EventActor,
+        at: datetime,
+        action: str,
+        keep_last: bool = False,
     ) -> bool:
         """Widerruf und Ereignis ``action``; ``False``, wenn er schon widerrufen war. War es der
-        letzte aktive Schluessel, endet auch der Satz Codes (``last_key_removed``)."""
+        letzte aktive Schluessel, endet auch der Satz Codes (``last_key_removed``). Mit
+        ``keep_last`` wirft es ``LastKey``, statt den letzten aktiven zu widerrufen (unter der
+        Sperre des Kontos, auch bei gleichzeitigen Anfragen)."""
         ...
 
     def record_assertion(
@@ -197,7 +210,11 @@ class SecondFactorStore(Protocol):
         gleichzeitigen Anfragen genau einmal ``True``)."""
         ...
 
-    def count_challenges(self, user_id: int, *, since: datetime) -> int: ...
+    def count_challenges(
+        self, user_id: int, *, since: datetime, purposes: Sequence[str] | None = None
+    ) -> int:
+        """Challenges des Kontos seit ``since``, auf Wunsch nur dieser Zwecke."""
+        ...
 
     # --- Wiederherstellungscodes ---
 
@@ -209,6 +226,10 @@ class SecondFactorStore(Protocol):
 
     def recovery_codes_left(self, user_id: int) -> int:
         """Unbenutzte Codes im gueltigen Satz; 0 ohne Satz."""
+        ...
+
+    def recovery_code_usable(self, user_id: int, code_hash: str) -> bool:
+        """Steht der Code unbenutzt im gueltigen Satz? Verbraucht nichts."""
         ...
 
     def use_recovery_code(self, user_id: int, code_hash: str, *, at: datetime) -> bool:
@@ -223,6 +244,10 @@ class SecondFactorStore(Protocol):
     ) -> None: ...
 
     def last_verification(self, id_hash: str) -> Verification | None: ...
+
+    def session_methods(self, id_hashes: Sequence[str]) -> dict[str, str]:
+        """Je Sitzung die Methode ihrer ersten Bestaetigung, also der Anmeldung (D11.2)."""
+        ...
 
     def record_event(
         self, user_id: int, *, action: str, key_id: int | None, actor: EventActor, at: datetime

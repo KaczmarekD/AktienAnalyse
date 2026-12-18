@@ -205,6 +205,11 @@ class WebApiSettings(BaseSettings):
         return "__Host-va_session" if self.cookie_secure else "va_session"
 
     @property
+    def login_cookie_name(self) -> str:
+        """Ticket der Anmeldung in zwei Schritten (D11.2), wie das Sitzungs-Cookie gebunden."""
+        return "__Host-va_login" if self.cookie_secure else "va_login"
+
+    @property
     def origins(self) -> frozenset[str]:
         return frozenset(
             part.strip().rstrip("/").lower()

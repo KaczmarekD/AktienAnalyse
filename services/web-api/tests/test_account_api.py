@@ -364,6 +364,7 @@ class TestSessions:
             "current",
             "key",
             "ip",
+            "method",  # D11.2: ohne Speicher des zweiten Faktors leer
         }
         assert sessions[0]["ip"] == "testclient"
         assert len({s["key"] for s in sessions}) == 2

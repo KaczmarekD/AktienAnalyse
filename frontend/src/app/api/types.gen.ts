@@ -148,6 +148,122 @@ export type AnswerBankSync = {
 };
 
 /**
+ * AuthenticationChallenge
+ */
+export type AuthenticationChallenge = {
+  /**
+   * Challenge Id
+   */
+  challenge_id: number;
+  public_key: PublicKeyCredentialRequestOptionsJson;
+};
+
+/**
+ * AuthenticationResponseJSON
+ *
+ * Antwort von ``navigator.credentials.get`` (``PublicKeyCredential.toJSON()``).
+ */
+export type AuthenticationResponseJson = {
+  /**
+   * Authenticatorattachment
+   */
+  authenticatorAttachment?: string | null;
+  /**
+   * Clientextensionresults
+   */
+  clientExtensionResults?: {
+    [key: string]: unknown;
+  };
+  /**
+   * Id
+   */
+  id: string;
+  /**
+   * Rawid
+   */
+  rawId: string;
+  response: AuthenticatorAssertionResponseJson;
+  /**
+   * Type
+   */
+  type: 'public-key';
+};
+
+/**
+ * AuthenticatorAssertionResponseJSON
+ */
+export type AuthenticatorAssertionResponseJson = {
+  /**
+   * Authenticatordata
+   */
+  authenticatorData: string;
+  /**
+   * Clientdatajson
+   */
+  clientDataJSON: string;
+  /**
+   * Signature
+   */
+  signature: string;
+  /**
+   * Userhandle
+   */
+  userHandle?: string | null;
+};
+
+/**
+ * AuthenticatorAttestationResponseJSON
+ */
+export type AuthenticatorAttestationResponseJson = {
+  /**
+   * Attestationobject
+   */
+  attestationObject: string;
+  /**
+   * Authenticatordata
+   */
+  authenticatorData?: string | null;
+  /**
+   * Clientdatajson
+   */
+  clientDataJSON: string;
+  /**
+   * Publickey
+   */
+  publicKey?: string | null;
+  /**
+   * Publickeyalgorithm
+   */
+  publicKeyAlgorithm?: number | null;
+  /**
+   * Transports
+   */
+  transports?: Array<string>;
+};
+
+/**
+ * AuthenticatorSelectionCriteria
+ */
+export type AuthenticatorSelectionCriteria = {
+  /**
+   * Authenticatorattachment
+   */
+  authenticatorAttachment?: string | null;
+  /**
+   * Requireresidentkey
+   */
+  requireResidentKey?: boolean | null;
+  /**
+   * Residentkey
+   */
+  residentKey?: string | null;
+  /**
+   * Userverification
+   */
+  userVerification?: string | null;
+};
+
+/**
  * BankAccount
  *
  * D9.1: ein Konto einer Bankverbindung, nur maskiert (``…4711``).
@@ -774,6 +890,14 @@ export type DataExport = {
   report_subscriptions?: Array<{
     [key: string]: unknown;
   }>;
+  /**
+   * Second Factor
+   */
+  second_factor?: {
+    [key: string]: Array<{
+      [key: string]: unknown;
+    }>;
+  };
   /**
    * Sessions
    */
@@ -2094,6 +2218,44 @@ export type InstrumentAnchors = {
 };
 
 /**
+ * KeyLabel
+ */
+export type KeyLabel = {
+  /**
+   * Label
+   */
+  label: string;
+};
+
+/**
+ * KeyOptionsRequest
+ *
+ * Der erste Schluessel braucht das aktuelle Passwort, jeder weitere die frische
+ * Bestaetigung.
+ */
+export type KeyOptionsRequest = {
+  /**
+   * Password
+   */
+  password?: string | null;
+};
+
+/**
+ * KeyRegistration
+ */
+export type KeyRegistration = {
+  /**
+   * Challenge Id
+   */
+  challenge_id: number;
+  credential: RegistrationResponseJson;
+  /**
+   * Label
+   */
+  label: string;
+};
+
+/**
  * LineValueV1
  */
 export type LineValueV1 = {
@@ -2129,6 +2291,24 @@ export type Listing = {
    * Ticker
    */
   ticker: string | null;
+};
+
+/**
+ * LoginChallenge
+ *
+ * Passwort richtig, der zweite Schritt fehlt (MFA-02): Optionen fuer den Schluessel. Das
+ * Ticket steht im Cookie, nie in der Antwort.
+ */
+export type LoginChallenge = {
+  /**
+   * Expires At
+   */
+  expires_at: string;
+  /**
+   * Methods
+   */
+  methods: Array<'webauthn' | 'recovery_code'>;
+  public_key: PublicKeyCredentialRequestOptionsJson;
 };
 
 /**
@@ -2198,6 +2378,10 @@ export type Me = {
    */
   must_change_password: boolean;
   /**
+   * Must Enroll Second Factor
+   */
+  must_enroll_second_factor?: boolean;
+  /**
    * Pending Email
    */
   pending_email?: string | null;
@@ -2205,6 +2389,10 @@ export type Me = {
    * Role
    */
   role: 'admin' | 'user';
+  /**
+   * Second Factor Required
+   */
+  second_factor_required?: boolean;
   /**
    * Username
    */
@@ -2974,6 +3162,137 @@ export type ProfileVersion = {
 };
 
 /**
+ * PublicKeyCredentialCreationOptionsJSON
+ *
+ * ``publicKey`` fuer ``navigator.credentials.create``.
+ */
+export type PublicKeyCredentialCreationOptionsJson = {
+  /**
+   * Attestation
+   */
+  attestation?: string | null;
+  authenticatorSelection?: AuthenticatorSelectionCriteria | null;
+  /**
+   * Challenge
+   */
+  challenge: string;
+  /**
+   * Excludecredentials
+   */
+  excludeCredentials?: Array<PublicKeyCredentialDescriptorJson>;
+  /**
+   * Hints
+   */
+  hints?: Array<string>;
+  /**
+   * Pubkeycredparams
+   */
+  pubKeyCredParams: Array<PublicKeyCredentialParameters>;
+  rp: PublicKeyCredentialRpEntity;
+  /**
+   * Timeout
+   */
+  timeout?: number | null;
+  user: PublicKeyCredentialUserEntityJson;
+};
+
+/**
+ * PublicKeyCredentialDescriptorJSON
+ */
+export type PublicKeyCredentialDescriptorJson = {
+  /**
+   * Id
+   */
+  id: string;
+  /**
+   * Transports
+   */
+  transports?: Array<string> | null;
+  /**
+   * Type
+   */
+  type: 'public-key';
+};
+
+/**
+ * PublicKeyCredentialParameters
+ */
+export type PublicKeyCredentialParameters = {
+  /**
+   * Alg
+   */
+  alg: number;
+  /**
+   * Type
+   */
+  type: 'public-key';
+};
+
+/**
+ * PublicKeyCredentialRequestOptionsJSON
+ *
+ * ``publicKey`` fuer ``navigator.credentials.get``.
+ */
+export type PublicKeyCredentialRequestOptionsJson = {
+  /**
+   * Allowcredentials
+   */
+  allowCredentials?: Array<PublicKeyCredentialDescriptorJson>;
+  /**
+   * Challenge
+   */
+  challenge: string;
+  /**
+   * Hints
+   */
+  hints?: Array<string>;
+  /**
+   * Rpid
+   */
+  rpId?: string | null;
+  /**
+   * Timeout
+   */
+  timeout?: number | null;
+  /**
+   * Userverification
+   */
+  userVerification?: string | null;
+};
+
+/**
+ * PublicKeyCredentialRpEntity
+ */
+export type PublicKeyCredentialRpEntity = {
+  /**
+   * Id
+   */
+  id: string;
+  /**
+   * Name
+   */
+  name: string;
+};
+
+/**
+ * PublicKeyCredentialUserEntityJSON
+ */
+export type PublicKeyCredentialUserEntityJson = {
+  /**
+   * Displayname
+   */
+  displayName: string;
+  /**
+   * Id
+   */
+  id: string;
+  /**
+   * Name
+   */
+  name: string;
+};
+
+/**
  * Quintile
  */
 export type Quintile = {
@@ -3143,6 +3462,60 @@ export type RankingRow = {
    * Value Trap Reason
    */
   value_trap_reason: 'quality' | 'momentum' | null;
+};
+
+/**
+ * RecoveryCodeSet
+ *
+ * Ein neuer Satz Wiederherstellungscodes aus dem Browser (MFA-04).
+ */
+export type RecoveryCodeSet = {
+  /**
+   * Codes
+   */
+  codes: Array<string>;
+};
+
+/**
+ * RegistrationChallenge
+ */
+export type RegistrationChallenge = {
+  /**
+   * Challenge Id
+   */
+  challenge_id: number;
+  public_key: PublicKeyCredentialCreationOptionsJson;
+};
+
+/**
+ * RegistrationResponseJSON
+ *
+ * Antwort von ``navigator.credentials.create`` (``PublicKeyCredential.toJSON()``).
+ */
+export type RegistrationResponseJson = {
+  /**
+   * Authenticatorattachment
+   */
+  authenticatorAttachment?: string | null;
+  /**
+   * Clientextensionresults
+   */
+  clientExtensionResults?: {
+    [key: string]: unknown;
+  };
+  /**
+   * Id
+   */
+  id: string;
+  /**
+   * Rawid
+   */
+  rawId: string;
+  response: AuthenticatorAttestationResponseJson;
+  /**
+   * Type
+   */
+  type: 'public-key';
 };
 
 /**
@@ -3693,6 +4066,144 @@ export type ScorePoint = {
 };
 
 /**
+ * SecondFactorAnswer
+ *
+ * Zweiter Schritt der Anmeldung: die Antwort des Schluessels oder ein Code, genau eins.
+ */
+export type SecondFactorAnswer = {
+  credential?: AuthenticationResponseJson | null;
+  /**
+   * Recovery Code
+   */
+  recovery_code?: string | null;
+};
+
+/**
+ * SecondFactorConfirm
+ *
+ * Frische Bestaetigung (MFA-05): mit dem Schluessel samt ``challenge_id`` oder einem Code.
+ */
+export type SecondFactorConfirm = {
+  /**
+   * Challenge Id
+   */
+  challenge_id?: number | null;
+  credential?: AuthenticationResponseJson | null;
+  /**
+   * Recovery Code
+   */
+  recovery_code?: string | null;
+};
+
+/**
+ * SecondFactorConfirmation
+ */
+export type SecondFactorConfirmation = {
+  /**
+   * Confirmed Until
+   */
+  confirmed_until: string;
+};
+
+/**
+ * SecondFactorEvent
+ */
+export type SecondFactorEvent = {
+  /**
+   * Action
+   */
+  action: string;
+  /**
+   * Actor Name
+   */
+  actor_name?: string | null;
+  /**
+   * Actor User Id
+   */
+  actor_user_id?: number | null;
+  /**
+   * At
+   */
+  at: string;
+  /**
+   * Key Id
+   */
+  key_id: number | null;
+  /**
+   * Via
+   */
+  via: 'self' | 'admin' | 'cli';
+};
+
+/**
+ * SecondFactorKey
+ *
+ * Ein aktiver Schluessel, ohne Credential-ID und oeffentlichen Schluessel.
+ */
+export type SecondFactorKey = {
+  /**
+   * Aaguid
+   */
+  aaguid?: string | null;
+  /**
+   * Created At
+   */
+  created_at: string;
+  /**
+   * Id
+   */
+  id: number;
+  /**
+   * Label
+   */
+  label: string;
+  /**
+   * Last Used At
+   */
+  last_used_at: string | null;
+  /**
+   * Transports
+   */
+  transports: Array<string>;
+};
+
+/**
+ * SecondFactorState
+ *
+ * Stand des zweiten Faktors am eigenen Konto (D11.2).
+ */
+export type SecondFactorState = {
+  /**
+   * Available
+   */
+  available: boolean;
+  /**
+   * Confirmed Until
+   */
+  confirmed_until: string | null;
+  /**
+   * Events
+   */
+  events: Array<SecondFactorEvent>;
+  /**
+   * Keys
+   */
+  keys: Array<SecondFactorKey>;
+  /**
+   * Must Enroll
+   */
+  must_enroll: boolean;
+  /**
+   * Recovery Codes Left
+   */
+  recovery_codes_left: number;
+  /**
+   * Required
+   */
+  required: boolean;
+};
+
+/**
  * Security
  *
  * Ein Wertpapier mit Stammdaten, Listings und dem Listing fuer den Datenabruf.
@@ -3812,6 +4323,10 @@ export type SessionInfo = {
    * Last Seen
    */
   last_seen: string;
+  /**
+   * Method
+   */
+  method?: 'password' | 'webauthn' | 'recovery_code' | null;
   /**
    * User Agent
    */
@@ -4468,7 +4983,7 @@ export type LoginErrors = {
    */
   429: unknown;
   /**
-   * Anmeldung nicht eingerichtet (ohne Identitaets-Datenbank)
+   * Anmeldung nicht eingerichtet, oder das Konto hat einen Schluessel und der zweite Faktor ist nicht eingerichtet
    */
   503: unknown;
 };
@@ -4477,12 +4992,54 @@ export type LoginError = LoginErrors[keyof LoginErrors];
 
 export type LoginResponses = {
   /**
+   * Passwort richtig, der zweite Schritt fehlt; das Ticket steht im Cookie
+   */
+  200: LoginChallenge;
+  /**
    * Successful Response
    */
   204: void;
 };
 
 export type LoginResponse = LoginResponses[keyof LoginResponses];
+
+export type LoginSecondFactorData = {
+  body: SecondFactorAnswer;
+  path?: never;
+  query?: never;
+  url: '/api/v1/auth/login/second-factor';
+};
+
+export type LoginSecondFactorErrors = {
+  /**
+   * Anmeldung abgelaufen, oder Schluessel bzw. Code nicht akzeptiert
+   */
+  401: unknown;
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+  /**
+   * Zu viele Fehlversuche, voruebergehend gesperrt
+   */
+  429: unknown;
+  /**
+   * Zweiter Faktor nicht eingerichtet
+   */
+  503: unknown;
+};
+
+export type LoginSecondFactorError = LoginSecondFactorErrors[keyof LoginSecondFactorErrors];
+
+export type LoginSecondFactorResponses = {
+  /**
+   * Successful Response
+   */
+  204: void;
+};
+
+export type LoginSecondFactorResponse =
+  LoginSecondFactorResponses[keyof LoginSecondFactorResponses];
 
 export type LogoutData = {
   body?: never;
@@ -6444,6 +7001,356 @@ export type UpdateProfileResponses = {
 };
 
 export type UpdateProfileResponse = UpdateProfileResponses[keyof UpdateProfileResponses];
+
+export type SecondFactorStateData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/api/v1/me/second-factor';
+};
+
+export type SecondFactorStateErrors = {
+  /**
+   * Nicht angemeldet
+   */
+  401: unknown;
+  /**
+   * Anmeldung nicht eingerichtet (ohne Identitaets-Datenbank)
+   */
+  503: unknown;
+};
+
+export type SecondFactorStateResponses = {
+  /**
+   * Successful Response
+   */
+  200: SecondFactorState;
+};
+
+export type SecondFactorStateResponse =
+  SecondFactorStateResponses[keyof SecondFactorStateResponses];
+
+export type ConfirmData = {
+  body: SecondFactorConfirm;
+  path?: never;
+  query?: never;
+  url: '/api/v1/me/second-factor/confirm';
+};
+
+export type ConfirmErrors = {
+  /**
+   * Sicherheitsschluessel oder Code nicht akzeptiert.
+   */
+  400: unknown;
+  /**
+   * Nicht angemeldet
+   */
+  401: unknown;
+  /**
+   * Erst das Einmal-Passwort ersetzen
+   */
+  403: unknown;
+  /**
+   * Das Konto hat keinen aktiven Sicherheitsschluessel.
+   */
+  409: unknown;
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+  /**
+   * Zu viele Fehlversuche
+   */
+  429: unknown;
+  /**
+   * Anmeldung nicht eingerichtet (ohne Identitaets-Datenbank)
+   */
+  503: unknown;
+};
+
+export type ConfirmError = ConfirmErrors[keyof ConfirmErrors];
+
+export type ConfirmResponses = {
+  /**
+   * Successful Response
+   */
+  200: SecondFactorConfirmation;
+};
+
+export type ConfirmResponse = ConfirmResponses[keyof ConfirmResponses];
+
+export type ConfirmOptionsData = {
+  body?: never;
+  path?: never;
+  query?: never;
+  url: '/api/v1/me/second-factor/confirm/options';
+};
+
+export type ConfirmOptionsErrors = {
+  /**
+   * Nicht angemeldet
+   */
+  401: unknown;
+  /**
+   * Erst das Einmal-Passwort ersetzen
+   */
+  403: unknown;
+  /**
+   * Das Konto hat keinen aktiven Sicherheitsschluessel.
+   */
+  409: unknown;
+  /**
+   * Zu viele Anfragen
+   */
+  429: unknown;
+  /**
+   * Anmeldung nicht eingerichtet (ohne Identitaets-Datenbank)
+   */
+  503: unknown;
+};
+
+export type ConfirmOptionsResponses = {
+  /**
+   * Successful Response
+   */
+  200: AuthenticationChallenge;
+};
+
+export type ConfirmOptionsResponse = ConfirmOptionsResponses[keyof ConfirmOptionsResponses];
+
+export type RegisterKeyData = {
+  body: KeyRegistration;
+  path?: never;
+  query?: never;
+  url: '/api/v1/me/second-factor/keys';
+};
+
+export type RegisterKeyErrors = {
+  /**
+   * Antwort ungueltig oder Anfrage abgelaufen
+   */
+  400: unknown;
+  /**
+   * Nicht angemeldet
+   */
+  401: unknown;
+  /**
+   * Erst das Einmal-Passwort ersetzen
+   */
+  403: unknown;
+  /**
+   * Schluessel schon registriert
+   */
+  409: unknown;
+  /**
+   * Bezeichnung ungueltig oder zu viele Schluessel
+   */
+  422: unknown;
+  /**
+   * Anmeldung nicht eingerichtet (ohne Identitaets-Datenbank)
+   */
+  503: unknown;
+};
+
+export type RegisterKeyResponses = {
+  /**
+   * Successful Response
+   */
+  201: SecondFactorKey;
+};
+
+export type RegisterKeyResponse = RegisterKeyResponses[keyof RegisterKeyResponses];
+
+export type KeyOptionsData = {
+  body: KeyOptionsRequest;
+  path?: never;
+  query?: never;
+  url: '/api/v1/me/second-factor/keys/options';
+};
+
+export type KeyOptionsErrors = {
+  /**
+   * Passwort falsch
+   */
+  400: unknown;
+  /**
+   * Nicht angemeldet
+   */
+  401: unknown;
+  /**
+   * Erst das Einmal-Passwort ersetzen
+   */
+  403: unknown;
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+  /**
+   * Frische Bestaetigung noetig
+   */
+  428: unknown;
+  /**
+   * Zu viele Fehlversuche oder Anfragen
+   */
+  429: unknown;
+  /**
+   * Anmeldung nicht eingerichtet (ohne Identitaets-Datenbank)
+   */
+  503: unknown;
+};
+
+export type KeyOptionsError = KeyOptionsErrors[keyof KeyOptionsErrors];
+
+export type KeyOptionsResponses = {
+  /**
+   * Successful Response
+   */
+  200: RegistrationChallenge;
+};
+
+export type KeyOptionsResponse = KeyOptionsResponses[keyof KeyOptionsResponses];
+
+export type RenameKeyData = {
+  body: KeyLabel;
+  path: {
+    /**
+     * Key Id
+     */
+    key_id: number;
+  };
+  query?: never;
+  url: '/api/v1/me/second-factor/keys/{key_id}';
+};
+
+export type RenameKeyErrors = {
+  /**
+   * Nicht angemeldet
+   */
+  401: unknown;
+  /**
+   * Erst das Einmal-Passwort ersetzen
+   */
+  403: unknown;
+  /**
+   * Schluessel unbekannt oder schon entfernt
+   */
+  404: unknown;
+  /**
+   * Ungueltig
+   */
+  422: unknown;
+  /**
+   * Anmeldung nicht eingerichtet (ohne Identitaets-Datenbank)
+   */
+  503: unknown;
+};
+
+export type RenameKeyResponses = {
+  /**
+   * Successful Response
+   */
+  200: SecondFactorKey;
+};
+
+export type RenameKeyResponse = RenameKeyResponses[keyof RenameKeyResponses];
+
+export type RevokeKeyData = {
+  body?: never;
+  path: {
+    /**
+     * Key Id
+     */
+    key_id: number;
+  };
+  query?: never;
+  url: '/api/v1/me/second-factor/keys/{key_id}/revoke';
+};
+
+export type RevokeKeyErrors = {
+  /**
+   * Nicht angemeldet
+   */
+  401: unknown;
+  /**
+   * Erst das Einmal-Passwort ersetzen
+   */
+  403: unknown;
+  /**
+   * Schluessel unbekannt oder schon entfernt
+   */
+  404: unknown;
+  /**
+   * Der letzte Schluessel bleibt, solange die Pflicht gilt
+   */
+  409: unknown;
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+  /**
+   * Frische Bestaetigung noetig
+   */
+  428: unknown;
+  /**
+   * Anmeldung nicht eingerichtet (ohne Identitaets-Datenbank)
+   */
+  503: unknown;
+};
+
+export type RevokeKeyError = RevokeKeyErrors[keyof RevokeKeyErrors];
+
+export type RevokeKeyResponses = {
+  /**
+   * Successful Response
+   */
+  204: void;
+};
+
+export type RevokeKeyResponse = RevokeKeyResponses[keyof RevokeKeyResponses];
+
+export type ReplaceRecoveryCodesData = {
+  body: RecoveryCodeSet;
+  path?: never;
+  query?: never;
+  url: '/api/v1/me/second-factor/recovery-codes';
+};
+
+export type ReplaceRecoveryCodesErrors = {
+  /**
+   * Nicht angemeldet
+   */
+  401: unknown;
+  /**
+   * Erst das Einmal-Passwort ersetzen
+   */
+  403: unknown;
+  /**
+   * Das Konto hat keinen aktiven Sicherheitsschluessel.
+   */
+  409: unknown;
+  /**
+   * Codes ungueltig
+   */
+  422: unknown;
+  /**
+   * Frische Bestaetigung noetig
+   */
+  428: unknown;
+  /**
+   * Anmeldung nicht eingerichtet (ohne Identitaets-Datenbank)
+   */
+  503: unknown;
+};
+
+export type ReplaceRecoveryCodesResponses = {
+  /**
+   * Successful Response
+   */
+  204: void;
+};
+
+export type ReplaceRecoveryCodesResponse =
+  ReplaceRecoveryCodesResponses[keyof ReplaceRecoveryCodesResponses];
 
 export type ListSessionsData = {
   body?: never;

@@ -238,6 +238,238 @@
         "title": "AnswerBankSync",
         "type": "object"
       },
+      "AuthenticationChallenge": {
+        "additionalProperties": false,
+        "properties": {
+          "challenge_id": {
+            "title": "Challenge Id",
+            "type": "integer"
+          },
+          "public_key": {
+            "$ref": "#/components/schemas/PublicKeyCredentialRequestOptionsJSON"
+          }
+        },
+        "required": [
+          "challenge_id",
+          "public_key"
+        ],
+        "title": "AuthenticationChallenge",
+        "type": "object"
+      },
+      "AuthenticationResponseJSON": {
+        "additionalProperties": false,
+        "description": "Antwort von ``navigator.credentials.get`` (``PublicKeyCredential.toJSON()``).",
+        "properties": {
+          "authenticatorAttachment": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Authenticatorattachment"
+          },
+          "clientExtensionResults": {
+            "additionalProperties": true,
+            "title": "Clientextensionresults",
+            "type": "object"
+          },
+          "id": {
+            "maxLength": 1400,
+            "pattern": "^[A-Za-z0-9_-]*$",
+            "title": "Id",
+            "type": "string"
+          },
+          "rawId": {
+            "maxLength": 1400,
+            "pattern": "^[A-Za-z0-9_-]*$",
+            "title": "Rawid",
+            "type": "string"
+          },
+          "response": {
+            "$ref": "#/components/schemas/AuthenticatorAssertionResponseJSON"
+          },
+          "type": {
+            "const": "public-key",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "rawId",
+          "type",
+          "response"
+        ],
+        "title": "AuthenticationResponseJSON",
+        "type": "object"
+      },
+      "AuthenticatorAssertionResponseJSON": {
+        "additionalProperties": false,
+        "properties": {
+          "authenticatorData": {
+            "maxLength": 2048,
+            "pattern": "^[A-Za-z0-9_-]*$",
+            "title": "Authenticatordata",
+            "type": "string"
+          },
+          "clientDataJSON": {
+            "maxLength": 4096,
+            "pattern": "^[A-Za-z0-9_-]*$",
+            "title": "Clientdatajson",
+            "type": "string"
+          },
+          "signature": {
+            "maxLength": 1024,
+            "pattern": "^[A-Za-z0-9_-]*$",
+            "title": "Signature",
+            "type": "string"
+          },
+          "userHandle": {
+            "anyOf": [
+              {
+                "maxLength": 128,
+                "pattern": "^[A-Za-z0-9_-]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Userhandle"
+          }
+        },
+        "required": [
+          "clientDataJSON",
+          "authenticatorData",
+          "signature"
+        ],
+        "title": "AuthenticatorAssertionResponseJSON",
+        "type": "object"
+      },
+      "AuthenticatorAttestationResponseJSON": {
+        "additionalProperties": false,
+        "properties": {
+          "attestationObject": {
+            "maxLength": 16384,
+            "pattern": "^[A-Za-z0-9_-]*$",
+            "title": "Attestationobject",
+            "type": "string"
+          },
+          "authenticatorData": {
+            "anyOf": [
+              {
+                "maxLength": 8192,
+                "pattern": "^[A-Za-z0-9_-]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Authenticatordata"
+          },
+          "clientDataJSON": {
+            "maxLength": 4096,
+            "pattern": "^[A-Za-z0-9_-]*$",
+            "title": "Clientdatajson",
+            "type": "string"
+          },
+          "publicKey": {
+            "anyOf": [
+              {
+                "maxLength": 2048,
+                "pattern": "^[A-Za-z0-9_-]*$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publickey"
+          },
+          "publicKeyAlgorithm": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Publickeyalgorithm"
+          },
+          "transports": {
+            "items": {
+              "maxLength": 32,
+              "type": "string"
+            },
+            "maxItems": 8,
+            "title": "Transports",
+            "type": "array"
+          }
+        },
+        "required": [
+          "clientDataJSON",
+          "attestationObject"
+        ],
+        "title": "AuthenticatorAttestationResponseJSON",
+        "type": "object"
+      },
+      "AuthenticatorSelectionCriteria": {
+        "additionalProperties": false,
+        "properties": {
+          "authenticatorAttachment": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Authenticatorattachment"
+          },
+          "requireResidentKey": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Requireresidentkey"
+          },
+          "residentKey": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Residentkey"
+          },
+          "userVerification": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Userverification"
+          }
+        },
+        "title": "AuthenticatorSelectionCriteria",
+        "type": "object"
+      },
       "BankAccount": {
         "additionalProperties": false,
         "description": "D9.1: ein Konto einer Bankverbindung, nur maskiert (``…4711``).",
@@ -1362,6 +1594,17 @@
             },
             "title": "Report Subscriptions",
             "type": "array"
+          },
+          "second_factor": {
+            "additionalProperties": {
+              "items": {
+                "additionalProperties": true,
+                "type": "object"
+              },
+              "type": "array"
+            },
+            "title": "Second Factor",
+            "type": "object"
           },
           "sessions": {
             "items": {
@@ -3800,6 +4043,68 @@
         "title": "InstrumentAnchors",
         "type": "object"
       },
+      "KeyLabel": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "label"
+        ],
+        "title": "KeyLabel",
+        "type": "object"
+      },
+      "KeyOptionsRequest": {
+        "additionalProperties": false,
+        "description": "Der erste Schluessel braucht das aktuelle Passwort, jeder weitere die frische\nBestaetigung.",
+        "properties": {
+          "password": {
+            "anyOf": [
+              {
+                "maxLength": 1024,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Password"
+          }
+        },
+        "title": "KeyOptionsRequest",
+        "type": "object"
+      },
+      "KeyRegistration": {
+        "additionalProperties": false,
+        "properties": {
+          "challenge_id": {
+            "title": "Challenge Id",
+            "type": "integer"
+          },
+          "credential": {
+            "$ref": "#/components/schemas/RegistrationResponseJSON"
+          },
+          "label": {
+            "maxLength": 64,
+            "minLength": 1,
+            "title": "Label",
+            "type": "string"
+          }
+        },
+        "required": [
+          "challenge_id",
+          "label",
+          "credential"
+        ],
+        "title": "KeyRegistration",
+        "type": "object"
+      },
       "LineValueV1": {
         "properties": {
           "fiscal_year_end": {
@@ -3875,6 +4180,38 @@
           "currency"
         ],
         "title": "Listing",
+        "type": "object"
+      },
+      "LoginChallenge": {
+        "additionalProperties": false,
+        "description": "Passwort richtig, der zweite Schritt fehlt (MFA-02): Optionen fuer den Schluessel. Das\nTicket steht im Cookie, nie in der Antwort.",
+        "properties": {
+          "expires_at": {
+            "format": "date-time",
+            "title": "Expires At",
+            "type": "string"
+          },
+          "methods": {
+            "items": {
+              "enum": [
+                "webauthn",
+                "recovery_code"
+              ],
+              "type": "string"
+            },
+            "title": "Methods",
+            "type": "array"
+          },
+          "public_key": {
+            "$ref": "#/components/schemas/PublicKeyCredentialRequestOptionsJSON"
+          }
+        },
+        "required": [
+          "methods",
+          "public_key",
+          "expires_at"
+        ],
+        "title": "LoginChallenge",
         "type": "object"
       },
       "LoginRequest": {
@@ -3986,6 +4323,11 @@
             "title": "Must Change Password",
             "type": "boolean"
           },
+          "must_enroll_second_factor": {
+            "default": false,
+            "title": "Must Enroll Second Factor",
+            "type": "boolean"
+          },
           "pending_email": {
             "anyOf": [
               {
@@ -4004,6 +4346,11 @@
             ],
             "title": "Role",
             "type": "string"
+          },
+          "second_factor_required": {
+            "default": false,
+            "title": "Second Factor Required",
+            "type": "boolean"
           },
           "username": {
             "title": "Username",
@@ -5390,6 +5737,245 @@
         "title": "ProfileVersion",
         "type": "object"
       },
+      "PublicKeyCredentialCreationOptionsJSON": {
+        "additionalProperties": false,
+        "description": "``publicKey`` fuer ``navigator.credentials.create``.",
+        "properties": {
+          "attestation": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Attestation"
+          },
+          "authenticatorSelection": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuthenticatorSelectionCriteria"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "challenge": {
+            "title": "Challenge",
+            "type": "string"
+          },
+          "excludeCredentials": {
+            "items": {
+              "$ref": "#/components/schemas/PublicKeyCredentialDescriptorJSON"
+            },
+            "title": "Excludecredentials",
+            "type": "array"
+          },
+          "hints": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Hints",
+            "type": "array"
+          },
+          "pubKeyCredParams": {
+            "items": {
+              "$ref": "#/components/schemas/PublicKeyCredentialParameters"
+            },
+            "title": "Pubkeycredparams",
+            "type": "array"
+          },
+          "rp": {
+            "$ref": "#/components/schemas/PublicKeyCredentialRpEntity"
+          },
+          "timeout": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeout"
+          },
+          "user": {
+            "$ref": "#/components/schemas/PublicKeyCredentialUserEntityJSON"
+          }
+        },
+        "required": [
+          "rp",
+          "user",
+          "challenge",
+          "pubKeyCredParams"
+        ],
+        "title": "PublicKeyCredentialCreationOptionsJSON",
+        "type": "object"
+      },
+      "PublicKeyCredentialDescriptorJSON": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "maxLength": 1400,
+            "pattern": "^[A-Za-z0-9_-]*$",
+            "title": "Id",
+            "type": "string"
+          },
+          "transports": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 32,
+                  "type": "string"
+                },
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Transports"
+          },
+          "type": {
+            "const": "public-key",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "id"
+        ],
+        "title": "PublicKeyCredentialDescriptorJSON",
+        "type": "object"
+      },
+      "PublicKeyCredentialParameters": {
+        "additionalProperties": false,
+        "properties": {
+          "alg": {
+            "title": "Alg",
+            "type": "integer"
+          },
+          "type": {
+            "const": "public-key",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "type",
+          "alg"
+        ],
+        "title": "PublicKeyCredentialParameters",
+        "type": "object"
+      },
+      "PublicKeyCredentialRequestOptionsJSON": {
+        "additionalProperties": false,
+        "description": "``publicKey`` fuer ``navigator.credentials.get``.",
+        "properties": {
+          "allowCredentials": {
+            "items": {
+              "$ref": "#/components/schemas/PublicKeyCredentialDescriptorJSON"
+            },
+            "title": "Allowcredentials",
+            "type": "array"
+          },
+          "challenge": {
+            "title": "Challenge",
+            "type": "string"
+          },
+          "hints": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Hints",
+            "type": "array"
+          },
+          "rpId": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Rpid"
+          },
+          "timeout": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Timeout"
+          },
+          "userVerification": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Userverification"
+          }
+        },
+        "required": [
+          "challenge"
+        ],
+        "title": "PublicKeyCredentialRequestOptionsJSON",
+        "type": "object"
+      },
+      "PublicKeyCredentialRpEntity": {
+        "additionalProperties": false,
+        "properties": {
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ],
+        "title": "PublicKeyCredentialRpEntity",
+        "type": "object"
+      },
+      "PublicKeyCredentialUserEntityJSON": {
+        "additionalProperties": false,
+        "properties": {
+          "displayName": {
+            "title": "Displayname",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "displayName"
+        ],
+        "title": "PublicKeyCredentialUserEntityJSON",
+        "type": "object"
+      },
       "Quintile": {
         "additionalProperties": false,
         "properties": {
@@ -5837,6 +6423,96 @@
           "cfo_assets"
         ],
         "title": "RankingRow",
+        "type": "object"
+      },
+      "RecoveryCodeSet": {
+        "additionalProperties": false,
+        "description": "Ein neuer Satz Wiederherstellungscodes aus dem Browser (MFA-04).",
+        "properties": {
+          "codes": {
+            "items": {
+              "maxLength": 64,
+              "type": "string"
+            },
+            "maxItems": 20,
+            "minItems": 1,
+            "title": "Codes",
+            "type": "array"
+          }
+        },
+        "required": [
+          "codes"
+        ],
+        "title": "RecoveryCodeSet",
+        "type": "object"
+      },
+      "RegistrationChallenge": {
+        "additionalProperties": false,
+        "properties": {
+          "challenge_id": {
+            "title": "Challenge Id",
+            "type": "integer"
+          },
+          "public_key": {
+            "$ref": "#/components/schemas/PublicKeyCredentialCreationOptionsJSON"
+          }
+        },
+        "required": [
+          "challenge_id",
+          "public_key"
+        ],
+        "title": "RegistrationChallenge",
+        "type": "object"
+      },
+      "RegistrationResponseJSON": {
+        "additionalProperties": false,
+        "description": "Antwort von ``navigator.credentials.create`` (``PublicKeyCredential.toJSON()``).",
+        "properties": {
+          "authenticatorAttachment": {
+            "anyOf": [
+              {
+                "maxLength": 32,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Authenticatorattachment"
+          },
+          "clientExtensionResults": {
+            "additionalProperties": true,
+            "title": "Clientextensionresults",
+            "type": "object"
+          },
+          "id": {
+            "maxLength": 1400,
+            "pattern": "^[A-Za-z0-9_-]*$",
+            "title": "Id",
+            "type": "string"
+          },
+          "rawId": {
+            "maxLength": 1400,
+            "pattern": "^[A-Za-z0-9_-]*$",
+            "title": "Rawid",
+            "type": "string"
+          },
+          "response": {
+            "$ref": "#/components/schemas/AuthenticatorAttestationResponseJSON"
+          },
+          "type": {
+            "const": "public-key",
+            "title": "Type",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "rawId",
+          "type",
+          "response"
+        ],
+        "title": "RegistrationResponseJSON",
         "type": "object"
       },
       "RejectedRow": {
@@ -6825,6 +7501,275 @@
         "title": "ScorePoint",
         "type": "object"
       },
+      "SecondFactorAnswer": {
+        "additionalProperties": false,
+        "description": "Zweiter Schritt der Anmeldung: die Antwort des Schluessels oder ein Code, genau eins.",
+        "properties": {
+          "credential": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuthenticationResponseJSON"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recovery_code": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovery Code"
+          }
+        },
+        "title": "SecondFactorAnswer",
+        "type": "object"
+      },
+      "SecondFactorConfirm": {
+        "additionalProperties": false,
+        "description": "Frische Bestaetigung (MFA-05): mit dem Schluessel samt ``challenge_id`` oder einem Code.",
+        "properties": {
+          "challenge_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Challenge Id"
+          },
+          "credential": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuthenticationResponseJSON"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "recovery_code": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovery Code"
+          }
+        },
+        "title": "SecondFactorConfirm",
+        "type": "object"
+      },
+      "SecondFactorConfirmation": {
+        "additionalProperties": false,
+        "properties": {
+          "confirmed_until": {
+            "format": "date-time",
+            "title": "Confirmed Until",
+            "type": "string"
+          }
+        },
+        "required": [
+          "confirmed_until"
+        ],
+        "title": "SecondFactorConfirmation",
+        "type": "object"
+      },
+      "SecondFactorEvent": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "title": "Action",
+            "type": "string"
+          },
+          "actor_name": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor Name"
+          },
+          "actor_user_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Actor User Id"
+          },
+          "at": {
+            "format": "date-time",
+            "title": "At",
+            "type": "string"
+          },
+          "key_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Key Id"
+          },
+          "via": {
+            "enum": [
+              "self",
+              "admin",
+              "cli"
+            ],
+            "title": "Via",
+            "type": "string"
+          }
+        },
+        "required": [
+          "action",
+          "key_id",
+          "via",
+          "at"
+        ],
+        "title": "SecondFactorEvent",
+        "type": "object"
+      },
+      "SecondFactorKey": {
+        "additionalProperties": false,
+        "description": "Ein aktiver Schluessel, ohne Credential-ID und oeffentlichen Schluessel.",
+        "properties": {
+          "aaguid": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Aaguid"
+          },
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "id": {
+            "title": "Id",
+            "type": "integer"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "transports": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Transports",
+            "type": "array"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "created_at",
+          "last_used_at",
+          "transports"
+        ],
+        "title": "SecondFactorKey",
+        "type": "object"
+      },
+      "SecondFactorState": {
+        "additionalProperties": false,
+        "description": "Stand des zweiten Faktors am eigenen Konto (D11.2).",
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "confirmed_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Confirmed Until"
+          },
+          "events": {
+            "items": {
+              "$ref": "#/components/schemas/SecondFactorEvent"
+            },
+            "title": "Events",
+            "type": "array"
+          },
+          "keys": {
+            "items": {
+              "$ref": "#/components/schemas/SecondFactorKey"
+            },
+            "title": "Keys",
+            "type": "array"
+          },
+          "must_enroll": {
+            "title": "Must Enroll",
+            "type": "boolean"
+          },
+          "recovery_codes_left": {
+            "title": "Recovery Codes Left",
+            "type": "integer"
+          },
+          "required": {
+            "title": "Required",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "available",
+          "required",
+          "must_enroll",
+          "keys",
+          "recovery_codes_left",
+          "confirmed_until",
+          "events"
+        ],
+        "title": "SecondFactorState",
+        "type": "object"
+      },
       "Security": {
         "additionalProperties": false,
         "description": "Ein Wertpapier mit Stammdaten, Listings und dem Listing fuer den Datenabruf.",
@@ -7057,6 +8002,22 @@
             "format": "date-time",
             "title": "Last Seen",
             "type": "string"
+          },
+          "method": {
+            "anyOf": [
+              {
+                "enum": [
+                  "password",
+                  "webauthn",
+                  "recovery_code"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Method"
           },
           "user_agent": {
             "anyOf": [
@@ -8083,7 +9044,7 @@
     },
     "/api/v1/auth/login": {
       "post": {
-        "description": "Meldet an und setzt das Sitzungs-Cookie.",
+        "description": "Meldet an und setzt das Sitzungs-Cookie; mit Sicherheitsschluessel stattdessen 200 mit den\nOptionen fuer den Schluessel und das Ticket als Cookie (D11.2).",
         "operationId": "login",
         "requestBody": {
           "content": {
@@ -8096,6 +9057,16 @@
           "required": true
         },
         "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginChallenge"
+                }
+              }
+            },
+            "description": "Passwort richtig, der zweite Schritt fehlt; das Ticket steht im Cookie"
+          },
           "204": {
             "description": "Successful Response"
           },
@@ -8116,10 +9087,54 @@
             "description": "Zu viele Fehlversuche, voruebergehend gesperrt"
           },
           "503": {
-            "description": "Anmeldung nicht eingerichtet (ohne Identitaets-Datenbank)"
+            "description": "Anmeldung nicht eingerichtet, oder das Konto hat einen Schluessel und der zweite Faktor ist nicht eingerichtet"
           }
         },
         "summary": "Login",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/api/v1/auth/login/second-factor": {
+      "post": {
+        "description": "Zweiter Schritt (MFA-02): Antwort des Schluessels oder Wiederherstellungscode, das Ticket\nkommt als Cookie mit. Erfolg setzt das Sitzungs-Cookie; ein Fehlversuch verbraucht das\nTicket und zaehlt fuer die Sperre (MFA-06).",
+        "operationId": "login_second_factor",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecondFactorAnswer"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Anmeldung abgelaufen, oder Schluessel bzw. Code nicht akzeptiert"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "Zu viele Fehlversuche, voruebergehend gesperrt"
+          },
+          "503": {
+            "description": "Zweiter Faktor nicht eingerichtet"
+          }
+        },
+        "summary": "Login Second Factor",
         "tags": [
           "auth"
         ]
@@ -10663,6 +11678,396 @@
         "summary": "Update Profile",
         "tags": [
           "account"
+        ]
+      }
+    },
+    "/api/v1/me/second-factor": {
+      "get": {
+        "description": "Stand am eigenen Konto: Pflicht, aktive Schluessel, uebrige Codes, Bestaetigung, Protokoll.",
+        "operationId": "second_factor_state",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecondFactorState"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nicht angemeldet"
+          },
+          "503": {
+            "description": "Anmeldung nicht eingerichtet (ohne Identitaets-Datenbank)"
+          }
+        },
+        "summary": "Second Factor State",
+        "tags": [
+          "second-factor"
+        ]
+      }
+    },
+    "/api/v1/me/second-factor/confirm": {
+      "post": {
+        "description": "Frische Bestaetigung mit Schluessel oder Code; gilt 10 Minuten in dieser Sitzung.\nFehlversuche zaehlen fuer die Sperre des Kontos.",
+        "operationId": "confirm",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SecondFactorConfirm"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecondFactorConfirmation"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "Sicherheitsschluessel oder Code nicht akzeptiert."
+          },
+          "401": {
+            "description": "Nicht angemeldet"
+          },
+          "403": {
+            "description": "Erst das Einmal-Passwort ersetzen"
+          },
+          "409": {
+            "description": "Das Konto hat keinen aktiven Sicherheitsschluessel."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "Zu viele Fehlversuche"
+          },
+          "503": {
+            "description": "Anmeldung nicht eingerichtet (ohne Identitaets-Datenbank)"
+          }
+        },
+        "summary": "Confirm",
+        "tags": [
+          "second-factor"
+        ]
+      }
+    },
+    "/api/v1/me/second-factor/confirm/options": {
+      "post": {
+        "description": "Optionen fuer die frische Bestaetigung mit dem Schluessel.",
+        "operationId": "confirm_options",
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthenticationChallenge"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nicht angemeldet"
+          },
+          "403": {
+            "description": "Erst das Einmal-Passwort ersetzen"
+          },
+          "409": {
+            "description": "Das Konto hat keinen aktiven Sicherheitsschluessel."
+          },
+          "429": {
+            "description": "Zu viele Anfragen"
+          },
+          "503": {
+            "description": "Anmeldung nicht eingerichtet (ohne Identitaets-Datenbank)"
+          }
+        },
+        "summary": "Confirm Options",
+        "tags": [
+          "second-factor"
+        ]
+      }
+    },
+    "/api/v1/me/second-factor/keys": {
+      "post": {
+        "description": "Speichert den Schluessel. Mit dem ersten enden alle anderen Sitzungen des Kontos.",
+        "operationId": "register_key",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeyRegistration"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecondFactorKey"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "Antwort ungueltig oder Anfrage abgelaufen"
+          },
+          "401": {
+            "description": "Nicht angemeldet"
+          },
+          "403": {
+            "description": "Erst das Einmal-Passwort ersetzen"
+          },
+          "409": {
+            "description": "Schluessel schon registriert"
+          },
+          "422": {
+            "description": "Bezeichnung ungueltig oder zu viele Schluessel"
+          },
+          "503": {
+            "description": "Anmeldung nicht eingerichtet (ohne Identitaets-Datenbank)"
+          }
+        },
+        "summary": "Register Key",
+        "tags": [
+          "second-factor"
+        ]
+      }
+    },
+    "/api/v1/me/second-factor/keys/options": {
+      "post": {
+        "description": "Optionen zum Registrieren: der erste Schluessel mit dem aktuellen Passwort, jeder weitere\nmit frischer Bestaetigung.",
+        "operationId": "key_options",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeyOptionsRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistrationChallenge"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "400": {
+            "description": "Passwort falsch"
+          },
+          "401": {
+            "description": "Nicht angemeldet"
+          },
+          "403": {
+            "description": "Erst das Einmal-Passwort ersetzen"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "428": {
+            "description": "Frische Bestaetigung noetig"
+          },
+          "429": {
+            "description": "Zu viele Fehlversuche oder Anfragen"
+          },
+          "503": {
+            "description": "Anmeldung nicht eingerichtet (ohne Identitaets-Datenbank)"
+          }
+        },
+        "summary": "Key Options",
+        "tags": [
+          "second-factor"
+        ]
+      }
+    },
+    "/api/v1/me/second-factor/keys/{key_id}": {
+      "put": {
+        "description": "Neue Bezeichnung, ohne Bestaetigung.",
+        "operationId": "rename_key",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key_id",
+            "required": true,
+            "schema": {
+              "title": "Key Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/KeyLabel"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SecondFactorKey"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nicht angemeldet"
+          },
+          "403": {
+            "description": "Erst das Einmal-Passwort ersetzen"
+          },
+          "404": {
+            "description": "Schluessel unbekannt oder schon entfernt"
+          },
+          "422": {
+            "description": "Ungueltig"
+          },
+          "503": {
+            "description": "Anmeldung nicht eingerichtet (ohne Identitaets-Datenbank)"
+          }
+        },
+        "summary": "Rename Key",
+        "tags": [
+          "second-factor"
+        ]
+      }
+    },
+    "/api/v1/me/second-factor/keys/{key_id}/revoke": {
+      "post": {
+        "description": "Entfernt einen eigenen Schluessel; alle anderen Sitzungen enden.",
+        "operationId": "revoke_key",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "key_id",
+            "required": true,
+            "schema": {
+              "title": "Key Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nicht angemeldet"
+          },
+          "403": {
+            "description": "Erst das Einmal-Passwort ersetzen"
+          },
+          "404": {
+            "description": "Schluessel unbekannt oder schon entfernt"
+          },
+          "409": {
+            "description": "Der letzte Schluessel bleibt, solange die Pflicht gilt"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "428": {
+            "description": "Frische Bestaetigung noetig"
+          },
+          "503": {
+            "description": "Anmeldung nicht eingerichtet (ohne Identitaets-Datenbank)"
+          }
+        },
+        "summary": "Revoke Key",
+        "tags": [
+          "second-factor"
+        ]
+      }
+    },
+    "/api/v1/me/second-factor/recovery-codes": {
+      "post": {
+        "description": "Neuer Satz Wiederherstellungscodes, im Browser erzeugt; der alte endet. Gespeichert wird nur\nder SHA-256 jedes Codes.",
+        "operationId": "replace_recovery_codes",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecoveryCodeSet"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nicht angemeldet"
+          },
+          "403": {
+            "description": "Erst das Einmal-Passwort ersetzen"
+          },
+          "409": {
+            "description": "Das Konto hat keinen aktiven Sicherheitsschluessel."
+          },
+          "422": {
+            "description": "Codes ungueltig"
+          },
+          "428": {
+            "description": "Frische Bestaetigung noetig"
+          },
+          "503": {
+            "description": "Anmeldung nicht eingerichtet (ohne Identitaets-Datenbank)"
+          }
+        },
+        "summary": "Replace Recovery Codes",
+        "tags": [
+          "second-factor"
         ]
       }
     },

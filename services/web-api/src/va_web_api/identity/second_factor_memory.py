@@ -17,6 +17,7 @@ from .second_factor_ports import (
     CodeExists,
     CredentialExists,
     EventActor,
+    LastKey,
     NewKey,
     ResetResult,
     SecondFactorEventRecord,
@@ -142,10 +143,13 @@ class MemorySecondFactorStore:
         actor: EventActor,
         at: datetime,
         action: str,
+        keep_last: bool = False,
     ) -> bool:
         key = self._key(key_id)
         if key.revoked:
             return False
+        if keep_last and [k.id for k in self.keys(key.user_id)] == [key_id]:
+            raise LastKey(key_id)
         key.revoked = True
         self.record_event(key.user_id, action=action, key_id=key_id, actor=actor, at=at)
         if not self.keys(key.user_id):
@@ -196,11 +200,15 @@ class MemorySecondFactorStore:
         found.used = True
         return True
 
-    def count_challenges(self, user_id: int, *, since: datetime) -> int:
+    def count_challenges(
+        self, user_id: int, *, since: datetime, purposes: Sequence[str] | None = None
+    ) -> int:
         return sum(
             1
             for c in self._challenges.values()
-            if c.record.user_id == user_id and c.record.created_at >= since
+            if c.record.user_id == user_id
+            and c.record.created_at >= since
+            and (purposes is None or c.record.purpose in purposes)
         )
 
     # --- Wiederherstellungscodes ---
@@ -235,6 +243,10 @@ class MemorySecondFactorStore:
         active = self._active_set(user_id)
         return 0 if active is None else sum(1 for used in active.hashes.values() if not used)
 
+    def recovery_code_usable(self, user_id: int, code_hash: str) -> bool:
+        active = self._active_set(user_id)
+        return active is not None and active.hashes.get(code_hash, True) is False
+
     def use_recovery_code(self, user_id: int, code_hash: str, *, at: datetime) -> bool:
         active = self._active_set(user_id)
         if active is None or active.hashes.get(code_hash, True):
@@ -259,6 +271,11 @@ class MemorySecondFactorStore:
     def last_verification(self, id_hash: str) -> Verification | None:
         found = self._verifications.get(id_hash)
         return found[-1] if found else None
+
+    def session_methods(self, id_hashes: Sequence[str]) -> dict[str, str]:
+        return {
+            h: self._verifications[h][0].method for h in id_hashes if self._verifications.get(h)
+        }
 
     def record_event(
         self, user_id: int, *, action: str, key_id: int | None, actor: EventActor, at: datetime

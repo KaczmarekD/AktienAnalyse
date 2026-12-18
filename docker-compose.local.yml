@@ -143,6 +143,12 @@ services:
       WEB_API_AUTH_REQUIRED: "true"
       # S11: Swagger (laedt vom CDN) nur hier, direkt unter 127.0.0.1:8000, nie auf der NAS
       WEB_API_DOCS: "true"
+      # D11.2: Sicherheitsschluessel gehen ohne HTTPS nur ueber localhost (sicherer Kontext); das
+      # UI unter 127.0.0.1 bleibt erlaubt, der Schluessel dort nicht. Mit der Liste gilt nur noch,
+      # was darin steht: nginx (8080), make ui (4200, ng serve) und Swagger (8000)
+      WEB_API_WEBAUTHN_RP_ID: localhost
+      WEB_API_ALLOWED_ORIGINS: >-
+        http://localhost:8080,http://127.0.0.1:8080,http://localhost:4200,http://127.0.0.1:4200,http://localhost:8000,http://127.0.0.1:8000
 
   frontend:
     # nginx mit dem Build aus dem Arbeitsstand (make local-ui). Nur auf Wunsch: Der Node-Build

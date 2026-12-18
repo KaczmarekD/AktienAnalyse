@@ -40,6 +40,7 @@ OPEN = {
     ("POST", "/api/v1/auth/logout"),
     ("GET", "/api/v1/auth/session"),  # D1.4: wer angemeldet ist, ohne 401
     ("POST", "/api/v1/auth/confirm-email"),  # D1.6: das Token im Link ist der Nachweis
+    ("POST", "/api/v1/auth/login/second-factor"),  # D11.2: das Ticket im Cookie ist der Nachweis
 }
 ADMIN_ONLY = {
     ("POST", "/api/v1/runs"),
@@ -55,6 +56,8 @@ ADMIN_ONLY = {
 }
 # D1.4: auch im Uebergang nur mit echter Sitzung; mit Einmal-Passwort erlaubt (ausser /admin)
 OWN_ACCOUNT = "/api/v1/me"
+# D11.2: Schluessel und Codes erst nach dem Einmal-Passwort; den Stand darf jeder sehen
+SECOND_FACTOR = "/api/v1/me/second-factor"
 ADMIN = "/api/v1/admin"
 # D3.2: Depots gehoeren einer Person: auch im Uebergang nur mit echter Sitzung
 DEPOTS = "/api/v1/depots"
@@ -77,6 +80,7 @@ PATH_VALUES = {
     "{digest_id}": "1",
     "{connection_id}": "1",  # D9.1: Bankverbindungen
     "{sync_id}": "0" * 32,  # D9.3a: Abrufe
+    "{key_id}": "1",  # D11.2: Sicherheitsschluessel
 }
 
 
@@ -314,7 +318,9 @@ class TestOneTimePassword:
             json={} if method != "GET" else None,
             headers={"Origin": ORIGIN},
         )
-        if (method, path) in OPEN or path.startswith(OWN_ACCOUNT):
+        if path.startswith(SECOND_FACTOR) and method != "GET":
+            assert response.status_code == 403, (method, path)
+        elif (method, path) in OPEN or path.startswith(OWN_ACCOUNT):
             assert response.status_code not in (401, 403), (method, path)
         else:
             assert response.status_code == 403, (method, path)

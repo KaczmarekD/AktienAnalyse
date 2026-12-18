@@ -91,6 +91,7 @@ PASSWORD_REQUESTS = {
     "NewAccount",
     "PasswordReset",
     "EmailConfirmation",
+    "KeyOptionsRequest",  # D11.2: der erste Sicherheitsschluessel mit dem Passwort
 }
 SECRET_WORDS = ("password", "secret", "token")
 

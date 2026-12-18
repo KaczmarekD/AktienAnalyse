@@ -58,6 +58,9 @@ _COMPOSE_INPUTS = (
     "E2E_FRONTEND_IMAGE",
     "E2E_FIXTURE",
     "UI_ORIGINS",
+    "UI_RP_ID",  # D11.2
+    "UI_RP_NAME",  # D11.2
+    "SECOND_FACTOR",  # D11.2
     "UI_TRUSTED_PROXY",
     "UI_FORWARDED_ALLOW_IPS",
     "NATS_MARKET_DATA_PASSWORD",
@@ -298,6 +301,9 @@ class TestLocalWebApi:
             "WEB_API_COOKIE_SECURE",
             "WEB_API_AUTH_REQUIRED",  # D1.4: lokal mit Login-Seite, also mit Sitzungspflicht
             "WEB_API_ALLOWED_ORIGINS",  # D1.5, leer: dieselbe Herkunft
+            "WEB_API_WEBAUTHN_RP_ID",  # D11.2: lokal localhost
+            "WEB_API_WEBAUTHN_RP_NAME",  # D11.2, aus docker-compose.yml
+            "WEB_API_SECOND_FACTOR",  # D11.2
             "FORWARDED_ALLOW_IPS",  # D1.5: uvicorn glaubt X-Forwarded-For nur von nginx
             "WEB_API_WATCHDOG_FETCH_MINUTES",  # D2.2: mit der Abdeckung erhoehen
             "WEB_API_PRICE_SCHEDULE",  # D2.3: Termin der Tageskurse
@@ -313,6 +319,33 @@ class TestLocalWebApi:
         assert env["WEB_API_SCHEDULE"] == ""  # lokal keine Wochenlaeufe von selbst
         assert env["WEB_API_COOKIE_SECURE"] == "false"
         assert env["WEB_API_AUTH_REQUIRED"] == "true"
+
+    def test_second_factor_only_over_localhost(self, local, e2e, nas):
+        """D11.2: Schluessel lokal und im Wegwerf-Stack nur ueber localhost (sicherer Kontext ohne
+        HTTPS), die RP-ID passt zu einer erlaubten Origin; auf der NAS aus der .env, ohne sie aus."""
+        from va_web_api.settings import WebApiSettings
+
+        # Mit der Liste gilt nur noch, was darin steht: jede Adresse, unter der das UI laeuft
+        ui = {
+            "local": ("http://localhost:8080", "http://127.0.0.1:8080", "http://localhost:4200"),
+            "e2e": ("http://localhost:18080", "http://127.0.0.1:18080"),
+        }
+        for name, stack in (("local", local), ("e2e", e2e)):
+            env = stack["services"]["web-api"]["environment"]
+            assert env["WEB_API_WEBAUTHN_RP_ID"] == "localhost"
+            settings = WebApiSettings(
+                database_url="postgresql+psycopg://x:x@127.0.0.1:1/none",  # type: ignore[arg-type]
+                webauthn_rp_id=env["WEB_API_WEBAUTHN_RP_ID"],
+                webauthn_rp_name=env["WEB_API_WEBAUTHN_RP_NAME"],
+                allowed_origins=env["WEB_API_ALLOWED_ORIGINS"],
+                second_factor=env["WEB_API_SECOND_FACTOR"],
+            )
+            assert settings.second_factor_policy.enabled
+            assert set(ui[name]) <= settings.origins, name
+        env = nas["services"]["web-api"]["environment"]
+        assert env["WEB_API_WEBAUTHN_RP_ID"] == ""
+        assert env["WEB_API_WEBAUTHN_RP_NAME"] == "Value-Analyzer"
+        assert env["WEB_API_SECOND_FACTOR"] == "optional"
 
     def test_e2e_cookie_without_https(self, e2e):
         """D1.1: Der E2E-Stack spricht HTTP mit nginx, das Cookie darf dort nicht Secure sein."""
@@ -519,6 +552,9 @@ class TestNasDefinition:
             "WEB_API_SCHEDULE",
             "WEB_API_OTEL_TRACES_EXPORTER",  # P5.5, Standard none
             "WEB_API_ALLOWED_ORIGINS",  # D1.5: UI_ORIGINS, hinter dem DSM-Proxy
+            "WEB_API_WEBAUTHN_RP_ID",  # D11.2: UI_RP_ID, leer: kein zweiter Faktor
+            "WEB_API_WEBAUTHN_RP_NAME",  # D11.2: Name im Dialog des Browsers
+            "WEB_API_SECOND_FACTOR",  # D11.2: Pflicht je Rolle
             "FORWARDED_ALLOW_IPS",  # D1.5: Vertrauenskette der Proxys
             "WEB_API_WATCHDOG_FETCH_MINUTES",  # D2.2: mit der Abdeckung erhoehen
             "WEB_API_PRICE_SCHEDULE",  # D2.3: Termin der Tageskurse

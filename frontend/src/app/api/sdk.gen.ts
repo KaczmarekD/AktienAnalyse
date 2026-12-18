@@ -26,9 +26,15 @@ import type {
   ChangePasswordData,
   ChangePasswordErrors,
   ChangePasswordResponses,
+  ConfirmData,
   ConfirmEmailData,
   ConfirmEmailErrors,
   ConfirmEmailResponses,
+  ConfirmErrors,
+  ConfirmOptionsData,
+  ConfirmOptionsErrors,
+  ConfirmOptionsResponses,
+  ConfirmResponses,
   ConnectionAccountsData,
   ConnectionAccountsErrors,
   ConnectionAccountsResponses,
@@ -135,6 +141,9 @@ import type {
   ImportHoldingsData,
   ImportHoldingsErrors,
   ImportHoldingsResponses,
+  KeyOptionsData,
+  KeyOptionsErrors,
+  KeyOptionsResponses,
   LatestRankingData,
   LatestRankingErrors,
   LatestRankingResponses,
@@ -168,6 +177,9 @@ import type {
   LoginData,
   LoginErrors,
   LoginResponses,
+  LoginSecondFactorData,
+  LoginSecondFactorErrors,
+  LoginSecondFactorResponses,
   LogoutData,
   LogoutErrors,
   LogoutResponses,
@@ -189,9 +201,18 @@ import type {
   PreviewReportData,
   PreviewReportErrors,
   PreviewReportResponses,
+  RegisterKeyData,
+  RegisterKeyErrors,
+  RegisterKeyResponses,
   RenameConnectionData,
   RenameConnectionErrors,
   RenameConnectionResponses,
+  RenameKeyData,
+  RenameKeyErrors,
+  RenameKeyResponses,
+  ReplaceRecoveryCodesData,
+  ReplaceRecoveryCodesErrors,
+  ReplaceRecoveryCodesResponses,
   ResetPasswordData,
   ResetPasswordErrors,
   ResetPasswordResponses,
@@ -204,6 +225,9 @@ import type {
   RevokeAllSessionsData,
   RevokeAllSessionsErrors,
   RevokeAllSessionsResponses,
+  RevokeKeyData,
+  RevokeKeyErrors,
+  RevokeKeyResponses,
   RevokeSessionData,
   RevokeSessionErrors,
   RevokeSessionResponses,
@@ -222,6 +246,9 @@ import type {
   SearchSecuritiesData,
   SearchSecuritiesErrors,
   SearchSecuritiesResponses,
+  SecondFactorStateData,
+  SecondFactorStateErrors,
+  SecondFactorStateResponses,
   SecurityNewsData,
   SecurityNewsErrors,
   SecurityNewsResponses,
@@ -266,8 +293,11 @@ import {
   zCancelSyncResponse,
   zChangePasswordBody,
   zChangePasswordResponse,
+  zConfirmBody,
   zConfirmEmailBody,
   zConfirmEmailResponse,
+  zConfirmOptionsResponse,
+  zConfirmResponse,
   zConnectionAccountsPath,
   zConnectionAccountsResponse,
   zCreateConnectionBody,
@@ -341,6 +371,8 @@ import {
   zImportHoldingsHeaders,
   zImportHoldingsPath,
   zImportHoldingsResponse,
+  zKeyOptionsBody,
+  zKeyOptionsResponse,
   zLatestRankingResponse,
   zListConnectionsResponse,
   zListDepotsQuery,
@@ -356,6 +388,8 @@ import {
   zListUsersResponse,
   zLoginBody,
   zLoginResponse,
+  zLoginSecondFactorBody,
+  zLoginSecondFactorResponse,
   zLogoutResponse,
   zMarkNewsReadBody,
   zMarkNewsReadPath,
@@ -371,9 +405,16 @@ import {
   zPreviewProfileResponse,
   zPreviewReportPath,
   zPreviewReportResponse,
+  zRegisterKeyBody,
+  zRegisterKeyResponse,
   zRenameConnectionBody,
   zRenameConnectionPath,
   zRenameConnectionResponse,
+  zRenameKeyBody,
+  zRenameKeyPath,
+  zRenameKeyResponse,
+  zReplaceRecoveryCodesBody,
+  zReplaceRecoveryCodesResponse,
   zResetPasswordBody,
   zResetPasswordPath,
   zResetPasswordResponse,
@@ -382,6 +423,8 @@ import {
   zResumeReportSubscriptionPath,
   zResumeReportSubscriptionResponse,
   zRevokeAllSessionsResponse,
+  zRevokeKeyPath,
+  zRevokeKeyResponse,
   zRevokeSessionPath,
   zRevokeSessionResponse,
   zSaveHintParamsBody,
@@ -402,6 +445,7 @@ import {
   zSaveTargetAllocationResponse,
   zSearchSecuritiesQuery,
   zSearchSecuritiesResponse,
+  zSecondFactorStateResponse,
   zSecurityNewsPath,
   zSecurityNewsQuery,
   zSecurityNewsResponse,
@@ -617,7 +661,8 @@ export const confirmEmail = <ThrowOnError extends boolean = false>(
 /**
  * Login
  *
- * Meldet an und setzt das Sitzungs-Cookie.
+ * Meldet an und setzt das Sitzungs-Cookie; mit Sicherheitsschluessel stattdessen 200 mit den
+ * Optionen fuer den Schluessel und das Ticket als Cookie (D11.2).
  */
 export const login = <ThrowOnError extends boolean = false>(
   options: Options<LoginData, ThrowOnError>,
@@ -633,6 +678,38 @@ export const login = <ThrowOnError extends boolean = false>(
         .parseAsync(data),
     responseValidator: async (data) => await zLoginResponse.parseAsync(data),
     url: '/api/v1/auth/login',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+/**
+ * Login Second Factor
+ *
+ * Zweiter Schritt (MFA-02): Antwort des Schluessels oder Wiederherstellungscode, das Ticket
+ * kommt als Cookie mit. Erfolg setzt das Sitzungs-Cookie; ein Fehlversuch verbraucht das
+ * Ticket und zaehlt fuer die Sperre (MFA-06).
+ */
+export const loginSecondFactor = <ThrowOnError extends boolean = false>(
+  options: Options<LoginSecondFactorData, ThrowOnError>,
+): RequestResult<LoginSecondFactorResponses, LoginSecondFactorErrors, ThrowOnError> =>
+  (options.client ?? client).post<
+    LoginSecondFactorResponses,
+    LoginSecondFactorErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zLoginSecondFactorBody,
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zLoginSecondFactorResponse.parseAsync(data),
+    url: '/api/v1/auth/login/second-factor',
     ...options,
     headers: {
       'Content-Type': 'application/json',
@@ -1737,6 +1814,213 @@ export const updateProfile = <ThrowOnError extends boolean = false>(
         .parseAsync(data),
     responseValidator: async (data) => await zUpdateProfileResponse.parseAsync(data),
     url: '/api/v1/me/profile',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+/**
+ * Second Factor State
+ *
+ * Stand am eigenen Konto: Pflicht, aktive Schluessel, uebrige Codes, Bestaetigung, Protokoll.
+ */
+export const secondFactorState = <ThrowOnError extends boolean = false>(
+  options?: Options<SecondFactorStateData, ThrowOnError>,
+): RequestResult<SecondFactorStateResponses, SecondFactorStateErrors, ThrowOnError> =>
+  (options?.client ?? client).get<
+    SecondFactorStateResponses,
+    SecondFactorStateErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zSecondFactorStateResponse.parseAsync(data),
+    url: '/api/v1/me/second-factor',
+    ...options,
+  });
+
+/**
+ * Confirm
+ *
+ * Frische Bestaetigung mit Schluessel oder Code; gilt 10 Minuten in dieser Sitzung.
+ * Fehlversuche zaehlen fuer die Sperre des Kontos.
+ */
+export const confirm = <ThrowOnError extends boolean = false>(
+  options: Options<ConfirmData, ThrowOnError>,
+): RequestResult<ConfirmResponses, ConfirmErrors, ThrowOnError> =>
+  (options.client ?? client).post<ConfirmResponses, ConfirmErrors, ThrowOnError>({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zConfirmBody,
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zConfirmResponse.parseAsync(data),
+    url: '/api/v1/me/second-factor/confirm',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+/**
+ * Confirm Options
+ *
+ * Optionen fuer die frische Bestaetigung mit dem Schluessel.
+ */
+export const confirmOptions = <ThrowOnError extends boolean = false>(
+  options?: Options<ConfirmOptionsData, ThrowOnError>,
+): RequestResult<ConfirmOptionsResponses, ConfirmOptionsErrors, ThrowOnError> =>
+  (options?.client ?? client).post<ConfirmOptionsResponses, ConfirmOptionsErrors, ThrowOnError>({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zConfirmOptionsResponse.parseAsync(data),
+    url: '/api/v1/me/second-factor/confirm/options',
+    ...options,
+  });
+
+/**
+ * Register Key
+ *
+ * Speichert den Schluessel. Mit dem ersten enden alle anderen Sitzungen des Kontos.
+ */
+export const registerKey = <ThrowOnError extends boolean = false>(
+  options: Options<RegisterKeyData, ThrowOnError>,
+): RequestResult<RegisterKeyResponses, RegisterKeyErrors, ThrowOnError> =>
+  (options.client ?? client).post<RegisterKeyResponses, RegisterKeyErrors, ThrowOnError>({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zRegisterKeyBody,
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zRegisterKeyResponse.parseAsync(data),
+    url: '/api/v1/me/second-factor/keys',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+/**
+ * Key Options
+ *
+ * Optionen zum Registrieren: der erste Schluessel mit dem aktuellen Passwort, jeder weitere
+ * mit frischer Bestaetigung.
+ */
+export const keyOptions = <ThrowOnError extends boolean = false>(
+  options: Options<KeyOptionsData, ThrowOnError>,
+): RequestResult<KeyOptionsResponses, KeyOptionsErrors, ThrowOnError> =>
+  (options.client ?? client).post<KeyOptionsResponses, KeyOptionsErrors, ThrowOnError>({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zKeyOptionsBody,
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zKeyOptionsResponse.parseAsync(data),
+    url: '/api/v1/me/second-factor/keys/options',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+/**
+ * Rename Key
+ *
+ * Neue Bezeichnung, ohne Bestaetigung.
+ */
+export const renameKey = <ThrowOnError extends boolean = false>(
+  options: Options<RenameKeyData, ThrowOnError>,
+): RequestResult<RenameKeyResponses, RenameKeyErrors, ThrowOnError> =>
+  (options.client ?? client).put<RenameKeyResponses, RenameKeyErrors, ThrowOnError>({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zRenameKeyBody,
+          path: zRenameKeyPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zRenameKeyResponse.parseAsync(data),
+    url: '/api/v1/me/second-factor/keys/{key_id}',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+/**
+ * Revoke Key
+ *
+ * Entfernt einen eigenen Schluessel; alle anderen Sitzungen enden.
+ */
+export const revokeKey = <ThrowOnError extends boolean = false>(
+  options: Options<RevokeKeyData, ThrowOnError>,
+): RequestResult<RevokeKeyResponses, RevokeKeyErrors, ThrowOnError> =>
+  (options.client ?? client).post<RevokeKeyResponses, RevokeKeyErrors, ThrowOnError>({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zRevokeKeyPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zRevokeKeyResponse.parseAsync(data),
+    url: '/api/v1/me/second-factor/keys/{key_id}/revoke',
+    ...options,
+  });
+
+/**
+ * Replace Recovery Codes
+ *
+ * Neuer Satz Wiederherstellungscodes, im Browser erzeugt; der alte endet. Gespeichert wird nur
+ * der SHA-256 jedes Codes.
+ */
+export const replaceRecoveryCodes = <ThrowOnError extends boolean = false>(
+  options: Options<ReplaceRecoveryCodesData, ThrowOnError>,
+): RequestResult<ReplaceRecoveryCodesResponses, ReplaceRecoveryCodesErrors, ThrowOnError> =>
+  (options.client ?? client).post<
+    ReplaceRecoveryCodesResponses,
+    ReplaceRecoveryCodesErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zReplaceRecoveryCodesBody,
+          path: z.never().optional(),
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zReplaceRecoveryCodesResponse.parseAsync(data),
+    url: '/api/v1/me/second-factor/recovery-codes',
     ...options,
     headers: {
       'Content-Type': 'application/json',

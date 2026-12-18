@@ -308,6 +308,12 @@ services:
       WEB_API_IDENTITY_DATABASE_URL: postgresql+psycopg://va_identity:${VA_IDENTITY_PASSWORD:?VA_IDENTITY_PASSWORD in .env setzen}@db:5432/value_analyzer
       # D1.5: Herkunft des UI hinter dem DSM-Proxy (https://<name>); leer: dieselbe wie Host
       WEB_API_ALLOWED_ORIGINS: ${UI_ORIGINS:-}
+      # D11.2: zweiter Faktor mit Sicherheitsschluessel (ADR-0015). RP-ID ist der Name des UI
+      # (<name> ohne https://, muss in UI_ORIGINS stehen); leer: kein zweiter Faktor. Pflicht:
+      # optional, admins oder all. Die RP-ID nie still aendern: Alle Schluessel gelten nur fuer sie
+      WEB_API_WEBAUTHN_RP_ID: ${UI_RP_ID:-}
+      WEB_API_WEBAUTHN_RP_NAME: ${UI_RP_NAME:-Value-Analyzer}  # Name im Dialog des Browsers
+      WEB_API_SECOND_FACTOR: ${SECOND_FACTOR:-optional}
       # D1.5: uvicorn glaubt X-Forwarded-For nur aus dem Docker-Netz (nginx); ohne Port im LAN.
       # Vergibt Docker andere Netze: UI_FORWARDED_ALLOW_IPS in der .env (wie UI_TRUSTED_PROXY)
       FORWARDED_ALLOW_IPS: ${UI_FORWARDED_ALLOW_IPS:-172.16.0.0/12,192.168.0.0/16,10.0.0.0/8}

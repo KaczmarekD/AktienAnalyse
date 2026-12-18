@@ -9,6 +9,12 @@ Seit D1.2 verlangen die uebrigen Router eine Sitzung (``current_user``, eingebun
 
 Seit D1.6 bestaetigt ``POST /auth/confirm-email`` eine neue Mail-Adresse, ohne Sitzung: Der
 Link aus der Mail kann in einem anderen Browser geoeffnet werden, das Token ist der Nachweis.
+
+Seit D11.2 (ADR-0015): Ein Konto mit Sicherheitsschluessel bekommt nach dem Passwort keine Sitzung,
+sondern 200 mit den Optionen fuer den Schluessel und ein Ticket im Cookie ``__Host-va_login``
+(5 Minuten, einmal). ``POST /auth/login/second-factor`` prueft die Antwort oder einen
+Wiederherstellungscode und setzt erst dann das Sitzungs-Cookie. Ein Konto mit Pflicht ohne
+Schluessel („Einrichtung noetig“) erreicht nur ``/me`` (403 wie beim Einmal-Passwort).
 """
 
 from __future__ import annotations
@@ -16,17 +22,34 @@ from __future__ import annotations
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.encoders import jsonable_encoder
+from fastapi.responses import JSONResponse
 
 from ..identity.domain import token_hash
+from ..identity.second_factor_service import (
+    LoginPending,
+    SecondFactorFailed,
+    SecondFactorUnavailable,
+    TicketInvalid,
+)
 from ..identity.service import (
     LAN_USER,
     IdentityService,
     InvalidConfirmation,
     LoginFailed,
     LoginLocked,
+    LoginResult,
     User,
 )
-from ..models import EmailConfirmation, LoginRequest, Me, SessionState
+from ..models import (
+    EmailConfirmation,
+    LoginChallenge,
+    LoginRequest,
+    Me,
+    PublicKeyCredentialRequestOptionsJSON,
+    SecondFactorAnswer,
+    SessionState,
+)
 from ..settings import WebApiSettings
 
 router = APIRouter(tags=["auth"])
@@ -35,9 +58,21 @@ UNAVAILABLE: dict[int | str, dict[str, Any]] = {
     503: {"description": "Anmeldung nicht eingerichtet (ohne Identitaets-Datenbank)"}
 }
 LOGIN_RESPONSES: dict[int | str, dict[str, Any]] = {
+    200: {
+        "model": LoginChallenge,
+        "description": "Passwort richtig, der zweite Schritt fehlt; das Ticket steht im Cookie",
+    },
     401: {"description": "Benutzername oder Passwort falsch"},
     429: {"description": "Zu viele Fehlversuche, voruebergehend gesperrt"},
-    **UNAVAILABLE,
+    503: {
+        "description": "Anmeldung nicht eingerichtet, oder das Konto hat einen Schluessel und "
+        "der zweite Faktor ist nicht eingerichtet"
+    },
+}
+SECOND_STEP_RESPONSES: dict[int | str, dict[str, Any]] = {
+    401: {"description": "Anmeldung abgelaufen, oder Schluessel bzw. Code nicht akzeptiert"},
+    429: {"description": "Zu viele Fehlversuche, voruebergehend gesperrt"},
+    503: {"description": "Zweiter Faktor nicht eingerichtet"},
 }
 ME_RESPONSES: dict[int | str, dict[str, Any]] = {
     401: {"description": "Nicht angemeldet"},
@@ -64,6 +99,20 @@ UNAUTHORIZED: dict[int | str, dict[str, Any]] = {401: {"description": "Nicht ang
 FORBIDDEN: dict[int | str, dict[str, Any]] = {403: {"description": "Nur fuer Admins"}}
 # D1.4: Mit Einmal-Passwort geht nur das eigene Konto (``/me``) und Abmelden
 MUST_CHANGE = "Bitte zuerst das Einmal-Passwort durch ein eigenes ersetzen."
+# D11.2 (MFA-03): Pflicht ohne Schluessel, ebenso nur ``/me``
+MUST_ENROLL = "Bitte zuerst einen Sicherheitsschluessel einrichten."
+SECOND_FACTOR_UNAVAILABLE = "Der zweite Faktor ist nicht eingerichtet."
+TICKET_INVALID = "Die Anmeldung ist abgelaufen. Bitte erneut anmelden."
+SECOND_FACTOR_FAILED = "Sicherheitsschluessel oder Code nicht akzeptiert. Bitte erneut anmelden."
+
+
+def _ensure_ready(user: User) -> None:
+    """403, solange das Einmal-Passwort ersetzt (D1.4) oder ein Schluessel eingerichtet werden
+    muss (D11.2)."""
+    if user.must_change_password:
+        raise HTTPException(status_code=403, detail=MUST_CHANGE)
+    if user.must_enroll_second_factor:
+        raise HTTPException(status_code=403, detail=MUST_ENROLL)
 
 
 def _authenticated(request: Request, identity: IdentityService, settings: WebApiSettings) -> User:
@@ -81,12 +130,11 @@ def session_user(request: Request, identity: Identity, settings: Settings) -> Us
 
 def current_user(request: Request, settings: Settings) -> User:
     """Wer eine Anfrage stellt (D1.2). Ohne Sitzungspflicht ``LAN_USER``, sonst 401 ohne Sitzung
-    und 403 mit Einmal-Passwort (D1.4)."""
+    und 403 mit Einmal-Passwort (D1.4) oder bei „Einrichtung noetig“ (D11.2)."""
     if not settings.auth_required:
         return LAN_USER
     user = _authenticated(request, _identity(request), settings)
-    if user.must_change_password:
-        raise HTTPException(status_code=403, detail=MUST_CHANGE)
+    _ensure_ready(user)
     return user
 
 
@@ -102,8 +150,7 @@ def session_admin(user: Annotated[User, Depends(session_user)]) -> User:
     Im Uebergang gilt sonst jeder im LAN als Admin und koennte das Passwort des echten Admins
     zuruecksetzen.
     """
-    if user.must_change_password:
-        raise HTTPException(status_code=403, detail=MUST_CHANGE)
+    _ensure_ready(user)
     if user.role != "admin":
         raise HTTPException(status_code=403, detail="Nur fuer Admins")
     return user
@@ -112,8 +159,7 @@ def session_admin(user: Annotated[User, Depends(session_user)]) -> User:
 def depot_owner(user: Annotated[User, Depends(session_user)]) -> User:
     """Wer Depots liest oder aendert (D3.2): immer eine echte Sitzung, auch im Uebergang ohne
     Sitzungspflicht (Depots gehoeren einer Person, nicht ``LAN_USER``), ohne Einmal-Passwort."""
-    if user.must_change_password:
-        raise HTTPException(status_code=403, detail=MUST_CHANGE)
+    _ensure_ready(user)
     return user
 
 
@@ -139,11 +185,54 @@ DepotOwner = Annotated[User, Depends(depot_owner)]
 SessionAdmin = Annotated[User, Depends(session_admin)]
 
 
-@router.post("/auth/login", status_code=204, responses=LOGIN_RESPONSES)
-def login(
-    body: LoginRequest, request: Request, response: Response, identity: Identity, settings: Settings
-) -> None:
-    """Meldet an und setzt das Sitzungs-Cookie."""
+def _locked(e: LoginLocked) -> HTTPException:
+    return HTTPException(
+        status_code=429,
+        detail="Zu viele Fehlversuche. Bitte in 15 Minuten erneut versuchen.",
+        headers={"Retry-After": str(e.retry_after_seconds)},
+    )
+
+
+def _cookie(response: Response, settings: WebApiSettings, name: str, value: str, age: int) -> None:
+    response.set_cookie(
+        name,
+        value,
+        max_age=age,
+        path="/",
+        secure=settings.cookie_secure,
+        httponly=True,
+        samesite="strict",
+    )
+
+
+def _forget_ticket(response: Response, settings: WebApiSettings) -> None:
+    response.delete_cookie(
+        settings.login_cookie_name,
+        path="/",
+        secure=settings.cookie_secure,
+        httponly=True,
+        samesite="strict",
+    )
+
+
+def _session_started(
+    result: LoginResult, identity: IdentityService, settings: WebApiSettings
+) -> Response:
+    response = Response(status_code=204)
+    _cookie(
+        response,
+        settings,
+        settings.cookie_name,
+        result.token,
+        int(identity.sessions.absolute.total_seconds()),
+    )
+    return response
+
+
+@router.post("/auth/login", status_code=204, responses=LOGIN_RESPONSES, response_class=Response)
+def login(body: LoginRequest, request: Request, identity: Identity, settings: Settings) -> Response:
+    """Meldet an und setzt das Sitzungs-Cookie; mit Sicherheitsschluessel stattdessen 200 mit den
+    Optionen fuer den Schluessel und das Ticket als Cookie (D11.2)."""
     client = request.client.host if request.client else None
     try:
         result = identity.login(
@@ -153,22 +242,61 @@ def login(
             user_agent=request.headers.get("user-agent"),
         )
     except LoginLocked as e:
-        raise HTTPException(
-            status_code=429,
-            detail="Zu viele Fehlversuche. Bitte in 15 Minuten erneut versuchen.",
-            headers={"Retry-After": str(e.retry_after_seconds)},
-        ) from e
+        raise _locked(e) from e
     except LoginFailed as e:
         raise HTTPException(status_code=401, detail="Benutzername oder Passwort falsch") from e
-    response.set_cookie(
-        settings.cookie_name,
-        result.token,
-        max_age=int(identity.sessions.absolute.total_seconds()),
-        path="/",
-        secure=settings.cookie_secure,
-        httponly=True,
-        samesite="strict",
-    )
+    except SecondFactorUnavailable as e:
+        raise HTTPException(status_code=503, detail=SECOND_FACTOR_UNAVAILABLE) from e
+    if isinstance(result, LoginPending):
+        challenge = LoginChallenge(
+            methods=list(result.methods),  # type: ignore[arg-type]
+            public_key=PublicKeyCredentialRequestOptionsJSON.model_validate(result.options),
+            expires_at=result.expires_at,
+        )
+        response = JSONResponse(
+            status_code=200, content=jsonable_encoder(challenge, exclude_none=True)
+        )
+        age = int((result.expires_at - identity.now()).total_seconds())
+        _cookie(response, settings, settings.login_cookie_name, result.ticket, age)
+        return response
+    return _session_started(result, identity, settings)
+
+
+@router.post(
+    "/auth/login/second-factor",
+    status_code=204,
+    responses=SECOND_STEP_RESPONSES,
+    response_class=Response,
+)
+def login_second_factor(
+    body: SecondFactorAnswer, request: Request, identity: Identity, settings: Settings
+) -> Response:
+    """Zweiter Schritt (MFA-02): Antwort des Schluessels oder Wiederherstellungscode, das Ticket
+    kommt als Cookie mit. Erfolg setzt das Sitzungs-Cookie; ein Fehlversuch verbraucht das
+    Ticket und zaehlt fuer die Sperre (MFA-06)."""
+    client = request.client.host if request.client else None
+    try:
+        result = identity.login_second_factor(
+            request.cookies.get(settings.login_cookie_name),
+            credential=None
+            if body.credential is None
+            else body.credential.model_dump(exclude_none=True),
+            recovery_code=body.recovery_code,
+            ip=client,
+            user_agent=request.headers.get("user-agent"),
+        )
+    except LoginLocked as e:
+        raise _locked(e) from e
+    except SecondFactorUnavailable as e:
+        raise HTTPException(status_code=503, detail=SECOND_FACTOR_UNAVAILABLE) from e
+    except (TicketInvalid, SecondFactorFailed) as e:
+        detail = TICKET_INVALID if isinstance(e, TicketInvalid) else SECOND_FACTOR_FAILED
+        rejected = JSONResponse(status_code=401, content={"detail": detail})
+        _forget_ticket(rejected, settings)
+        return rejected
+    response = _session_started(result, identity, settings)
+    _forget_ticket(response, settings)
+    return response
 
 
 @router.post("/auth/logout", status_code=204, responses=UNAVAILABLE)
@@ -199,6 +327,8 @@ def me_of(user: User, identity: IdentityService | None = None) -> Me:
         must_change_password=user.must_change_password,
         pending_email=None if identity is None else identity.pending_email(user),
         email_confirmed_at=user.email_confirmed_at,
+        second_factor_required=user.second_factor_required,
+        must_enroll_second_factor=user.must_enroll_second_factor,
     )
 
 

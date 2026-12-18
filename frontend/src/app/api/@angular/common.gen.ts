@@ -19,8 +19,12 @@ import type {
   CancelSyncResponse,
   ChangePasswordData,
   ChangePasswordResponse,
+  ConfirmData,
   ConfirmEmailData,
   ConfirmEmailResponse,
+  ConfirmOptionsData,
+  ConfirmOptionsResponse,
+  ConfirmResponse,
   ConnectionAccountsData,
   ConnectionAccountsResponse,
   CreateConnectionData,
@@ -91,6 +95,8 @@ import type {
   HoldingsCsvData,
   ImportHoldingsData,
   ImportHoldingsResponse,
+  KeyOptionsData,
+  KeyOptionsResponse,
   LatestRankingData,
   LatestRankingResponse,
   ListConnectionsData,
@@ -113,6 +119,8 @@ import type {
   ListUsersResponse,
   LoginData,
   LoginResponse,
+  LoginSecondFactorData,
+  LoginSecondFactorResponse,
   LogoutData,
   LogoutResponse,
   MarkNewsReadData,
@@ -127,8 +135,14 @@ import type {
   PreviewProfileResponse,
   PreviewReportData,
   PreviewReportResponse,
+  RegisterKeyData,
+  RegisterKeyResponse,
   RenameConnectionData,
   RenameConnectionResponse,
+  RenameKeyData,
+  RenameKeyResponse,
+  ReplaceRecoveryCodesData,
+  ReplaceRecoveryCodesResponse,
   ResetPasswordData,
   ResetPasswordResponse,
   RestoreDepotData,
@@ -137,6 +151,8 @@ import type {
   ResumeReportSubscriptionResponse,
   RevokeAllSessionsData,
   RevokeAllSessionsResponse,
+  RevokeKeyData,
+  RevokeKeyResponse,
   RevokeSessionData,
   RevokeSessionResponse,
   SaveHintParamsData,
@@ -149,6 +165,8 @@ import type {
   SaveTargetAllocationResponse,
   SearchSecuritiesData,
   SearchSecuritiesResponse,
+  SecondFactorStateData,
+  SecondFactorStateResponse,
   SecurityNewsData,
   SecurityNewsResponse,
   SendReportNowData,
@@ -279,7 +297,8 @@ export const confirmEmailRequest = <ThrowOnError extends boolean = false>(
 /**
  * Login
  *
- * Meldet an und setzt das Sitzungs-Cookie.
+ * Meldet an und setzt das Sitzungs-Cookie; mit Sicherheitsschluessel stattdessen 200 mit den
+ * Optionen fuer den Schluessel und das Ticket als Cookie (D11.2).
  */
 export const loginRequest = <ThrowOnError extends boolean = false>(
   options: Options<LoginData, ThrowOnError>,
@@ -288,6 +307,23 @@ export const loginRequest = <ThrowOnError extends boolean = false>(
     responseStyle: 'data',
     method: 'POST',
     url: '/api/v1/auth/login',
+    ...options,
+  });
+
+/**
+ * Login Second Factor
+ *
+ * Zweiter Schritt (MFA-02): Antwort des Schluessels oder Wiederherstellungscode, das Ticket
+ * kommt als Cookie mit. Erfolg setzt das Sitzungs-Cookie; ein Fehlversuch verbraucht das
+ * Ticket und zaehlt fuer die Sperre (MFA-06).
+ */
+export const loginSecondFactorRequest = <ThrowOnError extends boolean = false>(
+  options: Options<LoginSecondFactorData, ThrowOnError>,
+): HttpRequest<LoginSecondFactorResponse> =>
+  (options?.client ?? client).requestOptions<LoginSecondFactorResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'POST',
+    url: '/api/v1/auth/login/second-factor',
     ...options,
   });
 
@@ -999,6 +1035,129 @@ export const updateProfileRequest = <ThrowOnError extends boolean = false>(
   });
 
 /**
+ * Second Factor State
+ *
+ * Stand am eigenen Konto: Pflicht, aktive Schluessel, uebrige Codes, Bestaetigung, Protokoll.
+ */
+export const secondFactorStateRequest = <ThrowOnError extends boolean = false>(
+  options?: Options<SecondFactorStateData, ThrowOnError>,
+): HttpRequest<SecondFactorStateResponse> =>
+  (options?.client ?? client).requestOptions<SecondFactorStateResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'GET',
+    url: '/api/v1/me/second-factor',
+    ...options,
+  });
+
+/**
+ * Confirm
+ *
+ * Frische Bestaetigung mit Schluessel oder Code; gilt 10 Minuten in dieser Sitzung.
+ * Fehlversuche zaehlen fuer die Sperre des Kontos.
+ */
+export const confirmRequest = <ThrowOnError extends boolean = false>(
+  options: Options<ConfirmData, ThrowOnError>,
+): HttpRequest<ConfirmResponse> =>
+  (options?.client ?? client).requestOptions<ConfirmResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'POST',
+    url: '/api/v1/me/second-factor/confirm',
+    ...options,
+  });
+
+/**
+ * Confirm Options
+ *
+ * Optionen fuer die frische Bestaetigung mit dem Schluessel.
+ */
+export const confirmOptionsRequest = <ThrowOnError extends boolean = false>(
+  options?: Options<ConfirmOptionsData, ThrowOnError>,
+): HttpRequest<ConfirmOptionsResponse> =>
+  (options?.client ?? client).requestOptions<ConfirmOptionsResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'POST',
+    url: '/api/v1/me/second-factor/confirm/options',
+    ...options,
+  });
+
+/**
+ * Register Key
+ *
+ * Speichert den Schluessel. Mit dem ersten enden alle anderen Sitzungen des Kontos.
+ */
+export const registerKeyRequest = <ThrowOnError extends boolean = false>(
+  options: Options<RegisterKeyData, ThrowOnError>,
+): HttpRequest<RegisterKeyResponse> =>
+  (options?.client ?? client).requestOptions<RegisterKeyResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'POST',
+    url: '/api/v1/me/second-factor/keys',
+    ...options,
+  });
+
+/**
+ * Key Options
+ *
+ * Optionen zum Registrieren: der erste Schluessel mit dem aktuellen Passwort, jeder weitere
+ * mit frischer Bestaetigung.
+ */
+export const keyOptionsRequest = <ThrowOnError extends boolean = false>(
+  options: Options<KeyOptionsData, ThrowOnError>,
+): HttpRequest<KeyOptionsResponse> =>
+  (options?.client ?? client).requestOptions<KeyOptionsResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'POST',
+    url: '/api/v1/me/second-factor/keys/options',
+    ...options,
+  });
+
+/**
+ * Rename Key
+ *
+ * Neue Bezeichnung, ohne Bestaetigung.
+ */
+export const renameKeyRequest = <ThrowOnError extends boolean = false>(
+  options: Options<RenameKeyData, ThrowOnError>,
+): HttpRequest<RenameKeyResponse> =>
+  (options?.client ?? client).requestOptions<RenameKeyResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'PUT',
+    url: '/api/v1/me/second-factor/keys/{key_id}',
+    ...options,
+  });
+
+/**
+ * Revoke Key
+ *
+ * Entfernt einen eigenen Schluessel; alle anderen Sitzungen enden.
+ */
+export const revokeKeyRequest = <ThrowOnError extends boolean = false>(
+  options: Options<RevokeKeyData, ThrowOnError>,
+): HttpRequest<RevokeKeyResponse> =>
+  (options?.client ?? client).requestOptions<RevokeKeyResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'POST',
+    url: '/api/v1/me/second-factor/keys/{key_id}/revoke',
+    ...options,
+  });
+
+/**
+ * Replace Recovery Codes
+ *
+ * Neuer Satz Wiederherstellungscodes, im Browser erzeugt; der alte endet. Gespeichert wird nur
+ * der SHA-256 jedes Codes.
+ */
+export const replaceRecoveryCodesRequest = <ThrowOnError extends boolean = false>(
+  options: Options<ReplaceRecoveryCodesData, ThrowOnError>,
+): HttpRequest<ReplaceRecoveryCodesResponse> =>
+  (options?.client ?? client).requestOptions<ReplaceRecoveryCodesResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'POST',
+    url: '/api/v1/me/second-factor/recovery-codes',
+    ...options,
+  });
+
+/**
  * List Sessions
  *
  * Die gueltigen eigenen Sitzungen, zuletzt aktive zuerst.
@@ -1507,7 +1666,8 @@ export const confirmEmailResource = <ThrowOnError extends boolean = false>(
 /**
  * Login
  *
- * Meldet an und setzt das Sitzungs-Cookie.
+ * Meldet an und setzt das Sitzungs-Cookie; mit Sicherheitsschluessel stattdessen 200 mit den
+ * Optionen fuer den Schluessel und das Ticket als Cookie (D11.2).
  */
 export const loginResource = <ThrowOnError extends boolean = false>(
   options: () => Options<LoginData, ThrowOnError> | undefined,
@@ -1515,6 +1675,21 @@ export const loginResource = <ThrowOnError extends boolean = false>(
   httpResource<LoginResponse>(() => {
     const opts = options ? options() : undefined;
     return opts ? loginRequest(opts) : undefined;
+  });
+
+/**
+ * Login Second Factor
+ *
+ * Zweiter Schritt (MFA-02): Antwort des Schluessels oder Wiederherstellungscode, das Ticket
+ * kommt als Cookie mit. Erfolg setzt das Sitzungs-Cookie; ein Fehlversuch verbraucht das
+ * Ticket und zaehlt fuer die Sperre (MFA-06).
+ */
+export const loginSecondFactorResource = <ThrowOnError extends boolean = false>(
+  options: () => Options<LoginSecondFactorData, ThrowOnError> | undefined,
+) =>
+  httpResource<LoginSecondFactorResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? loginSecondFactorRequest(opts) : undefined;
   });
 
 /**
@@ -2130,6 +2305,113 @@ export const updateProfileResource = <ThrowOnError extends boolean = false>(
   httpResource<UpdateProfileResponse>(() => {
     const opts = options ? options() : undefined;
     return opts ? updateProfileRequest(opts) : undefined;
+  });
+
+/**
+ * Second Factor State
+ *
+ * Stand am eigenen Konto: Pflicht, aktive Schluessel, uebrige Codes, Bestaetigung, Protokoll.
+ */
+export const secondFactorStateResource = <ThrowOnError extends boolean = false>(
+  options?: () => Options<SecondFactorStateData, ThrowOnError> | undefined,
+) =>
+  httpResource<SecondFactorStateResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? secondFactorStateRequest(opts) : undefined;
+  });
+
+/**
+ * Confirm
+ *
+ * Frische Bestaetigung mit Schluessel oder Code; gilt 10 Minuten in dieser Sitzung.
+ * Fehlversuche zaehlen fuer die Sperre des Kontos.
+ */
+export const confirmResource = <ThrowOnError extends boolean = false>(
+  options: () => Options<ConfirmData, ThrowOnError> | undefined,
+) =>
+  httpResource<ConfirmResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? confirmRequest(opts) : undefined;
+  });
+
+/**
+ * Confirm Options
+ *
+ * Optionen fuer die frische Bestaetigung mit dem Schluessel.
+ */
+export const confirmOptionsResource = <ThrowOnError extends boolean = false>(
+  options?: () => Options<ConfirmOptionsData, ThrowOnError> | undefined,
+) =>
+  httpResource<ConfirmOptionsResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? confirmOptionsRequest(opts) : undefined;
+  });
+
+/**
+ * Register Key
+ *
+ * Speichert den Schluessel. Mit dem ersten enden alle anderen Sitzungen des Kontos.
+ */
+export const registerKeyResource = <ThrowOnError extends boolean = false>(
+  options: () => Options<RegisterKeyData, ThrowOnError> | undefined,
+) =>
+  httpResource<RegisterKeyResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? registerKeyRequest(opts) : undefined;
+  });
+
+/**
+ * Key Options
+ *
+ * Optionen zum Registrieren: der erste Schluessel mit dem aktuellen Passwort, jeder weitere
+ * mit frischer Bestaetigung.
+ */
+export const keyOptionsResource = <ThrowOnError extends boolean = false>(
+  options: () => Options<KeyOptionsData, ThrowOnError> | undefined,
+) =>
+  httpResource<KeyOptionsResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? keyOptionsRequest(opts) : undefined;
+  });
+
+/**
+ * Rename Key
+ *
+ * Neue Bezeichnung, ohne Bestaetigung.
+ */
+export const renameKeyResource = <ThrowOnError extends boolean = false>(
+  options: () => Options<RenameKeyData, ThrowOnError> | undefined,
+) =>
+  httpResource<RenameKeyResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? renameKeyRequest(opts) : undefined;
+  });
+
+/**
+ * Revoke Key
+ *
+ * Entfernt einen eigenen Schluessel; alle anderen Sitzungen enden.
+ */
+export const revokeKeyResource = <ThrowOnError extends boolean = false>(
+  options: () => Options<RevokeKeyData, ThrowOnError> | undefined,
+) =>
+  httpResource<RevokeKeyResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? revokeKeyRequest(opts) : undefined;
+  });
+
+/**
+ * Replace Recovery Codes
+ *
+ * Neuer Satz Wiederherstellungscodes, im Browser erzeugt; der alte endet. Gespeichert wird nur
+ * der SHA-256 jedes Codes.
+ */
+export const replaceRecoveryCodesResource = <ThrowOnError extends boolean = false>(
+  options: () => Options<ReplaceRecoveryCodesData, ThrowOnError> | undefined,
+) =>
+  httpResource<ReplaceRecoveryCodesResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? replaceRecoveryCodesRequest(opts) : undefined;
   });
 
 /**

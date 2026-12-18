@@ -21,6 +21,7 @@ from ...identity.second_factor_ports import (
     CodeExists,
     CredentialExists,
     EventActor,
+    LastKey,
     ResetResult,
     SecondFactorEventRecord,
     TooManyKeys,
@@ -99,6 +100,12 @@ SELECT c.id, :at FROM identity.recovery_code c
 WHERE c.code_hash = :code_hash AND c.set_id = ({_ACTIVE_SET})
 ON CONFLICT (code_id) DO NOTHING
 RETURNING code_id
+"""
+
+_CODE_USABLE = f"""
+SELECT 1 FROM identity.recovery_code c
+WHERE c.code_hash = :code_hash AND c.set_id = ({_ACTIVE_SET})
+  AND NOT EXISTS (SELECT 1 FROM identity.recovery_code_used u WHERE u.code_id = c.id)
 """
 
 _CODES_LEFT = f"""
@@ -274,11 +281,22 @@ class PostgresSecondFactorStore:
             _event(conn, user_id, action="key_renamed", key_id=key_id, actor=actor, at=at)
 
     def revoke_key(
-        self, key_id: int, *, reason: str, actor: EventActor, at: datetime, action: str
+        self,
+        key_id: int,
+        *,
+        reason: str,
+        actor: EventActor,
+        at: datetime,
+        action: str,
+        keep_last: bool = False,
     ) -> bool:
         with self._engine.begin() as conn:
             user_id = self._owner(conn, key_id)
             _lock(conn, user_id)
+            if keep_last:
+                active = [r.id for r in conn.execute(text(_ACTIVE_KEYS), {"user_id": user_id})]
+                if active == [key_id]:
+                    raise LastKey(key_id)
             revoked = conn.execute(
                 text(_REVOKE_KEY),
                 {"key_id": key_id, "reason": reason, "by_user_id": actor.user_id, "at": at},
@@ -363,14 +381,21 @@ class PostgresSecondFactorStore:
             ).first()
         return used is not None
 
-    def count_challenges(self, user_id: int, *, since: datetime) -> int:
+    def count_challenges(
+        self, user_id: int, *, since: datetime, purposes: Sequence[str] | None = None
+    ) -> int:
         with self._engine.connect() as conn:
             return conn.execute(
                 text(
                     "SELECT count(*) FROM identity.webauthn_challenge"
                     " WHERE user_id = :user_id AND created_at >= :since"
+                    " AND (CAST(:purposes AS text[]) IS NULL OR purpose = ANY(:purposes))"
                 ),
-                {"user_id": user_id, "since": since},
+                {
+                    "user_id": user_id,
+                    "since": since,
+                    "purposes": None if purposes is None else list(purposes),
+                },
             ).scalar_one()
 
     # --- Wiederherstellungscodes ---
@@ -404,6 +429,13 @@ class PostgresSecondFactorStore:
     def recovery_codes_left(self, user_id: int) -> int:
         with self._engine.connect() as conn:
             return conn.execute(text(_CODES_LEFT), {"user_id": user_id}).scalar_one()
+
+    def recovery_code_usable(self, user_id: int, code_hash: str) -> bool:
+        with self._engine.connect() as conn:
+            found = conn.execute(
+                text(_CODE_USABLE), {"user_id": user_id, "code_hash": code_hash}
+            ).first()
+        return found is not None
 
     def use_recovery_code(self, user_id: int, code_hash: str, *, at: datetime) -> bool:
         with self._engine.begin() as conn:
@@ -447,6 +479,20 @@ class PostgresSecondFactorStore:
                 {"id_hash": id_hash},
             ).one_or_none()
         return None if row is None else Verification(row.method, row.key_id, row.at)
+
+    def session_methods(self, id_hashes: Sequence[str]) -> dict[str, str]:
+        if not id_hashes:
+            return {}
+        with self._engine.connect() as conn:
+            rows = conn.execute(
+                text(
+                    "SELECT DISTINCT ON (id_hash) id_hash, method"
+                    " FROM identity.session_verification WHERE id_hash = ANY(:hashes)"
+                    " ORDER BY id_hash, id"
+                ),
+                {"hashes": list(id_hashes)},
+            ).all()
+        return {row.id_hash: row.method for row in rows}
 
     def record_event(
         self, user_id: int, *, action: str, key_id: int | None, actor: EventActor, at: datetime

@@ -57,6 +57,7 @@ from va_platform.signing import MIN_KEY_LENGTH, RpcKey
 
 from .adapters.postgres.identity_store import PostgresIdentityStore
 from .adapters.postgres.report_store import PostgresSubscriptionStore
+from .adapters.postgres.second_factor_store import PostgresSecondFactorStore
 from .adapters.postgres.slot_store import PostgresSlotStore
 from .api import (
     account,
@@ -72,6 +73,7 @@ from .api import (
     reports,
     runs,
     scoring,
+    second_factor,
     securities,
 )
 from .api.deps import path_ids
@@ -259,6 +261,27 @@ def _publisher(app: FastAPI) -> Callable[[Envelope[Any]], None] | None:
     return None if bus is None else bus.publish
 
 
+def _identity_service(engine: Engine, settings: WebApiSettings) -> IdentityService:
+    """Konten und Sitzungen (D1.1), seit D11.2 mit zweitem Faktor: Die Pruefung der Schluessel
+    gibt es nur mit RP-ID; ohne sie melden sich Konten mit Schluessel nicht an (MFA-09). Nur hier
+    wird der Adapter mit fido2 gebaut."""
+    from .adapters.webauthn import Fido2Verifier  # noqa: PLC0415 - nur mit RP-ID laden
+
+    rp_id = settings.webauthn_rp_id
+    verifier = (
+        None
+        if rp_id is None
+        else Fido2Verifier(rp_id=rp_id, rp_name=settings.webauthn_rp_name, origins=settings.origins)
+    )
+    return IdentityService(
+        PostgresIdentityStore(engine),
+        sessions=settings.session_policy,
+        second_factor=PostgresSecondFactorStore(engine),
+        verifier=verifier,
+        second_factor_policy=settings.second_factor_policy,
+    )
+
+
 def create_app(
     settings: WebApiSettings | None = None,
     *,
@@ -323,9 +346,7 @@ def create_app(
         app.state.identity = (
             None
             if app.state.identity_engine is None
-            else IdentityService(
-                PostgresIdentityStore(app.state.identity_engine), sessions=settings.session_policy
-            )
+            else _identity_service(app.state.identity_engine, settings)
         )
         # D7.2: Abos der Depotberichte, im Schema identity mit derselben Rolle
         app.state.report_subscriptions = (
@@ -444,7 +465,7 @@ def create_app(
     app.add_middleware(OriginCheckMiddleware, allowed=settings.origins)
     # Ohne Sitzung: Health, Anmelden, Abmelden (NUT-09). Eigenes Konto und Nutzerverwaltung
     # (D1.4) pruefen selbst, und zwar immer eine echte Sitzung, auch im Uebergang
-    for module in (health, auth, account, admin):
+    for module in (health, auth, account, admin, second_factor):
         app.include_router(module.router, prefix=API_PREFIX)
     # D1.2: alle anderen nur mit Sitzung, bis D1.4/D1.5 abschaltbar (WEB_API_AUTH_REQUIRED)
     for module in (runs, ranking, instruments, reports, scoring, securities):
