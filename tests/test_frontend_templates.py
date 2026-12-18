@@ -28,22 +28,15 @@ MATERIAL_TAGS = {"mat-slide-toggle", "mat-checkbox", "mat-button-toggle"}
 BUTTON_DIRECTIVES = re.compile(r"(?<![\w-])\[?(?:matButton|matIconButton|matFab|matMiniFab)\]?")
 
 
-# Begründete Ausnahmen, je Verzeichnis unter app/. Die Berichte baut der Branch
-# feat/berichte-befunde um (F17, F30) und stellt ihre Buttons dabei selbst um; wer ihn auf diesen
-# Stand bringt, streicht die Ausnahme.
-PENDING = ("reports/",)
-
-
 def _templates() -> list[tuple[str, int, str]]:
     """Templates als (Pfad relativ zu app, Zeile des Anfangs, Text): HTML-Dateien und inline."""
     found = [
         (path.relative_to(APP).as_posix(), 0, path.read_text(encoding="utf-8"))
         for path in sorted(APP.rglob("*.html"))
-        if not path.relative_to(APP).as_posix().startswith(PENDING)
     ]
     for path in sorted(APP.rglob("*.ts")):
         relative = path.relative_to(APP).as_posix()
-        if relative.startswith(("api/", *PENDING)) or relative.endswith(".spec.ts"):
+        if relative.startswith("api/") or relative.endswith(".spec.ts"):
             continue
         text = path.read_text(encoding="utf-8")
         for match in re.finditer(r"template:\s*`(.*?)`", text, re.DOTALL):
