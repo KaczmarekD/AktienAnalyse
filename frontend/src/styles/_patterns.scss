@@ -154,6 +154,11 @@ a {
   grid-template-columns: repeat(3, minmax(0, 1fr));
 }
 
+// Karten einer Reihe gleich hoch (F31, „Meine Depots“). Global, weil die Karte im Abschnitt liegt.
+.card-grid--even > app-section > mat-card {
+  height: 100%;
+}
+
 .stat-grid {
   grid-template-columns: repeat(4, minmax(0, 1fr));
   margin: var(--va-space-lg) 0;

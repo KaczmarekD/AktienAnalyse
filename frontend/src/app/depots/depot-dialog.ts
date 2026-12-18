@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, inject, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MAT_DIALOG_DATA, MatDialogModule, MatDialogRef } from '@angular/material/dialog';
 import { MatFormFieldModule } from '@angular/material/form-field';
@@ -9,9 +9,10 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { createDepot, updateDepot } from '../api/sdk.gen';
 import type { Depot } from '../api/types.gen';
 import { CONTROLS } from '../shared/glossary/controls';
+import { FieldError, TouchedFields } from '../shared/ui/field-error';
 import { FORM_FIELD_DEFAULTS } from '../shared/ui/form-field';
 import { Notice, NoticeBox } from '../shared/ui/notice';
-import { DEPOT_CONTROLS, detailOf } from './controls';
+import { DEPOT_CONTROLS, detailOf, KIND } from './controls';
 
 /** Ohne Depot legt der Dialog eins an, mit Depot ändert er Name und Beschreibung. */
 export interface DepotDialogData {
@@ -24,11 +25,13 @@ const MAX_TEXT = 500;
 /**
  * Dialog „Neues Depot“ und „Depot umbenennen“ (D3.6, DEP-01): Name, Art (nur beim Anlegen) und
  * Beschreibung. Er speichert selbst und schließt sich mit der Nummer des Depots; scheitert es,
- * bleibt er offen und nennt den Grund.
+ * bleibt er offen und nennt den Grund. Der Titel folgt der Art (F24). „Der Name fehlt.“ steht im
+ * Feld, sobald es verlassen oder „Anlegen“ gedrückt wurde, und geht mit dem ersten Zeichen (F12).
  */
 @Component({
   selector: 'app-depot-dialog',
   imports: [
+    FieldError,
     MatButtonModule,
     MatDialogModule,
     MatFormFieldModule,
@@ -39,7 +42,7 @@ const MAX_TEXT = 500;
   ],
   providers: [FORM_FIELD_DEFAULTS],
   template: `
-    <h2 mat-dialog-title>{{ depot ? 'Depot umbenennen' : 'Neues Depot' }}</h2>
+    <h2 mat-dialog-title>{{ title() }}</h2>
     <mat-dialog-content>
       <mat-form-field>
         <mat-label>Name</mat-label>
@@ -49,15 +52,18 @@ const MAX_TEXT = 500;
           required
           [attr.maxlength]="maxName"
           [value]="name()"
+          [matTooltip]="controls.depotName"
+          [appFieldError]="shownNameError()"
           (input)="name.set(value($event))"
+          (blur)="touched.touch('name')"
         />
+        <mat-error data-error="name">{{ shownNameError() }}</mat-error>
       </mat-form-field>
-      @if (nameError(); as message) {
-        <span class="field-error" data-error="name">{{ message }}</span>
-      }
       @if (!depot) {
         <div class="field">
-          <span id="depot-kind" class="label">Art</span>
+          <span id="depot-kind" class="label" tabindex="0" [matTooltip]="controls.depotKind"
+            >Art</span
+          >
           <mat-radio-group
             aria-labelledby="depot-kind"
             [value]="kind()"
@@ -83,6 +89,7 @@ const MAX_TEXT = 500;
           rows="2"
           [attr.maxlength]="maxText"
           [value]="description()"
+          [matTooltip]="controls.depotDescription"
           (input)="description.set(value($event))"
         ></textarea>
       </mat-form-field>
@@ -104,7 +111,15 @@ const MAX_TEXT = 500;
         data-action="save"
         disabledInteractive
         [disabled]="busy()"
-        [matTooltip]="busy() ? busyTip : depot ? controls.confirmRename : controls.confirmCreate"
+        [matTooltip]="
+          busy()
+            ? busyTip
+            : depot
+              ? controls.confirmRename
+              : kind() === 'watchlist'
+                ? controls.confirmCreateWatchlist
+                : controls.confirmCreate
+        "
         (click)="save()"
       >
         @if (busy()) {
@@ -156,7 +171,20 @@ export class DepotDialog {
   protected readonly description = signal(this.depot?.description ?? '');
   protected readonly busy = signal(false);
   protected readonly notice = signal<Notice | undefined>(undefined);
-  protected readonly nameError = signal<string | undefined>(undefined);
+  protected readonly touched = new TouchedFields();
+  private readonly nameError = computed(() =>
+    this.name().trim() === '' ? 'Der Name fehlt.' : undefined,
+  );
+  protected readonly shownNameError = computed(() =>
+    this.touched.has('name') ? this.nameError() : undefined,
+  );
+  /** F24: „Neue Beobachtungsliste“, „Beobachtungsliste umbenennen“ */
+  protected readonly title = computed(() => {
+    if (this.depot) {
+      return `${KIND[this.depot.kind]} umbenennen`;
+    }
+    return this.kind() === 'watchlist' ? 'Neue Beobachtungsliste' : 'Neues Depot';
+  });
 
   protected value(event: Event): string {
     return (event.target as HTMLInputElement | HTMLTextAreaElement).value;
@@ -167,12 +195,11 @@ export class DepotDialog {
     if (this.busy()) {
       return;
     }
+    this.touched.touch('name');
     const name = this.name().trim();
-    if (name === '') {
-      this.nameError.set('Der Name fehlt.');
+    if (this.nameError() !== undefined) {
       return;
     }
-    this.nameError.set(undefined);
     this.busy.set(true);
     this.notice.set(undefined);
     const description = this.description().trim() || null;

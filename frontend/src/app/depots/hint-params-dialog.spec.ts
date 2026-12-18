@@ -2,9 +2,11 @@
 // Regeln für später fehlen, Grenzen und kritisch über Warnung, Speichern mit If-Match, Konflikt
 // mit „Neu laden“, Standardwerte.
 import { HttpTestingController, TestRequest } from '@angular/common/http/testing';
+import { getDebugNode } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { MATERIAL_ANIMATIONS } from '@angular/material/core';
 import { MatDialog, MatDialogRef } from '@angular/material/dialog';
+import { MatTooltip } from '@angular/material/tooltip';
 
 import { apiTestingProviders } from '../testing/api';
 import { CATALOG, PARAMS } from '../testing/depots';
@@ -73,6 +75,16 @@ describe('HintParamsDialog', () => {
     expect(el('[data-rule="HIN-Q01"]').textContent).toContain('ohne Schwelle');
     const q01 = el<HTMLInputElement>('[data-toggle="HIN-Q01"] input');
     expect(q01.checked).toBe(false);
+  });
+
+  it('explains each rule with the text of the catalog (F14)', async () => {
+    await open();
+    const title = el('[data-rule="HIN-K01"] [data-rule-title]');
+    expect(title.textContent).toContain('Großer Einzeltitel');
+    const tooltip = getDebugNode(title)?.injector.get(MatTooltip);
+    expect(tooltip?.message).toBe(
+      'Ein einzelnes Unternehmen trägt einen großen Teil des Depots. Gewicht prüfen.',
+    );
   });
 
   it('saves on the loaded version, keeps the rules for later and closes', async () => {

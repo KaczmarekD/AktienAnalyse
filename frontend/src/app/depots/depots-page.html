@@ -33,7 +33,7 @@
       emptyIcon="account_balance_wallet"
     />
   } @else {
-    <div class="card-grid">
+    <div class="card-grid card-grid--even">
       @for (depot of depots; track depot.id) {
         <app-section [heading]="depot.name" [attr.data-depot]="depot.id">
           <a
@@ -83,7 +83,7 @@
               <dt><app-term key="depot_value" /></dt>
               <dd class="num" data-value>{{ depot.valuation?.value_eur | eur }}</dd>
               <dt><app-term key="price_date" /></dt>
-              <dd data-price-date>{{ depot.valuation?.price_date | day }}</dd>
+              <dd class="num" data-price-date>{{ depot.valuation?.price_date | day }}</dd>
             }
             <dt><app-term key="positions" /></dt>
             <dd class="num" data-positions>{{ depot.positions }}</dd>

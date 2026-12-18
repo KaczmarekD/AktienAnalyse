@@ -10,6 +10,7 @@ import { getHintParams, hintCatalog, saveHintParams } from '../api/sdk.gen';
 import type { HintParamsV1, HintRule } from '../api/types.gen';
 import { zHintParamsV1 } from '../api/zod.gen';
 import { CONTROLS } from '../shared/glossary/controls';
+import { FieldError } from '../shared/ui/field-error';
 import { FORM_FIELD_DEFAULTS, inputValue } from '../shared/ui/form-field';
 import { AppIcon } from '../shared/ui/icon';
 import { Notice, NoticeBox } from '../shared/ui/notice';
@@ -42,6 +43,7 @@ type Rule = HintParamsV1['disabled'] extends (infer R)[] | undefined ? R : never
   selector: 'app-hint-params-dialog',
   imports: [
     AppIcon,
+    FieldError,
     MatButtonModule,
     MatCheckboxModule,
     MatDialogModule,
@@ -70,29 +72,32 @@ type Rule = HintParamsV1['disabled'] extends (infer R)[] | undefined ? R : never
             @for (rule of rules(); track rule.rule) {
               <tr [attr.data-rule]="rule.rule">
                 <td>
-                  <span class="name">{{ rule.title }}</span>
+                  <!-- F14: was die Regel prüft, aus dem Katalog -->
+                  <span class="name" tabindex="0" data-rule-title [matTooltip]="ruleTip(rule)">{{
+                    rule.title
+                  }}</span>
                   <span class="hint">{{ rule.group }}</span>
                 </td>
                 <td class="values">
                   @for (threshold of thresholdsOf(rule.rule); track threshold.field) {
-                    <mat-form-field class="narrow">
+                    <!-- dynamic: ein Fehler über zwei Zeilen schiebt, statt zu überdecken -->
+                    <mat-form-field class="narrow" subscriptSizing="dynamic">
                       <mat-label>{{ threshold.label }}</mat-label>
                       <input
                         matInput
                         inputmode="decimal"
                         [attr.data-field]="threshold.field"
                         [value]="values()[threshold.field]"
+                        [appFieldError]="shownError(threshold.field)"
                         (input)="set(threshold.field, $event)"
                       />
                       @if (units[threshold.unit]) {
                         <span matTextSuffix>{{ units[threshold.unit] }}</span>
                       }
+                      <mat-error [attr.data-error]="threshold.field">{{
+                        shownError(threshold.field)
+                      }}</mat-error>
                     </mat-form-field>
-                    @if (shownError(threshold.field); as message) {
-                      <span class="field-error" [attr.data-error]="threshold.field">{{
-                        message
-                      }}</span>
-                    }
                   } @empty {
                     <span class="hint">ohne Schwelle</span>
                   }
@@ -197,10 +202,6 @@ type Rule = HintParamsV1['disabled'] extends (infer R)[] | undefined ? R : never
       width: 11rem;
     }
 
-    .field-error {
-      flex-basis: 100%;
-    }
-
     .candidates {
       display: block;
       margin-top: var(--va-space-md);
@@ -284,6 +285,11 @@ export class HintParamsDialog {
 
   protected thresholdsOf(rule: string): Threshold[] {
     return THRESHOLDS.filter((threshold) => threshold.rule === rule);
+  }
+
+  /** F14: Grund und Vorgehen der Regel aus dem Katalog der Hinweise. */
+  protected ruleTip(rule: HintRule): string {
+    return `${rule.reason} ${rule.approach}`;
   }
 
   protected shownError(field: ThresholdField): string | undefined {

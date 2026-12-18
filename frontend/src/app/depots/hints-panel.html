@@ -73,7 +73,7 @@
       }
 
       @if (resolved().length) {
-        <app-section heading="Erledigt seit dem vorigen Stand" [level]="3" data-resolved>
+        <app-section heading="Erledigt seit der vorigen Analyse" [level]="3" data-resolved>
           <ul class="divided-list">
             @for (hint of resolved(); track hint.key) {
               <li [attr.data-hint]="hint.key">

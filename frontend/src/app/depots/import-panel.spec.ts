@@ -52,6 +52,7 @@ const PREVIEW: ImportPreview = {
       before: null,
       after: { isin: SAP, quantity: '12', unit: 'pieces', cost_basis_eur: '1957.90', note: null },
       pending: false,
+      name: 'SAP SE',
     },
   ],
   rejected: [],
@@ -137,6 +138,8 @@ describe('ImportPanel', () => {
     expect(formats(fixture)).toEqual([OWN_FORMAT, PP.name]);
     expect(query<HTMLSelectElement>(fixture, '[data-field="format"]')[0].value).toBe('');
     expect(hint(fixture)).toContain('isin;menge;einstand;notiz');
+    // F25: wie der Download, mit der optionalen Spalte einheit
+    expect(hint(fixture)).toContain('optional einheit (stueck oder nennwert)');
   });
 
   it('describes a format by what it delivers', async () => {
@@ -188,6 +191,10 @@ describe('ImportPanel', () => {
     expect(query(fixture, '[data-summary]')).toHaveLength(1);
     expect(query(fixture, '[data-as-of]')).toHaveLength(0);
     expect(query(fixture, '[data-warnings]')).toHaveLength(0);
+    // F27: der Abgleich nennt den Namen wie bei den Positionen
+    const row = query(fixture, `tr[data-entry="${SAP}"]`)[0].textContent?.replace(/\s+/g, ' ');
+    expect(row).toContain('SAP SE');
+    expect(row).toContain(SAP);
   });
 
   it('discards the comparison when the format changes', async () => {
@@ -271,7 +278,9 @@ describe('ImportPanel', () => {
     await settle(fixture);
     http().expectNone(SOURCES);
     expect(query(fixture, '[data-field="format"]')).toHaveLength(0);
-    expect(hint(fixture)).toContain('isin;menge;einstand;notiz');
+    // F24: ohne Mengen, Einstand und Kasse
+    expect(hint(fixture)).toContain('leerer Menge und leerem Einstand');
+    expect(hint(fixture)).not.toContain('Kasse');
     expect(query(fixture, 'button[data-action="choose"]')).toHaveLength(1);
   });
 

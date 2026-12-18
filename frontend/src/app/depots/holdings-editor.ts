@@ -20,6 +20,7 @@ import { saveHoldings } from '../api/sdk.gen';
 import type { Holdings, HoldingLineInput, SecurityHit } from '../api/types.gen';
 import { CONTROLS } from '../shared/glossary/controls';
 import { loaded } from '../shared/resource';
+import { FieldError, TouchedFields } from '../shared/ui/field-error';
 import { FORM_FIELD_DEFAULTS } from '../shared/ui/form-field';
 import { AppIcon } from '../shared/ui/icon';
 import { Notice, NoticeBox } from '../shared/ui/notice';
@@ -56,13 +57,16 @@ interface RowErrors {
  * Bearbeiten eines Depotstands (D3.6, DEP-02 bis 04): Menge, Einheit, Einstand und Notiz je
  * Position, die Kasse und neue Wertpapiere über die Suche. Gespeichert wird der ganze Stand mit
  * `If-Match` auf die Version, auf der die Änderung beruht. Hat jemand anderes inzwischen
- * gespeichert (409), sagt der Editor das und bietet „Neu laden“.
+ * gespeichert (409), sagt der Editor das und bietet „Neu laden“. Ein Feldfehler steht im Feld
+ * (`mat-error`), sobald das Feld verlassen oder gespeichert wurde; eine Zeile, die danach
+ * dazukommt, ist unberührt (F19).
  */
 @Component({
   selector: 'app-holdings-editor',
   imports: [
     AppIcon,
     AppSection,
+    FieldError,
     MatButtonModule,
     MatFormFieldModule,
     MatInputModule,
@@ -94,19 +98,22 @@ interface RowErrors {
               </td>
               @if (kind() === 'depot') {
                 <td>
-                  <mat-form-field class="narrow">
+                  <!-- dynamic: ein Fehler über zwei Zeilen schiebt, statt die nächste Zeile zu überdecken -->
+                  <mat-form-field class="narrow" subscriptSizing="dynamic">
                     <mat-label>Menge</mat-label>
                     <input
                       matInput
                       inputmode="decimal"
                       data-field="quantity"
                       [value]="row.quantity"
+                      [appFieldError]="shown(row.isin, 'quantity', errors()[i].quantity)"
                       (input)="setField(i, 'quantity', $event)"
+                      (blur)="touched.touch(row.isin + ':quantity')"
                     />
+                    <mat-error data-error="quantity">{{
+                      shown(row.isin, 'quantity', errors()[i].quantity)
+                    }}</mat-error>
                   </mat-form-field>
-                  @if (touched() && errors()[i].quantity; as message) {
-                    <span class="field-error" data-error="quantity">{{ message }}</span>
-                  }
                 </td>
                 <td>
                   <mat-form-field class="narrow">
@@ -125,19 +132,21 @@ interface RowErrors {
                   </mat-form-field>
                 </td>
                 <td>
-                  <mat-form-field class="narrow">
+                  <mat-form-field class="narrow" subscriptSizing="dynamic">
                     <mat-label>Einstand in €</mat-label>
                     <input
                       matInput
                       inputmode="decimal"
                       data-field="cost"
                       [value]="row.cost"
+                      [appFieldError]="shown(row.isin, 'cost', errors()[i].cost)"
                       (input)="setField(i, 'cost', $event)"
+                      (blur)="touched.touch(row.isin + ':cost')"
                     />
+                    <mat-error data-error="cost">{{
+                      shown(row.isin, 'cost', errors()[i].cost)
+                    }}</mat-error>
                   </mat-form-field>
-                  @if (touched() && errors()[i].cost; as message) {
-                    <span class="field-error" data-error="cost">{{ message }}</span>
-                  }
                 </td>
               }
               <td class="note">
@@ -217,19 +226,20 @@ interface RowErrors {
       </div>
 
       @if (kind() === 'depot') {
-        <mat-form-field class="cash">
+        <mat-form-field class="cash" subscriptSizing="dynamic">
           <mat-label>Kasse in €</mat-label>
           <input
             matInput
             inputmode="decimal"
             data-field="cash"
             [value]="cash()"
+            [matTooltip]="controls.cash"
+            [appFieldError]="shownCashError()"
             (input)="setCash($event)"
+            (blur)="touched.touch('cash')"
           />
+          <mat-error data-error="cash">{{ shownCashError() }}</mat-error>
         </mat-form-field>
-        @if (touched() && cashError(); as message) {
-          <span class="field-error" data-error="cash">{{ message }}</span>
-        }
       }
 
       @if (conflict()) {
@@ -257,7 +267,15 @@ interface RowErrors {
           data-action="save"
           disabledInteractive
           [disabled]="saving()"
-          [matTooltip]="saving() ? busyTip : valid() ? controls.save : controls.saveBlocked"
+          [matTooltip]="
+            saving()
+              ? busyTip
+              : !valid()
+                ? controls.saveBlocked
+                : kind() === 'watchlist'
+                  ? controls.saveWatchlist
+                  : controls.save
+          "
           (click)="save()"
         >
           {{ saving() ? 'Speichert …' : 'Als neuen Depotstand speichern' }}
@@ -283,10 +301,6 @@ interface RowErrors {
       display: flex;
       align-items: flex-start;
       gap: var(--va-space-xs);
-    }
-
-    .field-error {
-      display: block;
     }
 
     // Felder für Zahlen sind schmaler als die Notiz, nur hier
@@ -350,8 +364,8 @@ export class HoldingsEditor {
   protected readonly saving = signal(false);
   protected readonly conflict = signal(false);
   protected readonly notice = signal<Notice | undefined>(undefined);
-  /** Fehler erst zeigen, nachdem jemand speichern wollte oder ein Feld geändert hat */
-  protected readonly touched = signal(false);
+  /** F19: Fehler erst nach Berührung des Felds, je Zeile (ISIN) und Feld */
+  protected readonly touched = new TouchedFields();
 
   protected readonly query = signal('');
   private readonly debounced = signal('');
@@ -389,6 +403,9 @@ export class HoldingsEditor {
     parseAmount(this.cash(), true) === undefined
       ? 'Eine Zahl, etwa 250,10; im Dispo mit Minus.'
       : undefined,
+  );
+  protected readonly shownCashError = computed(() =>
+    this.touched.has('cash') ? this.cashError() : undefined,
   );
   protected readonly valid = computed(
     () =>
@@ -433,9 +450,13 @@ export class HoldingsEditor {
     return (event.target as HTMLInputElement).value;
   }
 
+  /** Der Fehler eines Felds, sobald es berührt ist. */
+  protected shown(isin: string, field: 'quantity' | 'cost', error: string | undefined) {
+    return this.touched.has(`${isin}:${field}`) ? error : undefined;
+  }
+
   protected setField(index: number, field: 'quantity' | 'cost' | 'note', event: Event): void {
     const text = this.value(event);
-    this.touched.set(true);
     this.rows.update((rows) =>
       rows.map((row, i) => (i === index ? { ...row, [field]: text } : row)),
     );
@@ -450,7 +471,6 @@ export class HoldingsEditor {
   }
 
   protected setCash(event: Event): void {
-    this.touched.set(true);
     this.cash.set(this.value(event));
   }
 
@@ -493,7 +513,11 @@ export class HoldingsEditor {
     if (this.saving()) {
       return;
     }
-    this.touched.set(true);
+    // Alle Felder, die jetzt da sind; was danach dazukommt, bleibt unberührt (F19)
+    this.touched.touch(
+      'cash',
+      ...this.rows().flatMap((row) => [`${row.isin}:quantity`, `${row.isin}:cost`]),
+    );
     if (!this.valid()) {
       return;
     }

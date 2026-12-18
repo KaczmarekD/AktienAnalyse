@@ -75,7 +75,21 @@ Das eigene Format (D3.5):
 - Die Kasse bleibt, die Datei kennt keine.
 - Der Depotstand bekommt die Herkunft `import` und als `source_ref` den SHA-256 der Datei.
 - Der Export setzt vor eine Notiz, die wie eine Formel beginnt, ein `'`; das Lesen nimmt es
-  wieder weg.
+  wieder weg. Der Einstand hat im Export mindestens zwei Nachkommastellen (`1500,50`, seit F25).
+- Eine Beobachtungsliste nutzt dieselben Spalten mit leerer Menge und leerem Einstand, mit
+  Kopfzeile genügt `isin;notiz`.
+
+Eingaben (seit S08, Sichtung 12/2026): Steuerzeichen in Namen, Beschreibungen und Notizen
+entfernt portfolio beim Speichern, Zeilenumbrüche und Tabulatoren werden zu einem Leerzeichen
+(`va_portfolio.domain.depots.clean_text`). Bereinigt statt abgelehnt, weil ältere Depotstände,
+Dateien und Abrufe bei der Bank mit solchen Notizen sonst nicht mehr übernommen würden.
+
+Anzeigename (seit F27): Ein Wertpapier heißt überall gleich, in der Suche, bei den Positionen, im
+Abgleich einer Datei und bei den Hinweisen. Ein Titel aus DAX/MDAX trägt den Namen des Rankings,
+jedes andere den Namen seiner Stammdaten (ESMA FIRDS, sonst OpenFIGI). Die Suche nennt einen
+Treffer ohne gespeicherte Stammdaten noch so, wie die Quelle ihn nennt. Ein Titel unter dem
+Größenfilter heißt im Depot nach den Stammdaten, in der Suche wie im Universum: Seine Einordnung
+trägt keinen Namen.
 
 ## Ablauf: Position ändern
 

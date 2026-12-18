@@ -449,9 +449,14 @@ Braucht die Box eine eigene Schaltfläche (Konflikt mit „Neu laden“), wird s
   und A11y in das Start-Bundle, auch wenn nur eine nachgeladene Ansicht es nutzte; beim
   Depot-Editor waren das 9 kB. Seit G9 liegen Overlay und A11y nicht mehr im Start-Bundle, der
   Grund entfällt. Die Regel bleibt, bis sie jemand bewusst ändert.
-- **Feldfehler ohne Angular Forms** (Felder mit eigenem Signal, etwa im Depot-Editor): ein
-  `span.field-error` unter dem Feld. `mat-error` erscheint dort nicht, es braucht ein
-  Formular-Control im Fehlerzustand.
+- **Feldfehler ohne Angular Forms** (Felder mit eigenem Signal, etwa im Depot-Editor, seit den
+  Befunden F12 und F19): `mat-error` im `mat-form-field`, den Fehlerzustand setzt die Direktive
+  `appFieldError` (`shared/ui/field-error.ts`) mit dem Text des Fehlers. So hat das Feld den Rahmen
+  in Fehlerfarbe, `aria-invalid` und die Meldung über `aria-describedby` und die Live-Region des
+  Felds. Sichtbar wird ein Fehler erst nach Berührung (`TouchedFields`: Feld verlassen oder
+  speichern wollen), je Feld; ein Feld, das danach dazukommt, ist unberührt. Ein Fehler, der zu
+  keinem einzelnen Feld gehört (etwa die Summe der Zielallokation), und Seiten, die noch nicht
+  umgestellt sind, nutzen `span.field-error` unter dem Feld.
 
 ## Muster-Klassen
 
@@ -472,6 +477,7 @@ Braucht die Box eine eigene Schaltfläche (Konflikt mit „Neu laden“), wird s
 | `.notice.notice--error` | Konflikt oder gescheiterte Aktion, gedämpfte Warnung | über `app-notice` oder `app-state`, mit Schaltfläche direkt |
 | `.cluster` | Zeile aus Bedienelementen oder Links, bricht um | Filter über dem Ranking, Lauf starten |
 | `.card-grid` | Karten in drei Spalten, unter `$narrow` untereinander | Abschnitte im Titel-Detail |
+| `.card-grid.card-grid--even` | dazu Karten einer Reihe gleich hoch (F31) | Meine Depots |
 | `.stat-grid` | Kennzahlkarten in vier Spalten, unter `$narrow` zwei | Kopf des Rankings |
 | `.sticky-bar` | Leiste, die unten klebt, mit Linie in Tinte; im Editor erst nach einer Änderung (`[class.sticky-bar]`) | Speichern im Profil-Editor |
 | `.kv-list` | Schlüssel/Wert-Liste (`dl`), zweispaltig | Kopfdaten eines Laufs |

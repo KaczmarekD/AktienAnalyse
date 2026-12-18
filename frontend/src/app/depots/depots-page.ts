@@ -51,7 +51,6 @@ export class DepotsPage {
   protected readonly tips = {
     depot: termTip(ENTRIES.depot),
     watchlist: termTip(ENTRIES.watchlist),
-    incomplete: termTip(ENTRIES.incomplete),
     pending: termTip(ENTRIES.pending),
   };
 
@@ -66,9 +65,10 @@ export class DepotsPage {
     return depot.kind === 'watchlist' ? this.tips.watchlist : this.tips.depot;
   }
 
+  /** F32: ein Satz statt zweier, die dasselbe sagen */
   protected incompleteTip(unvalued: number): string {
     const what = unvalued === 1 ? 'Eine Position hat' : `${unvalued} Positionen haben`;
-    return `${what} keinen Wert. ${this.tips.incomplete}`;
+    return `${what} keinen Wert, etwa weil der Kurs fehlt. Der Wert zählt nur die übrigen.`;
   }
 
   protected create(): void {

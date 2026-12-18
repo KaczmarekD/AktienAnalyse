@@ -145,6 +145,51 @@ describe('DepotPage', () => {
     const row = query(fixture, `tr[data-position="${APPLE}"]`)[0];
     expect(row.querySelector('[data-missing]')?.textContent).toContain('Kurs fehlt');
     expect(row.querySelector('[data-pending]')?.textContent).toContain('wird geprüft');
+    // F32: ohne Kurs ein Strich in der Spalte „Kurs“, nicht zwei
+    expect(row.querySelector('[data-price]')?.textContent?.match(/–/g)).toHaveLength(1);
+  });
+
+  it('explains when prices come, if one is missing (F02)', async () => {
+    const fixture = await render();
+    expect(query(fixture, '[data-price-note]')[0].textContent).toContain('22:30 Uhr');
+  });
+
+  it('needs no explanation when every position has a price', async () => {
+    const sap = position({ isin: SAP, name: 'SAP SE', price: '231.5', value_eur: '2315.00' });
+    const fixture = await render(
+      depot({ id: 3, name: 'DKB', valuation: valuation({ positions: [sap] }) }),
+    );
+    expect(query(fixture, '[data-price-note]')).toHaveLength(0);
+  });
+
+  it('shows the note of a position without editing (F13)', async () => {
+    const fixture = await render();
+    const sap = query(fixture, `tr[data-position="${SAP}"] [data-note]`)[0];
+    expect(sap.textContent?.replace(/\s+/g, ' ')).toContain('Notiz: Kauf');
+    expect(query(fixture, `tr[data-position="${APPLE}"] [data-note]`)).toHaveLength(0);
+  });
+
+  it('explains the value of a position, not of the depot (F18)', async () => {
+    const fixture = await render();
+    const header = query(fixture, '[data-positions] th')
+      .map((th) => th.textContent?.trim())
+      .indexOf('Wert');
+    expect(header).toBeGreaterThan(0);
+    expect(text(fixture)).not.toContain('Wert der Position'); // kurz im Kopf
+  });
+
+  it('says that only the cash is valued without positions (F32)', async () => {
+    const fixture = await render(
+      depot({
+        id: 3,
+        name: 'Leer',
+        valuation: valuation({ positions: [], price_date: null, value_eur: '250.10' }),
+      }),
+    );
+    const stat = (name: string) =>
+      (query(fixture, `[data-stat-${name}]`)[0].textContent ?? '').replace(/\s+/g, ' ');
+    expect(stat('value')).toContain('nur die Kasse');
+    expect(stat('difference')).not.toContain('Stand');
   });
 
   describe('scores (D4.2)', () => {
@@ -175,6 +220,19 @@ describe('DepotPage', () => {
       expect(link.getAttribute('href')).toBe('/instruments/SAP.DE');
     });
 
+    it('links a stock below the size filter too, the detail page knows it (F01)', async () => {
+      const small = position({
+        isin: 'DE0005089031',
+        name: 'United Internet',
+        score: score({ symbol: 'UTDI.DE', reference: 'below_size_filter', rank: null }),
+      });
+      const fixture = await render(
+        depot({ id: 3, name: 'DKB', valuation: valuation({ positions: [small] }) }),
+      );
+      const link = query(fixture, 'tr[data-position="DE0005089031"] a[data-instrument]')[0];
+      expect(link.getAttribute('href')).toBe('/instruments/UTDI.DE');
+    });
+
     it('names a stock placed from outside and its value trap', async () => {
       const fixture = await render();
       const row = query(fixture, `tr[data-position="${APPLE}"]`)[0];
@@ -203,6 +261,11 @@ describe('DepotPage', () => {
       const reason = query(fixture, 'tr[data-position="DE000CBK1001"] [data-reason]')[0];
       expect(reason.textContent).toContain('ohne Quality');
       expect(query(fixture, `tr[data-position="${BUND}"] [data-no-score]`)).toHaveLength(1);
+      // F32: Value und Quality je mit Strich statt leer
+      const cells = query(fixture, `tr[data-position="${BUND}"] td`).slice(-3);
+      expect(cells.map((cell) => cell.textContent?.trim())).toEqual(['–', '–', '–']);
+      const bankCells = query(fixture, 'tr[data-position="DE000CBK1001"] td');
+      expect(bankCells.at(-1)?.textContent?.trim()).toBe('–');
     });
   });
 
@@ -220,6 +283,10 @@ describe('DepotPage', () => {
     expect(entry).toContain('Depotstand 2');
     expect(entry).toContain('aus einer Datei');
     expect(entry).toContain('1 neu, 1 geändert, 0 entfallen');
+    expect(entry).toContain('2 Positionen');
+    // F26: Einzahl
+    const first = query(fixture, '[data-version="1"]')[0].textContent?.replace(/\s+/g, ' ');
+    expect(first).toContain('1 Position ');
   });
 
   it('says when the depot does not exist', async () => {
@@ -273,6 +340,46 @@ describe('DepotPage', () => {
         'Die Menge fehlt.',
       );
       http().expectNone((r) => r.method === 'PUT');
+    });
+
+    it('shows a field error in the field, linked and only once touched (F19)', async () => {
+      const fixture = await render();
+      await edit(fixture);
+      const field = `tr[data-row="${SAP}"] [data-field="quantity"]`;
+      type(fixture, field, '');
+      await settle(fixture);
+      expect(query(fixture, '[data-error="quantity"]')).toHaveLength(0); // noch nicht verlassen
+      query(fixture, field)[0].dispatchEvent(new Event('blur'));
+      await settle(fixture);
+      const error = query(fixture, `tr[data-row="${SAP}"] mat-form-field mat-error`)[0];
+      expect(error.textContent).toContain('Die Menge fehlt.');
+      const input = query<HTMLInputElement>(fixture, field)[0];
+      expect(input.getAttribute('aria-invalid')).toBe('true');
+      expect(input.getAttribute('aria-describedby')).toContain(error.id);
+      type(fixture, field, '5');
+      await settle(fixture);
+      expect(query(fixture, '[data-error="quantity"]')).toHaveLength(0);
+      expect(input.getAttribute('aria-invalid')).toBe('false');
+    });
+
+    it('does not mark a row added after a failed save (F19)', async () => {
+      const fixture = await render();
+      await edit(fixture);
+      type(fixture, `tr[data-row="${SAP}"] [data-field="quantity"]`, '');
+      click(fixture, 'button[data-action="save"]');
+      await settle(fixture);
+      type(fixture, '[data-field="search"]', BUND);
+      await settle(fixture);
+      http()
+        .expectOne((r) => r.urlWithParams === `/api/v1/securities/search?q=${BUND}`)
+        .flush([
+          { isin: BUND, name: 'Bund 2033', asset_class: 'bond', listings: [], source: 'catalog' },
+        ]);
+      await settle(fixture);
+      click(fixture, `[data-hit="${BUND}"] button[data-action="add"]`);
+      await settle(fixture);
+      expect(query(fixture, `tr[data-row="${BUND}"] [data-error]`)).toHaveLength(0);
+      expect(query(fixture, `tr[data-row="${SAP}"] [data-error="quantity"]`)).toHaveLength(1);
     });
 
     it('says when someone else saved in between and offers to reload', async () => {
@@ -414,6 +521,7 @@ describe('DepotPage', () => {
           before: { isin: SAP, quantity: '10', unit: 'pieces', cost_basis_eur: null, note: null },
           after: { isin: SAP, quantity: '12.5', unit: 'pieces', cost_basis_eur: null, note: null },
           pending: false,
+          name: 'SAP SE',
         },
         {
           isin: APPLE,
@@ -421,6 +529,7 @@ describe('DepotPage', () => {
           before: { isin: APPLE, quantity: '3', unit: 'pieces', cost_basis_eur: null, note: null },
           after: null,
           pending: false,
+          name: null,
         },
       ],
       rejected: [],

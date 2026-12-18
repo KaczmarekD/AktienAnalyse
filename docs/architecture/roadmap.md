@@ -347,6 +347,15 @@ Spezifikation: [depot/README.md](depot/README.md). Details:
   - [x] D3.4 Bewertung der Depots (`2e7b451`; Migration 0025, Consumer `portfolio`; NAS: nach dem Update `docker compose restart nats` wegen neuer Rechte in `nats.conf`, nichts Neues in der `.env`)
   - [x] D3.5 Datei im eigenen Format (`ceacd84`; CSV-Import mit Abgleich und Export, keine Migration; NAS: nichts Neues)
   - [x] D3.6 Oberfläche „Meine Depots“ (`ae1bfaa`; `/depots` als Startseite nach der Anmeldung, Depot-Detail mit Bearbeiten, Datei und Verlauf, Playwright-Test; keine Migration; NAS: nichts Neues)
+    - Nachtrag aus der UI-Sichtung (18.12.2026, [Befunde](../research/2026-12-ui-sichtung.md),
+      Paket Depot): Feldfehler im Feld (`mat-error`, `appFieldError`) erst nach Berührung (F12,
+      F19); Notiz in der Positionsansicht (F13, `PositionValueV1.note`); Tooltips an Regeln,
+      Positionswert, Kasse und den Feldern von „Neues Depot“ (F14, F18, F22); Texte je Art,
+      Spalte `einheit`, Einstand mit zwei Nachkommastellen, Einzahl, gleich hohe Karten,
+      Platzhalter (F24 bis F26, F31, F32); ein Anzeigename je Wertpapier in Suche, Positionen,
+      Abgleich und Hinweisen (F27, `ImportEntryV1.name`, `DepotHintsV1.names`); Name unter dem
+      Größenfilter verlinkt (F01), Hinweis, wann Kurse kommen (F02); Steuerzeichen in Namen,
+      Beschreibungen und Notizen entfernt (S08). Ohne Migration; NAS: nichts Neues in der `.env`
 - [x] D4 Analyse: Einordnung ins Referenzuniversum, ETF, Anleihen, Depot
   - [x] D4.1 Einordnung in scoring (`9b52350`; `place()`, `placements[]`, Ranking-Zeilen mit `isin` und `composite_percentile`; Migration 0027 `scoring.placement`; Ranking, CSV und Mail unverändert; NAS: nichts Neues)
   - [x] D4.2 Scores im Depot (`c591a5f`; Consumer `portfolio` mit `scoring.run.completed`, Migration 0028 `portfolio.score_view`, `PositionValueV1.score`, Spalten im Depot; NAS: nichts Neues in der `.env`, Scores im Depot ab dem nächsten Bewertungslauf oder sofort mit einem Lauf aus dem UI)

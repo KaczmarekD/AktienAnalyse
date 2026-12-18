@@ -6,13 +6,22 @@ export const DEPOT_CONTROLS = {
   open: 'Öffnet das Depot mit allen Positionen, dem Verlauf und der Datei.',
   showArchived:
     'Zeigt auch archivierte Depots. Sie sind schreibgeschützt, bis du sie wiederherstellst.',
-  archived: 'Archiviert: schreibgeschützt und nicht in der Liste. Gelöscht ist nichts.',
+  archived:
+    'Archiviert: schreibgeschützt, in der Liste nur mit „Archivierte zeigen“. Gelöscht ist nichts.',
   kindDepot: 'Wertpapiere mit Menge und Kasse. Das Depot hat einen Wert.',
   kindWatchlist: 'Wertpapiere ohne Menge, nur zum Beobachten. Sie hat keinen Wert.',
   cancel: 'Schließt den Dialog, ohne etwas zu ändern.',
   confirmCreate: 'Legt das Depot an und öffnet es.',
+  confirmCreateWatchlist: 'Legt die Beobachtungsliste an und öffnet sie.',
+  // F22: die Felder im Dialog „Neues Depot“
+  depotName: 'Eigener Name, höchstens 100 Zeichen, etwa „DKB“ oder „Ideen“.',
+  depotKind:
+    'Ein Depot hat Mengen, Einstand und Kasse und damit einen Wert, eine Beobachtungsliste nur Wertpapiere. Die Art bleibt, wie sie angelegt ist.',
+  depotDescription: 'Eigene Beschreibung, höchstens 500 Zeichen. Sie steht unter dem Namen.',
   confirmRename: 'Speichert Name und Beschreibung.',
   edit: 'Positionen und Kasse ändern. Gespeichert wird ein neuer Depotstand, der alte bleibt.',
+  editWatchlist:
+    'Wertpapiere und Notizen ändern. Gespeichert wird ein neuer Stand, der alte bleibt.',
   rename: 'Name und Beschreibung ändern.',
   renameBlocked: 'Das Depot ist archiviert und schreibgeschützt. Erst wiederherstellen.',
   archive: 'Archiviert das Depot. Es wird schreibgeschützt, gelöscht wird nichts.',
@@ -20,6 +29,8 @@ export const DEPOT_CONTROLS = {
   archiveConfirm: 'Archiviert das Depot. Du kannst es jederzeit wiederherstellen.',
   archiveCancel: 'Lässt das Depot, wie es ist.',
   save: 'Speichert die Positionen und die Kasse als neuen Depotstand.',
+  saveWatchlist: 'Speichert die Wertpapiere und Notizen als neuen Stand der Beobachtungsliste.',
+  cash: 'Guthaben auf dem Verrechnungskonto in Euro, im Dispo mit Minus. Es zählt zum Wert des Depots.',
   saveBlocked: 'Erst die markierten Felder korrigieren.',
   discard: 'Verwirft deine Änderungen und zeigt wieder den gespeicherten Stand.',
   reload: 'Lädt den neuesten Depotstand. Deine Änderungen gehen dabei verloren.',
@@ -35,13 +46,17 @@ export const DEPOT_CONTROLS = {
   chooseFile:
     'Wählt eine Datei im eingestellten Format und zeigt den Abgleich. Gespeichert wird erst mit „Übernehmen“.',
   apply: 'Übernimmt die Datei als neuen Depotstand. Die Kasse bleibt, wie sie ist.',
+  applyWatchlist: 'Übernimmt die Datei als neuen Stand der Beobachtungsliste.',
   applyBlocked: 'Erst die abgelehnten Zeilen in der Datei korrigieren und sie neu wählen.',
   cancelImport: 'Verwirft den Abgleich, ohne etwas zu speichern.',
 } as const;
 
 /** Warum eine Position keinen Wert hat (``missing`` der API). */
 export const MISSING_VALUE = {
-  price: { label: 'Kurs fehlt', tip: 'Für dieses Wertpapier gibt es noch keinen Schlusskurs.' },
+  price: {
+    label: 'Kurs fehlt',
+    tip: 'Noch kein Schlusskurs. Den holt der Kursabruf an Handelstagen abends, siehe unter der Tabelle.',
+  },
   fx: {
     label: 'Währungskurs fehlt',
     tip: 'Der Kurs ist in fremder Währung, und der Kurs zum Euro fehlt noch.',
@@ -52,6 +67,16 @@ export const MISSING_VALUE = {
   },
 } as const;
 
+/**
+ * F02: warum Kurse fehlen und wann sie kommen, sichtbar unter den Positionen. Der Zeitplan ist
+ * `PRICE_SCHEDULE` der NAS, Standard 22:30 Uhr montags bis freitags.
+ */
+export const PRICE_NOTE =
+  'Kurse holt der Kursabruf montags bis freitags abends (Standard 22:30 Uhr), für alle Wertpapiere in Depots. Ein neues Wertpapier hat seinen ersten Kurs nach dem nächsten Abruf. Fehlt er danach noch, liefert die Kursquelle keinen; Anleihen gibt es nur aus der Kursliste der Bundesbank.';
+
+/** F13: die eigene Notiz einer Position in der Positionsansicht (DEP-11). */
+export const NOTE_TIP = 'Eigene Notiz zur Position, etwa der Kaufgrund. Ändern unter „Bearbeiten“.';
+
 /** D4.2: Woher die Scores einer Aktie kommen (``reference`` der API). */
 export const SCORE_REFERENCE = {
   universe: {
@@ -60,7 +85,7 @@ export const SCORE_REFERENCE = {
   },
   below_size_filter: {
     label: 'unter dem Größenfilter',
-    tip: 'Titel aus DAX/MDAX, zu klein für das Ranking. Eingeordnet, als stünde er allein dabei.',
+    tip: 'Titel aus DAX/MDAX, zu klein für das Ranking. Eingeordnet, als stünde er allein dabei. Der Name führt ins Titel-Detail.',
   },
   outside: {
     label: 'außerhalb DAX/MDAX',
@@ -212,11 +237,11 @@ export const SEVERITY = {
 
 /** D5.4: Status eines Hinweises gegen den vorigen Stand (HIN-03). */
 export const HINT_STATUS = {
-  new: { label: 'neu', tip: 'Seit dem vorigen Stand neu.' },
-  existing: { label: 'besteht', tip: 'Bestand schon beim vorigen Stand.' },
+  new: { label: 'neu', tip: 'Seit der vorigen Analyse neu.' },
+  existing: { label: 'besteht', tip: 'Bestand schon bei der vorigen Analyse.' },
   resolved: {
     label: 'erledigt',
-    tip: 'Seit dem vorigen Stand erledigt: Die Regel greift nicht mehr.',
+    tip: 'Seit der vorigen Analyse erledigt: Die Regel greift nicht mehr.',
   },
 } as const;
 

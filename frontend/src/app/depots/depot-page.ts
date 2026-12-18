@@ -37,6 +37,8 @@ import {
   KIND,
   MISSING_VALUE,
   NO_SCORE,
+  NOTE_TIP,
+  PRICE_NOTE,
   SCORE_REASON,
   SCORE_REFERENCE,
   SOURCE,
@@ -106,6 +108,8 @@ export class DepotPage {
   protected readonly missing = MISSING_VALUE;
   protected readonly references = SCORE_REFERENCE;
   protected readonly noScore = NO_SCORE;
+  protected readonly priceNote = PRICE_NOTE;
+  protected readonly noteTip = NOTE_TIP;
   protected readonly tips = {
     value: termTip(ENTRIES.depot_value),
     cash: termTip(ENTRIES.cash),
@@ -131,6 +135,10 @@ export class DepotPage {
   protected readonly history = computed(() => loaded(this.historyResource));
   protected readonly valuation = computed(() => this.depot()?.valuation ?? null);
   protected readonly positions = computed(() => this.valuation()?.positions ?? []);
+  /** F02: Positionen ohne Kurs; dann erklärt die Seite, wann einer kommt */
+  protected readonly withoutPrice = computed(
+    () => this.positions().filter((position) => position.price === null).length,
+  );
   protected readonly archived = computed(() => this.depot()?.status === 'archived');
   /** Namen aus der Bewertung, für den Editor */
   /** D6.5: die ISINs der Positionen, für den Filter der News. */
@@ -158,10 +166,27 @@ export class DepotPage {
       return 'noch ohne Kurse';
     }
     if (!valuation.complete) {
-      const what = valuation.unvalued === 1 ? '1 Position' : `${valuation.unvalued} Positionen`;
-      return `unvollständig: ${what} ohne Wert`;
+      return `unvollständig: ${this.positionCount(valuation.unvalued)} ohne Wert`;
     }
-    return 'alle Positionen bewertet';
+    // F32: ohne Position gibt es nichts zu bewerten
+    return this.positions().length === 0 ? 'nur die Kasse' : 'alle Positionen bewertet';
+  }
+
+  /** F26: „1 Position“, „2 Positionen“ */
+  protected positionCount(count: number): string {
+    return count === 1 ? '1 Position' : `${count} Positionen`;
+  }
+
+  /**
+   * F01: Das Titel-Detail kennt die Titel aus DAX/MDAX, auch die unter dem Größenfilter; andere
+   * Aktien hat es nicht.
+   */
+  protected instrumentOf(position: PositionValue): { symbol: string; tip: string } | undefined {
+    const score = position.score;
+    if (!score || score.reference === 'outside') {
+      return undefined;
+    }
+    return { symbol: score.symbol, tip: SCORE_REFERENCE[score.reference].tip };
   }
 
   protected priceTip(position: PositionValue): string {
@@ -263,7 +288,7 @@ export class DepotPage {
     }
     const data: ConfirmData = {
       title: 'Depot archivieren?',
-      text: `„${depot.name}“ wird schreibgeschützt und verschwindet aus der Liste. Gelöscht wird nichts, du kannst es jederzeit wiederherstellen.`,
+      text: `„${depot.name}“ wird schreibgeschützt und steht in der Liste nur noch mit „Archivierte zeigen“. Gelöscht wird nichts, du kannst es jederzeit wiederherstellen.`,
       confirm: 'Archivieren',
       confirmTip: DEPOT_CONTROLS.archiveConfirm,
       cancelTip: DEPOT_CONTROLS.archiveCancel,

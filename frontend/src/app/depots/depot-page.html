@@ -11,7 +11,9 @@
         data-action="edit"
         disabledInteractive
         [disabled]="busy()"
-        [matTooltip]="busy() ? busyTip : controls.edit"
+        [matTooltip]="
+          busy() ? busyTip : depot.kind === 'watchlist' ? controls.editWatchlist : controls.edit
+        "
         (click)="edit()"
       >
         <app-icon name="edit" />
@@ -91,7 +93,10 @@
       </app-stat-card>
       <app-stat-card label="Differenz" data-stat-difference [tip]="tips.difference">
         {{ valuation()?.difference_eur | eur }}
-        <span statSub>Stand {{ valuation()?.price_date | day }}</span>
+        <!-- F32: „Stand“ nur mit einem Kurs -->
+        @if (valuation()?.price_date; as day) {
+          <span statSub>Stand {{ day | day }}</span>
+        }
       </app-stat-card>
     </div>
   }
@@ -124,7 +129,7 @@
                 }
                 <th scope="col" class="num"><app-term key="close" variant="short" /></th>
                 @if (depot.kind === 'depot') {
-                  <th scope="col" class="num"><app-term key="depot_value" /></th>
+                  <th scope="col" class="num"><app-term key="position_value" variant="short" /></th>
                   <th scope="col" class="num"><app-term key="cost_basis" /></th>
                   <th scope="col" class="num"><app-term key="difference" /></th>
                 }
@@ -137,12 +142,12 @@
               @for (position of positions(); track position.isin) {
                 <tr [attr.data-position]="position.isin">
                   <td>
-                    @if (position.score?.reference === 'universe') {
+                    @if (instrumentOf(position); as link) {
                       <a
                         class="name"
                         data-instrument
-                        [routerLink]="['/instruments', position.score?.symbol]"
-                        [matTooltip]="references.universe.tip"
+                        [routerLink]="['/instruments', link.symbol]"
+                        [matTooltip]="link.tip"
                         >{{ position.name ?? position.isin }}</a
                       >
                     } @else {
@@ -169,6 +174,13 @@
                         >wird geprüft</span
                       >
                     }
+                    <!-- F13 (DEP-11): die Notiz auch ohne „Bearbeiten“ -->
+                    @if (position.note) {
+                      <span class="note" data-note
+                        ><span tabindex="0" [matTooltip]="noteTip">Notiz:</span>
+                        {{ position.note }}</span
+                      >
+                    }
                   </td>
                   @if (depot.kind === 'depot') {
                     <td class="num">
@@ -183,7 +195,10 @@
                       >{{ position.price | dec: '1.2-4' }}
                       {{ position.percent_of_par ? '%' : (position.price_currency ?? '') }}</span
                     >
-                    <span class="hint">{{ position.price_date | day }}</span>
+                    <!-- F32: ohne Kurs ein Strich, nicht zwei -->
+                    @if (position.price_date) {
+                      <span class="hint">{{ position.price_date | day }}</span>
+                    }
                   </td>
                   @if (depot.kind === 'depot') {
                     <td class="num" data-value>
@@ -228,15 +243,22 @@
                       <app-score [value]="score.quality_score" />
                     </td>
                   } @else {
-                    <td class="num" data-no-score colspan="3">
+                    <!-- F32: je Spalte ein Strich, nicht einer über drei Spalten -->
+                    <td class="num" data-no-score>
                       <span tabindex="0" [matTooltip]="noScore">–</span>
                     </td>
+                    <td class="num"><span tabindex="0" [matTooltip]="noScore">–</span></td>
+                    <td class="num"><span tabindex="0" [matTooltip]="noScore">–</span></td>
                   }
                 </tr>
               }
             </tbody>
           </table>
         </div>
+        <!-- F02: sichtbar, warum ein Kurs fehlt und wann er kommt -->
+        @if (withoutPrice() > 0) {
+          <p class="hint" data-price-note>{{ priceNote }}</p>
+        }
       }
     </app-section>
   }
@@ -285,7 +307,7 @@
             <li [attr.data-version]="entry.version">
               <span tabindex="0" [matTooltip]="tips.version">Depotstand {{ entry.version }}</span>
               · {{ entry.created_at | dayTime }} · {{ sources[entry.source] }} ·
-              {{ entry.positions }} Positionen
+              {{ positionCount(entry.positions) }}
               <span class="hint"
                 >{{ entry.added }} neu, {{ entry.changed }} geändert,
                 {{ entry.removed }} entfallen</span

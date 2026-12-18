@@ -116,9 +116,15 @@ export function formatText(source: BankSource): string {
       <p class="hint" data-format-hint>
         @if (selected(); as source) {
           {{ describe(source) }}
+        } @else if (watchlist()) {
+          <!-- F24: eine Beobachtungsliste hat weder Mengen noch Einstand noch Kasse -->
+          Eigenes Format: <code>isin;menge;einstand;notiz</code> mit leerer Menge und leerem
+          Einstand, mit Kopfzeile auch nur <code>isin;notiz</code>. Trennzeichen Semikolon.
         } @else {
-          Eigenes Format: <code>isin;menge;einstand;notiz</code>, Trennzeichen Semikolon,
-          Dezimalkomma. Die Kasse steht nicht in der Datei.
+          <!-- F25: wie der Download, mit der optionalen Spalte einheit -->
+          Eigenes Format: <code>isin;menge;einstand;notiz</code>, optional
+          <code>einheit</code> (<code>stueck</code> oder <code>nennwert</code>). Trennzeichen
+          Semikolon, Dezimalkomma. Die Kasse steht nicht in der Datei.
         }
       </p>
       @if (sourcesUnavailable()) {
@@ -185,7 +191,7 @@ export function formatText(source: BankSource): string {
           <table class="data-table" data-entries>
             <thead>
               <tr>
-                <th scope="col"><app-term key="isin" /></th>
+                <th scope="col"><app-term key="security" /></th>
                 <th scope="col"><span tabindex="0" [matTooltip]="statusTip">Abgleich</span></th>
                 <th scope="col" class="num">
                   <span tabindex="0" [matTooltip]="beforeTip">vorher</span>
@@ -199,7 +205,11 @@ export function formatText(source: BankSource): string {
               @for (entry of preview.entries; track entry.isin) {
                 <tr [attr.data-entry]="entry.isin" [attr.data-status]="entry.status">
                   <td>
-                    {{ entry.isin }}
+                    <!-- F27: derselbe Name wie bei den Positionen -->
+                    @if (entry.name) {
+                      <span class="name">{{ entry.name }}</span>
+                    }
+                    <span [class.hint]="entry.name">{{ entry.isin }}</span>
                     @if (entry.pending) {
                       <span class="badge badge--muted" tabindex="0" [matTooltip]="pendingTip"
                         >wird geprüft</span
@@ -230,7 +240,9 @@ export function formatText(source: BankSource): string {
                 ? controls.applyBlocked
                 : busy()
                   ? busyTip
-                  : controls.apply
+                  : watchlist()
+                    ? controls.applyWatchlist
+                    : controls.apply
             "
             (click)="apply()"
           >
@@ -255,6 +267,10 @@ export function formatText(source: BankSource): string {
   styles: `
     .picker {
       display: none;
+    }
+
+    .name {
+      display: block;
     }
 
     .rejected,

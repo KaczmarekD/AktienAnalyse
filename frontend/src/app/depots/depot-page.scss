@@ -21,6 +21,15 @@
   display: block;
 }
 
+// F13: die Notiz unter dem Namen, umbrochen statt breiter Spalte
+.note {
+  display: block;
+  max-width: 40ch;
+  color: var(--mat-sys-on-surface-variant);
+  font: var(--mat-sys-body-small);
+  white-space: normal;
+}
+
 app-section + app-section,
 app-section + app-analysis-panel,
 app-analysis-panel + app-import-panel,

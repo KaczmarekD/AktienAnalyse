@@ -155,6 +155,18 @@ describe('HintsPanel', () => {
     expect(cell(fixture, '[data-resolved]')).toContain('Kurs fehlt oder ist alt');
   });
 
+  it('names a resolved security that is no longer in the depot (F27)', async () => {
+    const resolved = hint({
+      rule: 'HIN-D01',
+      subject: 'US0378331005',
+      status: 'resolved',
+      title: 'Kurs fehlt oder ist alt',
+    });
+    const fixture = await render(hints([resolved], { names: { US0378331005: 'Apple Inc.' } }));
+    expect(cell(fixture, '[data-resolved]')).toContain('Apple Inc.');
+    expect(cell(fixture, '[data-resolved]')).toContain('seit der vorigen Analyse');
+  });
+
   it('acknowledges a hint and shows the answer of the server', async () => {
     const fixture = await render();
     const button = query(fixture, `[data-hint="HIN-K01:${SAP}"] button[data-action="ack"]`)[0];

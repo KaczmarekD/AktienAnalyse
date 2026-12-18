@@ -59,6 +59,9 @@ describe('DepotsPage', () => {
     expect(dkb).toContain('20.11.2026');
     expect(dkb).toContain('Altersvorsorge');
     expect(query(fixture, '[data-depot="1"] [data-positions]')[0].textContent?.trim()).toBe('2');
+    // F31: alle Werte der Karte rechtsbündig, die Karten einer Reihe gleich hoch
+    expect(query(fixture, '[data-depot="1"] [data-price-date]')[0].classList).toContain('num');
+    expect(query(fixture, '.card-grid')[0].classList).toContain('card-grid--even');
   });
 
   it('says when a value is incomplete or securities wait for master data', async () => {

@@ -159,8 +159,11 @@ export class HintsPanel {
     this.comparisons.update((all) => ({ ...all, [isin]: result.data ?? 'error' }));
   }
 
+  /** F27: Namen der Positionen, dazu die der Gegenstände, die nicht mehr im Depot stehen. */
+  private readonly allNames = computed(() => ({ ...this.result()?.names, ...this.names() }));
+
   protected subject(hint: DepotHint): string {
-    return subjectLabel(hint, this.names());
+    return subjectLabel(hint, this.allNames());
   }
 
   protected measure(hint: DepotHint, value: number | null): string {

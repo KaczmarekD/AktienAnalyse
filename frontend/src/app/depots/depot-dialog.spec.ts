@@ -69,6 +69,45 @@ describe('DepotDialog', () => {
     expect(document.body.textContent).toContain('Der Name fehlt.');
   });
 
+  it('marks the missing name in the field and drops it with the first letter (F12)', async () => {
+    open();
+    expect(el('[data-error="name"]')).toBeNull();
+    el('button[data-action="save"]').click();
+    await settle();
+    // mat-error im Feld, mit dem Feld verknüpft und rot umrandet
+    const error = el('mat-form-field mat-error[data-error="name"]');
+    expect(error.textContent).toContain('Der Name fehlt.');
+    const input = el<HTMLInputElement>('[data-field="name"]');
+    expect(input.getAttribute('aria-describedby')).toContain(error.id);
+    expect(el('mat-form-field .mdc-text-field--invalid')).not.toBeNull();
+    type('[data-field="name"]', 'D');
+    await settle();
+    expect(el('[data-error="name"]')).toBeNull();
+    expect(el('mat-form-field .mdc-text-field--invalid')).toBeNull();
+  });
+
+  it('shows the missing name only after the field was left', async () => {
+    open();
+    el('[data-field="name"]').dispatchEvent(new Event('blur'));
+    await settle();
+    expect(el('[data-error="name"]').textContent).toContain('Der Name fehlt.');
+  });
+
+  it('names the kind in the title (F24)', async () => {
+    open();
+    expect(el('h2').textContent).toContain('Neues Depot');
+    el('[data-option="watchlist"] input').click();
+    await settle();
+    expect(el('h2').textContent).toContain('Neue Beobachtungsliste');
+  });
+
+  it('explains every field (F22)', async () => {
+    open();
+    for (const selector of ['[data-field="name"]', '[data-field="description"]', '#depot-kind']) {
+      expect(el(selector).classList.contains('mat-mdc-tooltip-trigger'), selector).toBe(true);
+    }
+  });
+
   it('renames a depot without asking for the kind', async () => {
     open({ depot: depot({ id: 3, name: 'DKB', description: 'alt' }) });
     expect(el('h2').textContent).toContain('Depot umbenennen');

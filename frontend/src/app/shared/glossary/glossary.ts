@@ -550,6 +550,13 @@ export const GLOSSARY = {
     label: 'Wert',
     tip: 'Menge mal letzter Kurs in Euro, bei Anleihen Nennwert mal Kurs durch 100, dazu die Kasse. Positionen ohne Kurs zählen nicht mit.',
   },
+  // F18: der Wert einer Position, ohne die Kasse
+  position_value: {
+    group: 'Depots',
+    label: 'Wert der Position',
+    short: 'Wert',
+    tip: 'Menge mal letzter Schlusskurs in Euro, bei Anleihen Nennwert mal Kurs durch 100. Ohne Kurs fehlt der Wert mit Grund.',
+  },
   cash: {
     group: 'Depots',
     label: 'Kasse',
