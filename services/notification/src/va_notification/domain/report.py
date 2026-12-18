@@ -1,7 +1,12 @@
 """Report-Generierung: HTML-Mail-Body + CSV-Anhang.
 
-Subject-Tag traegt eine Erfolgsstatistik (``ok 102/110`` oder
-``partial 60/110``), damit der Posteingang als Health-Check dient.
+Subject-Tag traegt eine Erfolgsstatistik der Abrufe (``ok 110/110`` oder
+``teilweise 108/110``), damit der Posteingang als Health-Check dient. Titel ohne Composite
+zaehlen nicht als fehlgeschlagen (F03, UI-Sichtung 12/2026).
+
+Das HTML spricht Deutsch wie das UI (F16): Datum ``09.12.2026``, Zahlen mit Dezimalkomma,
+Prozent mit geschuetztem Leerzeichen, Sektoren auf Deutsch (``SECTORS``, wie die Pipe ``sector``
+im UI). Die CSV bleibt bei den Rohwerten (Dezimalkomma, Sektoren von Yahoo).
 
 Die CSV entsteht nur im Speicher: Sie geht als Mail-Anhang raus und wird mit
 dem Report in der Datenbank abgelegt. Dateien schreibt nur der Dry-Run.
@@ -27,6 +32,25 @@ from .factors import MailFactor, active_factors
 # Name der Fallback-Quelle wie in market-data (Import verboten, ein Test vergleicht beide)
 FALLBACK_SOURCE = "Fallback-CSV"
 
+# Die elf Sektoren von Yahoo auf Deutsch, wie ``SECTORS`` in frontend/src/app/shared/format.ts
+# (ein Test vergleicht beide). Was die Liste nicht kennt, bleibt wie geliefert.
+SECTORS: dict[str, str] = {
+    "Basic Materials": "Grundstoffe",
+    "Communication Services": "Kommunikation",
+    "Consumer Cyclical": "Zyklischer Konsum",
+    "Consumer Defensive": "Basiskonsum",
+    "Energy": "Energie",
+    "Financial Services": "Finanzen",
+    "Healthcare": "Gesundheit",
+    "Industrials": "Industrie",
+    "Real Estate": "Immobilien",
+    "Technology": "Technologie",
+    "Utilities": "Versorger",
+}
+
+# Zwischen Zahl und Prozentzeichen, damit "6,6 %" in der Spalte nicht umbricht
+NBSP = "\u00a0"
+
 log = logging.getLogger(__name__)
 
 
@@ -51,7 +75,7 @@ _TEXT_COLUMNS = ("symbol", "name", "index", "sector", "industry", "currency", "f
 
 
 def _template_rows(frame: pd.DataFrame) -> list[dict[Hashable, Any]]:
-    """Zeilen fuers Template: fehlende Texte als None.
+    """Zeilen fuers Template: fehlende Texte als None, Sektoren auf Deutsch.
 
     Seit pandas 3 sind fehlende Werte in Textspalten NaN (truthy) statt None - im
     Template stuende sonst "nan" statt "-".
@@ -62,6 +86,9 @@ def _template_rows(frame: pd.DataFrame) -> list[dict[Hashable, Any]]:
             value = row.get(col)
             if value is not None and not isinstance(value, str) and pd.isna(value):
                 row[col] = None
+        sector = row.get("sector")
+        if isinstance(sector, str):
+            row["sector"] = SECTORS.get(sector, sector)
     return rows
 
 
@@ -124,16 +151,25 @@ def _factor_list(factors: Sequence[MailFactor]) -> str:
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} und {names[-1]}"
 
 
+def _german(text: str) -> str:
+    """Zahl aus dem englischen Format (``1,234.5``) ins deutsche (``1.234,5``)."""
+    return text.replace(",", "\x00").replace(".", ",").replace("\x00", ".")
+
+
 def _fmt_num(v: Any) -> str:
     if v is None or pd.isna(v):
         return "-"
-    return f"{v:,.2f}".replace(",", ".")
+    return _german(f"{v:,.2f}")
 
 
 def _fmt_pct(v: Any) -> str:
     if v is None or pd.isna(v):
         return "-"
-    return f"{v * 100:.1f} %"
+    return f"{_german(f'{v * 100:.1f}')}{NBSP}%"
+
+
+def _day(value: date | datetime) -> str:
+    return value.strftime("%d.%m.%Y")
 
 
 def _fmt_int(v: Any) -> str:
@@ -155,22 +191,24 @@ class ReportArtifacts:
     subject: str
     top_count: int
     bottom_count: int
-    scored: int
-    failed: int
+    scored: int  # mit Composite
+    failed: int  # Abruf gescheitert (F03), nicht: ohne Composite
     universe_size: int
+    unscored: int = 0  # abgerufen, aber ohne Composite (auch unter der Groessenschwelle)
 
 
 def _build_subject(
     *,
-    scored: int,
+    fetched: int,
     universe_size: int,
     top_name: str,
     timestamp: datetime,
 ) -> str:
-    tag = "ok" if scored == universe_size else "partial"
+    """``[ok 90/90]`` heisst: alle Abrufe gelangen; ``teilweise`` sagt, dass welche scheiterten."""
+    tag = "ok" if fetched >= universe_size else "teilweise"
     return (
-        f"[{tag} {scored}/{universe_size}] "
-        f"DAX/MDAX Value-Screening {timestamp.strftime('%Y-%m-%d')} "
+        f"[{tag} {fetched}/{universe_size}] "
+        f"Value-Screening DAX/MDAX {_day(timestamp)} "
         f"- Top: {top_name}"
     )
 
@@ -184,6 +222,9 @@ def build_report(
     version: str = "dev",  # im Betrieb die App-Version aus NotificationConfig
     profile: str | None = None,  # z. B. "Standard v1" (P2b.3), fehlt ohne Profil
     universe_size: int | None = None,
+    # F03: Titel mit gelungenem Abruf (``fetched_count`` im Event); ohne Angabe die Titel ueber
+    # der Groessenschwelle (aeltere Events)
+    fetched: int | None = None,
     universe_source: str | None = None,
     universe_as_of: date | None = None,
     universe_added: Sequence[str] = (),
@@ -217,10 +258,12 @@ def build_report(
 
     scored_count = int(valid.shape[0])
     universe = universe_size if universe_size is not None else len(scored)
-    failed = max(0, universe - scored_count)
+    fetched_count = min(universe, fetched if fetched is not None else len(scored))
+    failed = universe - fetched_count
+    unscored = max(0, fetched_count - scored_count)
 
     html = render_html(
-        generated_at=now.strftime("%Y-%m-%d %H:%M"),
+        generated_at=now.strftime("%d.%m.%Y, %H:%M"),
         top_n=top_n,
         bottom_n=bottom_n,
         top_rows=top_rows,
@@ -231,7 +274,7 @@ def build_report(
         version=version,
         profile=profile,
         universe_source=universe_source,
-        universe_as_of=universe_as_of.isoformat() if universe_as_of else None,
+        universe_as_of=_day(universe_as_of) if universe_as_of else None,
         is_fallback=universe_source == FALLBACK_SOURCE,
         universe_added=list(universe_added),
         universe_removed=list(universe_removed),
@@ -247,6 +290,7 @@ def build_report(
         stats={
             "universe_size": universe,
             "scored": scored_count,
+            "unscored": unscored,
             "failed": failed,
         },
     )
@@ -307,7 +351,7 @@ def build_report(
 
     top_name = top_rows[0]["name"] if top_rows else "?"
     subject = _build_subject(
-        scored=scored_count,
+        fetched=fetched_count,
         universe_size=universe,
         top_name=top_name,
         timestamp=now,
@@ -324,4 +368,5 @@ def build_report(
         scored=scored_count,
         failed=failed,
         universe_size=universe,
+        unscored=unscored,
     )

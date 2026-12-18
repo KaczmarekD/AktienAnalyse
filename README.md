@@ -246,7 +246,7 @@ make check-j4125    # Image unter QEMU ohne AVX prüfen (CPU der NAS), nach Depe
 | `SMTP_PASSWORD` | – **Pflicht** | Gmail App-Passwort (16 Zeichen) |
 | `MAIL_TO` | – **Pflicht** | Empfänger-Adresse |
 | `MAIL_FROM` | `= SMTP_USER` | Absender (überschreibbar) |
-| `MAIL_SUBJECT_PREFIX` | `[Value-Screening DAX/MDAX]` | Mail-Betreff-Präfix |
+| `MAIL_SUBJECT_PREFIX` | `[Value-Analyzer]` | Präfix im Betreff jeder Mail (Ranking, Fehler, Bestätigung, Depotbericht) |
 | `UNIVERSE` | `DAX_MDAX` | `DAX_MDAX` oder `DAX_ONLY` |
 | `TOP_N` / `BOTTOM_N` | `20` / `10` | Anzahl Top/Bottom-Kandidaten in der Mail |
 | `MIN_MARKET_CAP` | `300000000` | Mindest-Marktkapitalisierung in EUR, nur Startwert (siehe unten) |

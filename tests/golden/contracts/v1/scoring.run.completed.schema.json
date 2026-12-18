@@ -1177,6 +1177,19 @@
       "title": "Fetch Run Id",
       "type": "integer"
     },
+    "fetched_count": {
+      "anyOf": [
+        {
+          "minimum": 0,
+          "type": "integer"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null,
+      "title": "Fetched Count"
+    },
     "options": {
       "$ref": "#/$defs/RunOptionsV1"
     },

@@ -77,6 +77,9 @@ def _report(scored: pd.DataFrame, case: str) -> ReportArtifacts:
         factors=[*CONFIG.value_factors, *CONFIG.quality_factors],
         trap_momentum_rule=CONFIG.trap_momentum_rule,
         universe_size=8,
+        # F03: Alle acht Titel haben eine Marktkapitalisierung, der Abruf gelang also bei allen,
+        # wie ``fetched_count`` im Event von scoring
+        fetched=8,
         now=FIXED_NOW,
         **CASES[case],  # type: ignore[arg-type]
     )
@@ -124,6 +127,7 @@ def test_mail_meta_matches_golden(scored, golden):
         "top_count": report.top_count,
         "bottom_count": report.bottom_count,
         "scored": report.scored,
+        "unscored": report.unscored,
         "failed": report.failed,
         "universe_size": report.universe_size,
     }

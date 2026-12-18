@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from datetime import date
+import re
+from datetime import date, datetime
+from pathlib import Path
 from typing import get_args
 
 import pandas as pd
@@ -12,17 +14,28 @@ from src.regression.replay import standard_v2_config
 from va_contracts.profile import QualityFactorKey, ValueFactorKey
 from va_market_data.domain.universe import FALLBACK_SOURCE
 from va_notification.domain.factors import QUALITY_FACTORS, VALUE_FACTORS, active_factors
-from va_notification.domain.report import _build_subject, _fmt_num, _fmt_pct, build_report
+from va_notification.domain.report import (
+    SECTORS,
+    _build_subject,
+    _fmt_num,
+    _fmt_pct,
+    build_report,
+)
 from va_scoring.domain.scoring import ScoringConfig, score
+
+NBSP = "\u00a0"  # geschuetztes Leerzeichen: "6,6 %" bricht in der Spalte nicht um (F16)
 
 
 class TestFormatters:
+    """F16 (UI-Sichtung 12/2026): Zahlen deutsch wie im UI."""
+
     @pytest.mark.parametrize(
         ("v", "expected"),
         [
             (None, "-"),
-            (1234.567, "1.234.57"),
-            (0.0, "0.00"),
+            (1234.567, "1.234,57"),
+            (-1234567.891, "-1.234.567,89"),
+            (0.0, "0,00"),
         ],
     )
     def test_fmt_num(self, v, expected):
@@ -32,8 +45,9 @@ class TestFormatters:
         ("v", "expected"),
         [
             (None, "-"),
-            (0.05, "5.0 %"),
-            (0.123, "12.3 %"),
+            (0.05, f"5,0{NBSP}%"),
+            (0.123, f"12,3{NBSP}%"),
+            (-0.02, f"-2,0{NBSP}%"),
         ],
     )
     def test_fmt_pct(self, v, expected):
@@ -41,21 +55,82 @@ class TestFormatters:
 
 
 class TestSubject:
+    """F03 und F16: Das Kennzeichen zaehlt die Abrufe, das Datum ist deutsch."""
+
+    TS = datetime(2026, 5, 16, 7, 30)
+
     def test_ok_tag(self):
-        from datetime import datetime
+        s = _build_subject(fetched=110, universe_size=110, top_name="SAP", timestamp=self.TS)
+        assert s == "[ok 110/110] Value-Screening DAX/MDAX 16.05.2026 - Top: SAP"
 
-        ts = datetime(2026, 5, 16, 7, 30)
-        s = _build_subject(scored=110, universe_size=110, top_name="SAP", timestamp=ts)
-        assert s.startswith("[ok 110/110]")
-        assert "SAP" in s
-        assert "2026-05-16" in s
+    def test_a_failed_fetch_makes_it_partial(self):
+        s = _build_subject(fetched=109, universe_size=110, top_name="BMW", timestamp=self.TS)
+        assert s.startswith("[teilweise 109/110]")
 
-    def test_partial_tag(self):
-        from datetime import datetime
 
-        ts = datetime(2026, 5, 16, 7, 30)
-        s = _build_subject(scored=80, universe_size=110, top_name="BMW", timestamp=ts)
-        assert s.startswith("[partial 80/110]")
+class TestCounts:
+    """F03 (UI-Sichtung 12/2026): Titel ohne Composite sind nicht fehlgeschlagen."""
+
+    def test_titles_without_composite_are_counted_apart(self, mock_universe_df):
+        scored = score(mock_universe_df, ScoringConfig())
+        with_composite = int(scored["composite_score"].notna().sum())
+        report = build_report(scored, universe_size=8, fetched=8)
+        assert (report.scored, report.unscored, report.failed) == (
+            with_composite,
+            8 - with_composite,
+            0,
+        )
+        assert report.subject.startswith("[ok 8/8]")
+        assert f"{8 - with_composite} ohne Composite, 0 fehlgeschlagen" in report.html
+
+    def test_failed_fetches(self, mock_universe_df):
+        scored = score(mock_universe_df, ScoringConfig())
+        report = build_report(scored, universe_size=9, fetched=8)
+        assert report.failed == 1
+        assert report.subject.startswith("[teilweise 8/9]")
+
+    def test_without_count_the_ranked_titles_were_fetched(self, mock_universe_df):
+        # Aeltere Events ohne fetched_count: abgerufen sind die Titel ueber der Groessenschwelle
+        scored = score(mock_universe_df, ScoringConfig())
+        report = build_report(scored, universe_size=8)
+        assert report.failed == 8 - len(scored)
+
+
+class TestGermanMail:
+    """F16 (UI-Sichtung 12/2026): Sektoren, Datum und Name wie im UI."""
+
+    def test_sectors_are_german(self, mock_universe_df):
+        report = build_report(score(mock_universe_df, ScoringConfig()), top_n=8, universe_size=8)
+        assert '<td class="text">Industrie</td>' in report.html  # VAL.DE: Industrials
+        assert '<td class="text">Tech</td>' in report.html  # unbekannt: wie geliefert
+        # Die CSV bleibt bei den Werten von Yahoo (Daten fuer Excel, nicht fuer Menschen)
+        assert ";Industrials;" in report.csv_bytes.decode("utf-8-sig")
+
+    def test_sectors_match_the_ui(self):
+        """Dieselben elf Sektoren wie die Pipe ``sector`` im UI (``frontend``)."""
+        source = (
+            Path(__file__).parents[1] / "frontend" / "src" / "app" / "shared" / "format.ts"
+        ).read_text(encoding="utf-8")
+        block = source.split("export const SECTORS")[1].split("};")[0]
+        pairs = re.findall(r"'?([A-Z][A-Za-z ]+?)'?: '([^']+)'", block)
+        assert dict(pairs) == SECTORS
+
+    def test_dates_are_german(self, mock_universe_df):
+        report = build_report(
+            score(mock_universe_df, ScoringConfig()),
+            universe_size=8,
+            universe_source="iShares",
+            universe_as_of=date(2026, 10, 2),
+            now=datetime(2026, 10, 3, 7, 30),
+        )
+        assert "Stand: 03.10.2026, 07:30" in report.html
+        assert "(Stand 02.10.2026)" in report.html
+        assert "2026-10" not in report.html
+
+    def test_the_app_is_named_value_analyzer(self, mock_universe_df):
+        html = build_report(score(mock_universe_df, ScoringConfig()), version="1.2.3").html
+        assert "Value-Analyzer v1.2.3" in html
+        assert "value-analyzer" not in html
 
 
 class TestBuildReportIntegration:
@@ -82,8 +157,8 @@ class TestBuildReportIntegration:
     def test_subject_contains_stats(self, mock_universe_df):
         scored = score(mock_universe_df, ScoringConfig())
         report = build_report(scored, universe_size=8)
-        assert "/8]" in report.subject  # z.B. [ok 7/8]
-        assert "DAX/MDAX Value-Screening" in report.subject
+        assert "/8]" in report.subject  # z.B. [ok 8/8]
+        assert "Value-Screening DAX/MDAX" in report.subject
 
     def test_csv_is_german_locale(self, mock_universe_df):
         scored = score(mock_universe_df, ScoringConfig())
@@ -147,7 +222,7 @@ class TestFactorsOfTheProfile:
         assert "<th>F-Score</th>" in top
         assert "<th>P/B</th>" not in top
         assert "<td>7</td>" in top  # der F-Score als ganze Zahl
-        assert "<td>-1.0 %</td>" in top  # die Netto-Emission in Prozent
+        assert f"<td>-1,0{NBSP}%</td>" in top  # die Netto-Emission in Prozent
 
     def test_without_profile_the_rank_columns_count(self, mock_universe_df):
         # Ohne Parameter im Event: die Faktoren mit Rang-Spalte, wie bei der Abdeckung
@@ -211,7 +286,7 @@ class TestUniverseSourceNote:
         html = self._html(
             mock_universe_df, universe_source="iShares", universe_as_of=date(2026, 9, 29)
         )
-        assert "Indexquelle: iShares (Stand 2026-09-29)" in html
+        assert "Indexquelle: iShares (Stand 29.09.2026)" in html
         assert "Fallback-CSV pflegen" not in html
 
     def test_warns_when_csv_is_outdated(self, mock_universe_df):
@@ -272,10 +347,10 @@ class TestFinancialsSection:
         ).html
         section = self._section(html)
         assert "Mid Co" in section
-        assert "20.0 %" in section  # ROE = 2,0 / 10
-        assert "3.00" in section  # (0,20 - 0,02) / (0,08 - 0,02)
-        assert "r = 8.0 %" in section
-        assert "g = 2.0 %" in section
+        assert f"20,0{NBSP}%" in section  # ROE = 2,0 / 10
+        assert "3,00" in section  # (0,20 - 0,02) / (0,08 - 0,02)
+        assert f"r = 8,0{NBSP}%" in section
+        assert f"g = 2,0{NBSP}%" in section
         # Nicht in Top und Flop: Der Titel hat keinen Composite
         assert "Mid Co" not in html.split("Finanzwerte", 1)[0]
 

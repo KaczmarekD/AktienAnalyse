@@ -56,7 +56,8 @@ class TestMailHeaders:
             send_report(settings, subject="[ok 110/110] Test", html_body="<p>hi</p>")
 
         msg = smtp_instance.send_message.call_args.args[0]
-        assert "[Value-Screening DAX/MDAX]" in msg["Subject"]
+        # F16 (UI-Sichtung 12/2026): ein Präfix für alle Mails, mit dem Namen der App
+        assert msg["Subject"].startswith("[Value-Analyzer] ")
         assert "[ok 110/110] Test" in msg["Subject"]
 
     def test_to_and_from_set_correctly(self, settings):

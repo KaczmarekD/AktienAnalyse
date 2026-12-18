@@ -125,6 +125,8 @@ class SnapshotCompletedHandler:
                     for row in scored.to_dict("records")
                 ],
                 placements=placements,
+                # F03: gelungene Abrufe, damit die Mail sie von Titeln ohne Composite trennt
+                fetched_count=sum(f.market.market_cap is not None for f in snap.fundamentals),
             )
         except Exception as e:
             log.exception("Scoring fehlgeschlagen")

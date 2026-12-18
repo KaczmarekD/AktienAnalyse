@@ -31,7 +31,7 @@ def confirmation_mail(link: str, expires_at: datetime) -> ConfirmationMail:
     body = (
         "<p>Für dein Konto im Value-Analyzer wurde diese Mail-Adresse eingetragen.</p>"
         f'<p><a href="{safe}">Mail-Adresse bestätigen</a></p>'
-        f"<p>Der Link gilt bis {until} und nur einmal. Falls der Knopf nicht geht, die Adresse "
+        f"<p>Der Link gilt bis {until} und nur einmal. Falls der Link nicht geht, die Adresse "
         f"in den Browser kopieren:<br>{safe}</p>"
         "<p>Warst du das nicht? Dann diese Mail einfach löschen, es ändert sich nichts.</p>"
     )

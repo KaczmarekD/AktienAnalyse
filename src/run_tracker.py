@@ -3,6 +3,10 @@
 Der Tracker liest nur Events, keine Tabellen der Module. Am Ende der Kette steht genau ein
 Ergebnis: ``notification.report.sent`` (Erfolg) oder ``screening.run.failed``. Ein
 Fehlschlag gewinnt immer, auch gegen ein spaeteres Erfolgs-Event.
+
+Gescheitert ist ein Titel, dessen Abruf scheiterte (ohne Marktkapitalisierung, wie
+``fetch_run.ok_count``), nicht einer ohne Composite (F03, UI-Sichtung 12/2026). ``partial`` heisst:
+mindestens ein Abruf scheiterte. Die Regeln sind dieselben wie in ``close_run`` des web-api.
 """
 
 from __future__ import annotations
@@ -56,6 +60,20 @@ class RunOutcome:
         return asdict(self)
 
 
+def fetched_count(snapshot: SnapshotCompletedV1) -> int:
+    """Titel des Abrufs mit Marktkapitalisierung: deren Abruf gelang (``fetch_ok``)."""
+    return sum(f.market.market_cap is not None for f in snapshot.fundamentals)
+
+
+def failed_count(universe: int | None, fetched: int | None, *, fallback: int) -> int:
+    """Titel des Universums, deren Abruf scheiterte.
+
+    Ohne Zahl der Abrufe (kein Abruf-Event gesehen) gilt ``fallback`` als abgerufen: beim
+    Abschluss die bewerteten Titel, wie vor F03.
+    """
+    return max(0, (universe or 0) - (fallback if fetched is None else fetched))
+
+
 def _locked[**P, R](method: Callable[P, R]) -> Callable[P, R]:
     """Ueber NATS laufen die Handler in Threads (P4.3): immer nur einer zur Zeit."""
 
@@ -75,6 +93,7 @@ class RunTracker:
         self._fetch_run_id: int | None = None
         self._scoring_run_id: int | None = None
         self._universe_size: int | None = None
+        self._fetched: int | None = None
         self._scored: int | None = None
         self._result: RunOutcome | None = None
         self._lock = threading.RLock()
@@ -106,6 +125,7 @@ class RunTracker:
         if env.data.run_id == self._run_id:
             self._fetch_run_id = env.data.fetch_run_id
             self._universe_size = env.data.universe.size
+            self._fetched = fetched_count(env.data)
 
     @_locked
     def _on_scoring(self, env: Envelope[ScoringRunCompletedV1]) -> None:
@@ -121,9 +141,8 @@ class RunTracker:
     def _on_report_sent(self, env: Envelope[ReportSentV1]) -> None:
         if env.data.run_id != self._run_id or self._failed:
             return
-        universe = self._universe_size or 0
         scored = self._scored or 0
-        failed = max(0, universe - scored)
+        failed = failed_count(self._universe_size, self._fetched, fallback=scored)
         self.outcome = self._outcome(
             "success" if failed == 0 else "partial",
             EXIT_OK,
@@ -141,7 +160,12 @@ class RunTracker:
             self._scoring_run_id = event.scoring_run_id
         if event.reason == REASON_NO_DATA:
             self.outcome = self._outcome(
-                "no_data", EXIT_NO_DATA, scored_count=0, failed_count=self._universe_size
+                "no_data",
+                EXIT_NO_DATA,
+                scored_count=0,
+                failed_count=None
+                if self._universe_size is None
+                else failed_count(self._universe_size, self._fetched, fallback=0),
             )
         else:
             self.outcome = self._outcome("failed", EXIT_FAILED, error=event.detail or event.reason)

@@ -173,6 +173,7 @@ class NotificationHandler:
             version=cfg.version,
             profile=_profile_label(event.profile),
             universe_size=event.universe.size,
+            fetched=event.fetched_count,  # F03: gescheiterte Abrufe, nicht Titel ohne Composite
             universe_source=event.universe.source,
             universe_as_of=event.universe.as_of,
             universe_added=[_label(m) for m in event.universe.added],

@@ -160,6 +160,17 @@ def test_anchors_are_stored_and_published(bus, mock_universe_df):
     assert with_growth  # die Mock-Titel haben Börsenwert und Kurs/FCF
 
 
+def test_the_event_counts_the_titles_fetched(bus, mock_universe_df):
+    """F03 (UI-Sichtung 12/2026): Abgerufen ist ein Titel mit Marktkapitalisierung, wie im
+    ``fetch_run.ok_count``. Titel ohne Composite zaehlen mit, gescheiterte Abrufe nicht."""
+    _subscribe(bus, FakeStore())
+    seen = _probe(bus)
+    frame = mock_universe_df.copy()
+    frame.loc[frame.index[0], "market_cap"] = None
+    _snapshot(bus, frame)
+    assert seen[0].data.fetched_count == len(frame) - 1
+
+
 def test_weights_come_from_the_config(bus, mock_universe_df):
     _subscribe(bus, FakeStore(), ScoringConfig(value_weight=0.5, quality_weight=0.5))
     seen = _probe(bus)

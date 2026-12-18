@@ -207,7 +207,8 @@ class TestFullRun:
         with session_scope(engine) as s:
             run = RunRepository(s).get_latest_run()
             assert run is not None
-            assert run.status == "partial"  # TINY.DE faellt durch den Groessenfilter
+            # TINY.DE faellt durch den Groessenfilter, abgerufen wurden alle: kein Fehler (F03)
+            assert run.status == "success"
             assert run.exit_code == 0
             assert run.settings is not None
             assert "smtp_password" not in run.settings

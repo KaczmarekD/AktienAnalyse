@@ -18,6 +18,7 @@ from va_contracts.events.v1 import (
     SNAPSHOT_COMPLETED,
     FundamentalsV1,
     IdentityV1,
+    MarketDataV1,
     RankingRowV1,
     ReportSentV1,
     RunFailedV1,
@@ -33,11 +34,16 @@ OPTIONS = RunOptionsV1()
 UNIVERSE = UniverseInfoV1(source="iShares", as_of=date(2026, 10, 16), size=3)
 
 
-def _fund(symbol: str) -> FundamentalsV1:
-    return FundamentalsV1(identity=IdentityV1(symbol=symbol, name=symbol, index="DAX"))
+def _fund(symbol: str, market_cap: float | None = 1e9) -> FundamentalsV1:
+    """Ohne Marktkapitalisierung ist der Abruf des Titels gescheitert (wie ``fetch_ok``)."""
+    return FundamentalsV1(
+        identity=IdentityV1(symbol=symbol, name=symbol, index="DAX"),
+        market=MarketDataV1(market_cap=market_cap),
+    )
 
 
-def _snapshot() -> SnapshotCompletedV1:
+def _snapshot(failed: str = "") -> SnapshotCompletedV1:
+    """Abruf von A, B und C; die Symbole in ``failed`` kamen ohne Marktkapitalisierung."""
     return SnapshotCompletedV1(
         run_id=1,
         trigger="scheduled",
@@ -46,7 +52,7 @@ def _snapshot() -> SnapshotCompletedV1:
         as_of=date(2026, 10, 17),
         success_share=1.0,
         universe=UNIVERSE,
-        fundamentals=[_fund("A"), _fund("B"), _fund("C")],
+        fundamentals=[_fund(s, None if s in failed else 1e9) for s in "ABC"],
     )
 
 
@@ -109,16 +115,36 @@ def test_complete_run_is_a_success():
     }
 
 
-def test_unscored_titles_make_it_partial():
-    sent = ReportSentV1(run_id=1, report_id=30, subject="[partial 2/3]", dry_run=True)
-    outcome = _tracked(_snapshot(), _completed((0.9, None)), sent).outcome
+def test_titles_without_composite_are_no_failure():
+    """F03 (UI-Sichtung 12/2026): Alle Abrufe gelangen, zwei Titeln fehlt nur der Composite."""
+    sent = ReportSentV1(run_id=1, report_id=30, subject="[ok 3/3]", dry_run=True)
+    outcome = _tracked(_snapshot(), _completed((0.9, None, None)), sent).outcome
     assert outcome is not None
     kwargs = outcome.finish_kwargs()
-    assert (kwargs["status"], kwargs["scored_count"], kwargs["failed_count"]) == ("partial", 1, 2)
+    assert (kwargs["status"], kwargs["scored_count"], kwargs["failed_count"]) == ("success", 1, 0)
+
+
+def test_a_failed_fetch_makes_it_partial():
+    sent = ReportSentV1(run_id=1, report_id=30, subject="[teilweise 2/3]", dry_run=True)
+    outcome = _tracked(_snapshot(failed="C"), _completed((0.9, None)), sent).outcome
+    assert outcome is not None
+    kwargs = outcome.finish_kwargs()
+    assert (kwargs["status"], kwargs["scored_count"], kwargs["failed_count"]) == ("partial", 1, 1)
+
+
+def test_without_snapshot_every_title_without_composite_counts_as_failed():
+    """Ohne Abruf-Event (nie im Betrieb) bleibt die alte Regel: Universum minus bewertet."""
+    sent = ReportSentV1(run_id=1, report_id=30, subject="[teilweise 2/3]", dry_run=True)
+    outcome = _tracked(_completed((0.9, 0.5, None)), sent).outcome
+    assert outcome is not None
+    kwargs = outcome.finish_kwargs()
+    assert (kwargs["status"], kwargs["scored_count"], kwargs["failed_count"]) == ("partial", 2, 1)
 
 
 def test_no_data_ends_with_code_3():
-    outcome = _tracked(_snapshot(), _failed("no_data", stage="scoring", scoring_run_id=20)).outcome
+    outcome = _tracked(
+        _snapshot(failed="ABC"), _failed("no_data", stage="scoring", scoring_run_id=20)
+    ).outcome
     assert outcome is not None
     assert outcome.finish_kwargs() == {
         "status": "no_data",
@@ -131,6 +157,14 @@ def test_no_data_ends_with_code_3():
         "failed_count": 3,
         "error": None,
     }
+
+
+def test_no_data_counts_only_failed_fetches():
+    outcome = _tracked(
+        _snapshot(failed="A"), _failed("no_data", stage="scoring", scoring_run_id=20)
+    ).outcome
+    assert outcome is not None
+    assert (outcome.scored_count, outcome.failed_count) == (0, 1)
 
 
 def test_failure_ends_with_code_1_and_the_details():

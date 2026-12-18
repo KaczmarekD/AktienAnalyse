@@ -15,7 +15,8 @@ liest nur das Event, keine Tabellen anderer Services.
   Parameter, je Titel die Perzentile der Faktoren. Nur zum Anfuegen.
 - ``batch.run`` (P4.7): Runs, die das web-api angelegt hat (``web.run_request``), schliesst
   ``close_run`` beim ersten Ergebnis ab. Die Regeln sind die des ``RunTracker``. Runs des Batches
-  schliesst der Batch selbst ab.
+  schliesst der Batch selbst ab. Gescheitert ist ein Titel, dessen Abruf scheiterte (in
+  ``snapshot_row`` ohne ``fetch_ok``), nicht einer ohne Composite (F03, UI-Sichtung 12/2026).
 
 Die Stufe in ``run_status`` geht nie zurueck: Die Handler des ``NatsBus`` laufen parallel, ein
 spaetes ``requested`` darf ein ``fetched`` nicht ueberschreiben.
@@ -25,7 +26,7 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING, Any
 
-from sqlalchemy import func, update
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 
 from va_contracts.events.v1 import (
@@ -342,9 +343,10 @@ def close_run(session: Session, env: Envelope[Any]) -> None:
     row = session.get(RunStatus, run_id)
     assert row is not None  # gerade von reported/failed geschrieben
     universe = row.universe_size
+    fetched = _fetched(session, row.fetch_run_id)
     if env.type == REPORT_SENT.type:
         scored = row.scored_count or 0
-        missing = max(0, (universe or 0) - scored)
+        missing = _failed_fetches(universe, fetched, fallback=scored)
         finish = {
             "status": "success" if missing == 0 else "partial",
             "exit_code": EXIT_OK,
@@ -357,7 +359,9 @@ def close_run(session: Session, env: Envelope[Any]) -> None:
             "status": "no_data",
             "exit_code": EXIT_NO_DATA,
             "scored_count": 0,
-            "failed_count": universe,
+            "failed_count": None
+            if universe is None
+            else _failed_fetches(universe, fetched, fallback=0),
         }
     else:
         finish = {"status": "failed", "exit_code": EXIT_FAILED, "error": data.detail or data.reason}
@@ -372,3 +376,21 @@ def close_run(session: Session, env: Envelope[Any]) -> None:
             **finish,
         )
     )
+
+
+def _fetched(session: Session, fetch_run_id: int | None) -> int | None:
+    """Titel des Abrufs mit ``fetch_ok`` aus ``snapshot_row``; ohne Zeilen unbekannt."""
+    if fetch_run_id is None:
+        return None
+    rows, ok = session.execute(
+        select(func.count(), func.count().filter(SnapshotRow.fetch_ok)).where(
+            SnapshotRow.fetch_run_id == fetch_run_id
+        )
+    ).one()
+    return ok if rows else None
+
+
+def _failed_fetches(universe: int | None, fetched: int | None, *, fallback: int) -> int:
+    """Wie ``failed_count`` im ``RunTracker``: ohne Zahl der Abrufe gilt ``fallback`` als
+    abgerufen (beim Abschluss die bewerteten Titel, wie vor F03)."""
+    return max(0, (universe or 0) - (fallback if fetched is None else fetched))

@@ -788,7 +788,10 @@ class TestReportFromEvents:
     """notification rendert die Mail allein aus scoring.run.completed (Ziel von P1.6/P1.8)."""
 
     def test_golden_subject_is_reproducible(self):
-        """8 Titel, 7 nach dem Groessenfilter: Der Betreff muss partial 7/8 melden."""
+        """8 Titel abgerufen, 7 nach dem Groessenfilter: Der Betreff meldet ok 8/8 (F03).
+
+        Gezaehlt wird, was abgerufen wurde (``fetched_count``), nicht, was im Ranking steht.
+        """
         scored, rows = _scored()
         event = ScoringRunCompletedV1(
             run_id=1,
@@ -801,6 +804,7 @@ class TestReportFromEvents:
             value_weight=0.6,
             quality_weight=0.4,
             ranking=rows,
+            fetched_count=8,
         )
         frame = pd.DataFrame([row.to_flat() for row in event.ranking])
         from_event = build_report(
@@ -808,6 +812,7 @@ class TestReportFromEvents:
             value_weight=event.value_weight,
             quality_weight=event.quality_weight,
             universe_size=event.universe.size,
+            fetched=event.fetched_count,
             universe_source=event.universe.source,
             universe_as_of=event.universe.as_of,
             universe_added=[_label(m) for m in event.universe.added],
@@ -817,13 +822,14 @@ class TestReportFromEvents:
         direct = build_report(
             scored,
             universe_size=8,
+            fetched=8,
             universe_source="iShares",
             universe_as_of=date(2026, 9, 29),
             universe_added=["Neu AG (NEU.DE, MDAX)"],
             universe_removed=["Alt AG (ALT.DE, DAX)"],
             now=datetime(2026, 9, 26, 7, 30),
         )
-        assert "[partial 7/8]" in from_event.subject
+        assert "[ok 8/8]" in from_event.subject
         assert from_event.subject == direct.subject
         assert from_event.html == direct.html
 

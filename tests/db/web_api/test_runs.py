@@ -29,6 +29,7 @@ from va_contracts.events.v1 import (
     SNAPSHOT_COMPLETED,
     FundamentalsV1,
     IdentityV1,
+    MarketDataV1,
     RankingRowV1,
     ReportSentV1,
     RunFailedV1,
@@ -114,11 +115,18 @@ def _at(envelope: Envelope[Any], when: datetime) -> Envelope[Any]:
     return envelope.model_copy(update={"time": when})
 
 
-def _fund(symbol: str) -> FundamentalsV1:
-    return FundamentalsV1(identity=IdentityV1(symbol=symbol, name=f"{symbol} AG", index="DAX"))
+def _fund(symbol: str, market_cap: float | None = 1e9) -> FundamentalsV1:
+    """Ohne Marktkapitalisierung ist der Abruf gescheitert (``fetch_ok``)."""
+    return FundamentalsV1(
+        identity=IdentityV1(symbol=symbol, name=f"{symbol} AG", index="DAX"),
+        market=MarketDataV1(market_cap=market_cap),
+    )
 
 
-def _snapshot(run_id: int, when: datetime, trigger: str = "manual") -> Envelope[Any]:
+def _snapshot(
+    run_id: int, when: datetime, trigger: str = "manual", *, failed: str = ""
+) -> Envelope[Any]:
+    """Abruf von A, B und C; die Symbole in ``failed`` kamen ohne Marktkapitalisierung."""
     data = SnapshotCompletedV1(
         run_id=run_id,
         trigger=trigger,  # type: ignore[arg-type]
@@ -127,7 +135,7 @@ def _snapshot(run_id: int, when: datetime, trigger: str = "manual") -> Envelope[
         as_of=date(2026, 11, 7),
         success_share=1.0,
         universe=UNIVERSE,
-        fundamentals=[_fund("A"), _fund("B"), _fund("C")],
+        fundamentals=[_fund(s, None if s in failed else 1e9) for s in "ABC"],
     )
     return _at(new_envelope(SNAPSHOT_COMPLETED, data, source="va/test"), when)
 
@@ -355,7 +363,7 @@ class TestFinish:
     def test_a_report_finishes_the_run(self, manager, events, engine, clock):
         run_id = manager.start(RunOptionsV1())
         for env in (
-            _snapshot(run_id, clock.advance(minutes=10)),
+            _snapshot(run_id, clock.advance(minutes=10), failed="C"),
             _scored(run_id, clock.advance(minutes=1), scored=2),
             _sent(run_id, clock.advance(minutes=1)),
         ):
@@ -366,6 +374,19 @@ class TestFinish:
         assert (run.universe_size, run.scored_count, run.failed_count) == (3, 2, 1)
         assert run.finished_at is not None
 
+    def test_titles_without_composite_are_no_failure(self, manager, events, engine, clock):
+        """F03 (UI-Sichtung 12/2026): Alle Abrufe gelangen, einem Titel fehlt der Composite."""
+        run_id = manager.start(RunOptionsV1())
+        for env in (
+            _snapshot(run_id, clock.advance(minutes=10)),
+            _scored(run_id, clock.advance(minutes=1), scored=2),
+            _sent(run_id, clock.advance(minutes=1)),
+        ):
+            events.dispatch(env)
+        run = _run(engine, run_id)
+        assert (run.status, run.exit_code) == ("success", 0)
+        assert (run.universe_size, run.scored_count, run.failed_count) == (3, 2, 0)
+
     def test_all_scored_is_a_success(self, manager, events, engine, clock):
         run_id = manager.start(RunOptionsV1())
         events.dispatch(_scored(run_id, clock.advance(minutes=1)))
@@ -375,11 +396,17 @@ class TestFinish:
 
     def test_no_data(self, manager, events, engine, clock):
         run_id = manager.start(RunOptionsV1())
-        events.dispatch(_snapshot(run_id, clock.advance(minutes=10)))
+        events.dispatch(_snapshot(run_id, clock.advance(minutes=10), failed="ABC"))
         events.dispatch(_failed(run_id, clock.advance(minutes=1), REASON_NO_DATA))
         run = _run(engine, run_id)
         assert (run.status, run.exit_code, run.error) == ("no_data", 3, None)
         assert (run.scored_count, run.failed_count) == (0, 3)
+
+    def test_no_data_counts_only_failed_fetches(self, manager, events, engine, clock):
+        run_id = manager.start(RunOptionsV1())
+        events.dispatch(_snapshot(run_id, clock.advance(minutes=10), failed="B"))
+        events.dispatch(_failed(run_id, clock.advance(minutes=1), REASON_NO_DATA))
+        assert (_run(engine, run_id).failed_count) == 1
 
     def test_a_failure_keeps_its_detail(self, manager, events, engine, clock):
         run_id = manager.start(RunOptionsV1())

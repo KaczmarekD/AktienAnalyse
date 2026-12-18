@@ -22,7 +22,8 @@ class NotificationSettings(ServiceSettings):
     # --- Mail ---
     mail_from: EmailStr | None = None  # default: smtp_user
     mail_to: EmailStr
-    mail_subject_prefix: str = "[Value-Screening DAX/MDAX]"
+    # Vor dem Betreff jeder Mail: Ranking, Fehler, Bestaetigung, Depotbericht (F16)
+    mail_subject_prefix: str = "[Value-Analyzer]"
 
     # --- Report ---
     top_n: int = Field(default=20, ge=1, le=200)

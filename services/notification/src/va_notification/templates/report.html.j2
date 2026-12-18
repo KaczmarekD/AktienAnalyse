@@ -28,7 +28,7 @@
   Stand: {{ generated_at }} &middot;
   Universum: {{ stats.universe_size }} Werte gescannt,
   <span class="{{ 'ok' if stats.failed == 0 else 'warn' }}">{{ stats.scored }} bewertet</span>,
-  {{ stats.failed }} fehlgeschlagen &middot;
+  {{ stats.unscored }} ohne Composite, {{ stats.failed }} fehlgeschlagen &middot;
   Datenquelle: yfinance
   {% if universe_source %}&middot; Indexquelle: {{ universe_source }}
     {%- if universe_as_of %} (Stand {{ universe_as_of }}){% elif not is_fallback %} (ohne Stichtag){% endif %}
@@ -36,7 +36,7 @@
 </div>
 {% if is_fallback %}
 <div class="notice">Live-Indexquellen nicht erreichbar &ndash; Universum stammt aus der Fallback-CSV.
-  Bei Indexaenderungen kann sie veraltet sein.</div>
+  Bei Indexänderungen kann sie veraltet sein.</div>
 {% endif %}
 {% if universe_added or universe_removed %}
 <div class="notice"><b>Fallback-CSV pflegen:</b> Die Indexquelle weicht von
@@ -67,9 +67,9 @@
       </td>
       <td>{{ r.index }}</td>
       <td class="text">{{ r.sector or "-" }}</td>
-      <td><b>{{ "%.2f" | format(r.composite_score) }}</b></td>
-      <td>{{ "%.2f" | format(r.value_score) if r.value_score == r.value_score else "-" }}</td>
-      <td>{{ "%.2f" | format(r.quality_score) if r.quality_score == r.quality_score else "-" }}</td>
+      <td><b>{{ fmt_num(r.composite_score) }}</b></td>
+      <td>{{ fmt_num(r.value_score) }}</td>
+      <td>{{ fmt_num(r.quality_score) }}</td>
       <td>{{ r.factors_present }}/{{ r.factors_active }}</td>
       {%- for f in factors.all %}
       <td>{{ fmt_factor(r.get(f.column), f.fmt) }}</td>
@@ -80,7 +80,7 @@
 </table>
 
 <h2>Watchlist: Bottom {{ bottom_n }}</h2>
-<p>Schwaechste Composite-Werte - dienen als Kontrast und ggf. als Short-/Avoid-Ideen.</p>
+<p>Schwächste Composite-Werte - dienen als Kontrast und ggf. als Short-/Avoid-Ideen.</p>
 <table>
   <thead>
     <tr>
@@ -96,9 +96,9 @@
       <td class="text"><b>{{ r.name }}</b><br><span style="color:#888;font-size:11px">{{ r.symbol }}</span></td>
       <td>{{ r.index }}</td>
       <td class="text">{{ r.sector or "-" }}</td>
-      <td>{{ "%.2f" | format(r.composite_score) if r.composite_score == r.composite_score else "-" }}</td>
-      <td>{{ "%.2f" | format(r.value_score) if r.value_score == r.value_score else "-" }}</td>
-      <td>{{ "%.2f" | format(r.quality_score) if r.quality_score == r.quality_score else "-" }}</td>
+      <td>{{ fmt_num(r.composite_score) }}</td>
+      <td>{{ fmt_num(r.value_score) }}</td>
+      <td>{{ fmt_num(r.quality_score) }}</td>
       <td>{{ r.factors_present }}/{{ r.factors_active }}</td>
       <td>{{ fmt_num(r.ev_ebit) }}</td>
       <td>{{ fmt_num(r.pb_ratio) }}</td>
@@ -134,17 +134,17 @@
 
 {% endif %}<h2>Methodik (kurz)</h2>
 <p style="font-size:13px">
-Value Score: Perzentilraenge ueber {{ methodology.value }}, cross-sektional auf das gefilterte Universum. In Klammern steht, welche Richtung besser ist.
-<br>Quality Score: Perzentilraenge ueber {{ methodology.quality }}.
+Value Score: Perzentilränge über {{ methodology.value }}, cross-sektional auf das gefilterte Universum. In Klammern steht, welche Richtung besser ist.
+<br>Quality Score: Perzentilränge über {{ methodology.quality }}.
 <br>Composite = {{ "%.0f" | format(weights.value*100) }} % Value + {{ "%.0f" | format(weights.quality*100) }} % Quality. Negative Bewertungs-Multiples (Verluste) werden aus dem Value-Ranking ausgeschlossen, nicht mit 0 bestraft.
 <br>"Value-Trap"-Flag: oberes Value-Quartil + unteres Quality-Quartil{% if methodology.momentum %}, oder oberes Value-Quartil + schwaches Momentum (12-1) + niedriger F-Score{% endif %}.
 </p>
 
 <div class="footer">
-  Automatisch generiert durch value-analyzer v{{ version }} &middot;
+  Automatisch erstellt vom Value-Analyzer v{{ version }} &middot;
   {%- if profile %} Profil {{ profile }} &middot;{% endif %}
   Daten via yfinance &middot; CSV-Vollranking liegt als Anhang bei.
-  <br>Keine Anlageempfehlung. Eigene Pruefung erforderlich.
+  <br>Keine Anlageempfehlung. Eigene Prüfung erforderlich.
 </div>
 </body>
 </html>

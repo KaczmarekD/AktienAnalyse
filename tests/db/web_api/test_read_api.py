@@ -107,8 +107,9 @@ def _run(api: TestClient) -> dict:
 class TestRuns:
     def test_list_shows_the_run(self, api):
         run = _run(api)
-        assert (run["kind"], run["status"], run["dry_run"]) == ("batch", "partial", False)
-        assert (run["universe_size"], run["scored_count"], run["failed_count"]) == (4, 3, 1)
+        # F03: TINY.DE liegt unter der Groessenschwelle, ihr Abruf gelang aber
+        assert (run["kind"], run["status"], run["dry_run"]) == ("batch", "success", False)
+        assert (run["universe_size"], run["scored_count"], run["failed_count"]) == (4, 3, 0)
         assert run["exit_code"] == 0
         assert run["finished_at"] is not None
 
@@ -225,7 +226,7 @@ class TestReports:
         report_id = api.get(f"/api/v1/runs/{_run(api)['id']}").json()["report_id"]
         report = api.get(f"/api/v1/reports/{report_id}").json()
         assert report["html"].startswith("<!DOCTYPE")
-        assert "partial" in report["subject"]
+        assert report["subject"].startswith("[ok 4/4] Value-Screening DAX/MDAX ")
         assert report["csv_filename"].startswith("value_ranking_")
 
     def test_csv_download(self, api):

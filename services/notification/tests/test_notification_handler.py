@@ -141,7 +141,7 @@ def _row(symbol: str, rank: int, composite: float | None) -> RankingRowV1:
 
 
 def _completed(
-    run_id: int | None = 1, trigger: str = "scheduled", **options: bool
+    run_id: int | None = 1, trigger: str = "scheduled", fetched: int | None = 3, **options: bool
 ) -> ScoringRunCompletedV1:
     return ScoringRunCompletedV1(
         run_id=run_id,
@@ -159,6 +159,7 @@ def _completed(
         value_weight=0.6,
         quality_weight=0.4,
         ranking=[_row("AAA.DE", 1, 0.8), _row("BBB.DE", 2, 0.5), _row("CCC.DE", 3, None)],
+        fetched_count=fetched,
     )
 
 
@@ -191,7 +192,8 @@ class TestReport:
         completed = _publish(setup, _completed())
         run_id, scoring_run_id, report = setup.store.reports[0]
         assert (run_id, scoring_run_id) == (1, 20)
-        assert "[partial 2/3]" in report.subject
+        # F03: Alle drei Abrufe gelangen, CCC.DE fehlt nur der Composite
+        assert "[ok 3/3]" in report.subject
         assert "9.9.9" in report.html
         assert "Neu AG (NEU.DE, MDAX)" in report.html
         assert report.csv_filename == "value_ranking_20261017.csv"
@@ -210,6 +212,14 @@ class TestReport:
         assert (sent.data.run_id, sent.data.report_id, sent.data.dry_run) == (1, 30, False)
         assert sent.data.subject == report.subject
         assert sent.causationid == completed.id
+
+    def test_a_failed_fetch_marks_the_subject(self, setup):
+        _publish(setup, _completed(fetched=2))
+        assert setup.store.reports[0][2].subject.startswith("[teilweise 2/3]")
+
+    def test_an_older_event_counts_the_ranked_titles_as_fetched(self, setup):
+        _publish(setup, _completed(fetched=None))
+        assert setup.store.reports[0][2].subject.startswith("[ok 3/3]")
 
     def test_dry_run_writes_preview_without_mail_and_ping(self, setup, tmp_path):
         _publish(setup, _completed(dry_run=True))
@@ -404,6 +414,9 @@ class TestEmailConfirmation:
         assert mail["subject"] == "Mail-Adresse bestätigen"
         assert "https://va.example/confirm-email?token=abc&lt;x&gt;" in mail["html"]
         assert "https://va.example/confirm-email?token=abc<x>" in mail["text"]
+        # F16 (UI-Sichtung 12/2026): Die Mail hat einen Link, keinen Knopf
+        assert "Knopf" not in mail["html"]
+        assert "Falls der Link nicht geht" in mail["html"]
         assert mail["attachment"] is None
         assert setup.store.deliveries == []
         assert setup.heartbeat.pings == []
@@ -444,9 +457,10 @@ class TestFinancialsInTheMail:
         html = setup.store.reports[0][2].html
         section = html.split("Finanzwerte", 1)[1]
         assert "Versicherung AG" in section
-        assert "30.0 %" in section  # ROE = 3,0 / 10
-        assert "3.00" in section  # gerechtfertigt (0,30 - 0) / (0,10 - 0), wie das KBV
-        assert "3.00" in section.split("30.0 %", 1)[1]
+        roe = "30,0\u00a0%"  # ROE = 3,0 / 10, deutsch und ohne Umbruch vor dem Zeichen (F16)
+        assert roe in section
+        assert "3,00" in section  # gerechtfertigt (0,30 - 0) / (0,10 - 0), wie das KBV
+        assert "3,00" in section.split(roe, 1)[1]
 
     def test_without_flagged_titles_no_section(self, setup):
         _publish(setup, _completed())

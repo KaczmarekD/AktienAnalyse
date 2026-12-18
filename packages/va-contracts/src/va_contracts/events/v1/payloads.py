@@ -153,6 +153,10 @@ class ScoringRunCompletedV1(_RunScoped):
     # D4.1 (additiv): die Aktien der Depots, eingeordnet ins Referenzuniversum; notification
     # ignoriert sie, die Mail bleibt gleich
     placements: list[PlacementV1] = Field(default_factory=list)
+    # Titel des Universums, deren Abruf gelang (mit Marktkapitalisierung, wie
+    # ``fetch_run.ok_count``). Additiv seit der UI-Sichtung 12/2026 (F03): Die Mail zaehlt
+    # gescheiterte Abrufe getrennt von Titeln ohne Composite. Fehlt bei aelteren Events.
+    fetched_count: int | None = Field(default=None, ge=0)
 
 
 class ProfileSavedV1(Contract):
