@@ -189,8 +189,9 @@ class TestConnections:
 
     def test_an_unknown_connection(self, anna):
         assert _write(anna, "POST", f"{CONNECTIONS}/99/end", json={}).status_code == 404
-        assert anna.get(f"{CONNECTIONS}/0/accounts").status_code == 422
-        assert anna.get(f"{CONNECTIONS}/{2**63}/accounts").status_code == 422
+        # S05 (UI-Sichtung 12/2026): eine unmoegliche ID ist 404 wie ueberall (api.deps.path_ids)
+        assert anna.get(f"{CONNECTIONS}/0/accounts").status_code == 404
+        assert anna.get(f"{CONNECTIONS}/{2**63}/accounts").status_code == 404
 
 
 class TestCreateRules:
