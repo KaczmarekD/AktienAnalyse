@@ -40,6 +40,42 @@ th {
   white-space: nowrap;
 }
 
+// F37 (UI-Sichtung 12/2026): Jede Spalte außer dem Titel hat eine feste Breite, die für jeden
+// Wert reicht. So hängt keine Breite an den Zeilen, die der Filter gerade zeigt: Der Titel nimmt
+// den Rest und bricht um, wenn der Platz knapp wird.
+.mat-column-title {
+  white-space: normal;
+}
+
+// Rang: höchstens dreistellig, mit Sortierpfeil
+.mat-column-rank {
+  width: 4.5rem;
+}
+
+// Sektor: der längste deutsche Name („Zyklischer Konsum“)
+.mat-column-sector {
+  width: 10rem;
+}
+
+// Composite: Wert mit Balken
+.mat-column-composite_score {
+  width: 9rem;
+}
+
+// Hinweis: die längste Badge („unter Größenschwelle“)
+.mat-column-hint {
+  width: 11rem;
+}
+
+// Zahlen: Scores, Börsenwert („123,4 Mrd. €“) und zugeschaltete Faktoren, mit Sortierpfeil;
+// ein längerer Spaltenkopf macht die Spalte breiter, das hängt nicht an den Zeilen
+.mat-column-value_score,
+.mat-column-quality_score,
+.mat-column-market_cap,
+.factor {
+  width: 7rem;
+}
+
 .title-cell {
   a {
     font-weight: var(--va-weight-emphasis);

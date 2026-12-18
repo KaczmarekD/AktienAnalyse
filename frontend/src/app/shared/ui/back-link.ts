@@ -1,11 +1,14 @@
 import { ChangeDetectionStrategy, Component, input } from '@angular/core';
-import { RouterLink } from '@angular/router';
+import { Params, RouterLink } from '@angular/router';
 
-/** Zurück zur übergeordneten Ansicht, z. B. vom Titel zum Ranking. Der Inhalt ist das Ziel. */
+/**
+ * Zurück zur übergeordneten Ansicht, z. B. vom Titel zum Ranking. Der Inhalt ist das Ziel,
+ * ``queryParams`` hält dessen Filter (F23: Index und Suche des Rankings).
+ */
 @Component({
   selector: 'app-back-link',
   imports: [RouterLink],
-  template: `<a [routerLink]="to()">← <ng-content /></a>`,
+  template: `<a [routerLink]="to()" [queryParams]="queryParams()">← <ng-content /></a>`,
   styles: `
     :host {
       display: block;
@@ -16,4 +19,5 @@ import { RouterLink } from '@angular/router';
 })
 export class BackLink {
   readonly to = input.required<string>();
+  readonly queryParams = input<Params | null>(null);
 }

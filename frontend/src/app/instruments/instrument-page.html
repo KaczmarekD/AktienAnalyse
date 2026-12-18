@@ -1,4 +1,4 @@
-<app-back-link to="/ranking">Ranking</app-back-link>
+<app-back-link [to]="back().path" [queryParams]="back().queryParams">Ranking</app-back-link>
 
 @if (instrument(); as title) {
   <app-page-header>

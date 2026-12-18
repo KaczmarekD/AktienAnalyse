@@ -55,7 +55,7 @@ describe('RunDetailPage', () => {
     );
     expect(overview).toContain('30.10.2026');
     expect(overview).toContain('5 min');
-    expect(overview).toContain('88 von 90, 2 fehlgeschlagen');
+    expect(overview).toContain('87 von 90, 2 ohne Composite, 1 fehlgeschlagen');
     expect(overview).toContain('Abruf und Bewertung, neu abgerufen');
   });
 

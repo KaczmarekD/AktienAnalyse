@@ -64,6 +64,15 @@ class StateHost {
 }
 
 @Component({
+  imports: [BackLink],
+  template: `<app-back-link to="/ranking" [queryParams]="{ index: 'DAX', q: 'SAP' }"
+    >Ranking</app-back-link
+  >`,
+  changeDetection: ChangeDetectionStrategy.OnPush,
+})
+class FilteredBackHost {}
+
+@Component({
   imports: [BackLink, PageHeader],
   template: `
     <app-back-link to="/runs">Alle Läufe</app-back-link>
@@ -249,6 +258,12 @@ describe('BackLink', () => {
     const link = render(PageHost).element.querySelector<HTMLAnchorElement>('app-back-link a');
     expect(link?.getAttribute('href')).toBe('/runs');
     expect(link?.textContent?.trim()).toBe('← Alle Läufe');
+  });
+
+  it('keeps the filters of the target in the query', () => {
+    const link =
+      render(FilteredBackHost).element.querySelector<HTMLAnchorElement>('app-back-link a');
+    expect(link?.getAttribute('href')).toBe('/ranking?index=DAX&q=SAP');
   });
 });
 

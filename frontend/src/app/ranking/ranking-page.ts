@@ -1,3 +1,4 @@
+import { HttpErrorResponse } from '@angular/common/http';
 import {
   ChangeDetectionStrategy,
   Component,
@@ -5,7 +6,9 @@ import {
   effect,
   inject,
   input,
+  linkedSignal,
   signal,
+  untracked,
 } from '@angular/core';
 import { MatButtonModule } from '@angular/material/button';
 import { MatButtonToggleModule } from '@angular/material/button-toggle';
@@ -15,9 +18,9 @@ import { MatSlideToggleModule } from '@angular/material/slide-toggle';
 import { MatSortModule, Sort } from '@angular/material/sort';
 import { MatTableModule } from '@angular/material/table';
 import { MatTooltipModule } from '@angular/material/tooltip';
-import { RouterLink } from '@angular/router';
+import { Router, RouterLink } from '@angular/router';
 
-import { getRankingResource, latestRankingResource } from '../api/@angular/common.gen';
+import { getRankingResource } from '../api/@angular/common.gen';
 import type { RankingRow } from '../api/types.gen';
 import { optionalNumber } from '../shared/api-error';
 import {
@@ -33,7 +36,8 @@ import {
 import { CONTROLS } from '../shared/glossary/controls';
 import { ENTRIES, FIELD_FACTOR, TermKey, TipParams } from '../shared/glossary/glossary';
 import { GlossaryStore } from '../shared/glossary/glossary.store';
-import { LiveStore } from '../shared/realtime/live.store';
+import { LatestRanking } from '../shared/latest-ranking';
+import { RankingLink } from '../shared/ranking-link';
 import { keptValue, loaded, loadError } from '../shared/resource';
 import { ColumnGroup, ColumnPicker } from '../shared/ui/column-picker';
 import { FORM_FIELD_DEFAULTS } from '../shared/ui/form-field';
@@ -57,17 +61,31 @@ const FIXED = ['rank', 'title', 'composite_score', 'hint'];
 /** Wählbar, in dieser Reihenfolge; die ersten vier sind Standard */
 const OPTIONAL = ['sector', 'value_score', 'quality_score', 'market_cap'];
 const DEFAULT_COLUMNS = [...OPTIONAL];
+/** Faktoren eines Teilscores, in der Reihenfolge des Glossars */
+const factorsOf = (role: 'value' | 'quality') =>
+  Object.keys(FIELD_FACTOR).filter(
+    (key) => ENTRIES[FIELD_FACTOR[key as FactorField]].role === role,
+  );
+/** F37 (UI-Sichtung 12/2026): Die Faktoren stehen hinter ihrem Teilscore, nicht ganz rechts. */
 const ORDER = [
   'rank',
   'title',
   'sector',
   'composite_score',
   'value_score',
+  ...factorsOf('value'),
   'quality_score',
+  ...factorsOf('quality'),
   'hint',
   'market_cap',
-  ...Object.keys(FIELD_FACTOR),
 ];
+
+const INDEXES: readonly IndexFilter[] = ['all', 'DAX', 'MDAX'];
+
+/** Index-Filter aus der Adresse (F23); Unbekanntes gilt als „Alle“. */
+function parseIndex(value: string | undefined): IndexFilter {
+  return INDEXES.find((index) => index === value) ?? 'all';
+}
 
 /** Wie Faktorwerte erscheinen: Multiples mit einer Stelle, Renditen und Margen in Prozent. */
 const FACTOR_FORMAT: Record<FactorField, 'int' | 'num1' | 'num2' | 'pct'> = {
@@ -160,16 +178,18 @@ export class RankingPage {
     transform: optionalNumber,
   });
 
-  private readonly live = inject(LiveStore);
+  /** F23: Index-Filter und Suche stehen in der Adresse (?index=DAX&q=SAP). */
+  readonly index = input<string | undefined>();
+  readonly q = input<string | undefined>();
+
+  private readonly router = inject(Router);
+  private readonly rankingLink = inject(RankingLink);
   protected readonly glossary = inject(GlossaryStore);
   protected readonly controls = CONTROLS;
 
-  // Das jüngste Ranking lädt immer: Es ist die Ansicht ohne ID, und mit ID sagt es, ob die
-  // gewählte aktuell ist. Es lädt neu, wenn der WebSocket ein neues meldet (P4.6).
-  private readonly latest = latestRankingResource(() => {
-    this.live.rankingVersion();
-    return {};
-  });
+  // Das jüngste Ranking: Es ist die Ansicht ohne ID, und mit ID sagt es, ob die gewählte aktuell
+  // ist. F36: einmal für die App geladen (LatestRanking), neu, wenn der WebSocket es meldet.
+  private readonly latest = inject(LatestRanking).use();
   private readonly byId = getRankingResource(() => {
     const id = this.scoringRunId();
     return id === undefined ? undefined : { path: { scoring_run_id: id } };
@@ -182,6 +202,14 @@ export class RankingPage {
   protected readonly error = computed(() =>
     loadError(this.resource(), 'Noch kein Bewertungslauf. Er entsteht mit dem ersten Lauf.'),
   );
+  /** F09: Die ID aus der Adresse kennt das web-api nicht (404). */
+  protected readonly unknownRun = computed(() => {
+    const id = this.scoringRunId();
+    const error = this.byId.error();
+    return id !== undefined && error instanceof HttpErrorResponse && error.status === 404
+      ? id
+      : undefined;
+  });
   /** Ein älterer Bewertungslauf als der jüngste */
   protected readonly isOld = computed(() => {
     const shown = this.ranking()?.scoring_run_id;
@@ -213,8 +241,8 @@ export class RankingPage {
     };
   });
 
-  protected readonly index = signal<IndexFilter>('all');
-  protected readonly search = signal('');
+  protected readonly indexFilter = linkedSignal(() => parseIndex(this.index()));
+  protected readonly search = linkedSignal(() => this.q() ?? '');
   protected readonly showFiltered = signal(false);
   protected readonly focus = signal<Focus | undefined>(undefined);
   protected readonly sort = signal<Sort>({ active: 'rank', direction: 'asc' });
@@ -259,7 +287,7 @@ export class RankingPage {
     if (!ranking) {
       return [];
     }
-    const index = this.index();
+    const index = this.indexFilter();
     const needle = this.search().trim().toLowerCase();
     const focus = this.focus();
     const matches = ranking.rows.filter(
@@ -284,6 +312,29 @@ export class RankingPage {
 
   constructor() {
     effect(() => saveColumns(this.selected()));
+    // F23: Filter in die Adresse, ohne neuen Eintrag im Verlauf; „← Ranking“ im Titel-Detail
+    // kommt hierher zurück
+    effect(() => {
+      // Die Suche ungekürzt: Sonst nähme die Adresse beim Tippen das Leerzeichen zurück
+      const queryParams = {
+        index: this.indexFilter() === 'all' ? null : this.indexFilter(),
+        q: this.search() || null,
+      };
+      const id = this.scoringRunId();
+      untracked(() => {
+        void this.router.navigate([], {
+          queryParams,
+          queryParamsHandling: 'merge',
+          replaceUrl: true,
+        });
+        this.rankingLink.remember({
+          path: id === undefined ? '/ranking' : `/ranking/${id}`,
+          queryParams: Object.fromEntries(
+            Object.entries(queryParams).filter(([, value]) => value !== null),
+          ),
+        });
+      });
+    });
   }
 
   /** Tooltip eines sortierbaren Spaltenkopfs: was die Spalte zeigt, dazu der Hinweis aufs Sortieren */
@@ -309,7 +360,7 @@ export class RankingPage {
   }
 
   protected resetFilter(): void {
-    this.index.set('all');
+    this.indexFilter.set('all');
     this.search.set('');
     this.focus.set(undefined);
   }

@@ -94,7 +94,7 @@
             @if (run.scored_count === null) {
               –
             } @else {
-              <span tabindex="0" [matTooltip]="failedTip(run)"
+              <span tabindex="0" [matTooltip]="countsTip(run)"
                 >{{ run.scored_count }}/{{ run.universe_size ?? '–' }}</span
               >
             }

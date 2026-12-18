@@ -15,15 +15,13 @@ import { MatTableModule } from '@angular/material/table';
 import { MatTooltipModule } from '@angular/material/tooltip';
 import { RouterLink } from '@angular/router';
 
-import {
-  getInstrumentResource,
-  getValueHistoryResource,
-  latestRankingResource,
-} from '../api/@angular/common.gen';
+import { getInstrumentResource, getValueHistoryResource } from '../api/@angular/common.gen';
 import type { Snapshot } from '../api/types.gen';
 import { DayPipe, MrdPipe, NumPipe, OrDashPipe, PctPipe, SectorPipe, DAY } from '../shared/format';
 import { CONTROLS } from '../shared/glossary/controls';
 import { ENTRIES, FIELD_FACTOR, TermKey, termTip, TipParams } from '../shared/glossary/glossary';
+import { LatestRanking } from '../shared/latest-ranking';
+import { RankingLink } from '../shared/ranking-link';
 import { loaded, loadError } from '../shared/resource';
 import { BackLink } from '../shared/ui/back-link';
 import { AppIcon } from '../shared/ui/icon';
@@ -140,11 +138,13 @@ export class InstrumentPage {
   private readonly snackBar = inject(MatSnackBar);
   private readonly locale = inject(LOCALE_ID);
   protected readonly controls = CONTROLS;
+  /** F23: „← Ranking“ führt zum zuletzt gezeigten Ranking mit seinen Filtern */
+  protected readonly back = inject(RankingLink).target;
   protected readonly groups = { VALUATION, VALUATION_INFO, QUALITY, MARKET };
 
   private readonly resource = getInstrumentResource(() => ({ path: { symbol: this.symbol() } }));
-  // Gewichte und Schwellen des jüngsten Bewertungslaufs für Karten und Tooltips
-  private readonly ranking = latestRankingResource(() => ({}));
+  // Gewichte und Schwellen des jüngsten Bewertungslaufs für Karten und Tooltips; F36: geteilt
+  private readonly ranking = inject(LatestRanking).use();
 
   // F3.2b: Wertlinie und Renditezerlegung, per Request/Reply von market-data gerechnet
   private readonly values = getValueHistoryResource(() => ({ path: { symbol: this.symbol() } }));

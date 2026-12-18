@@ -3,10 +3,10 @@ import { MatFormFieldModule } from '@angular/material/form-field';
 import { MatInputModule } from '@angular/material/input';
 import { MatTooltipModule } from '@angular/material/tooltip';
 
-import { latestRankingResource } from '../api/@angular/common.gen';
 import { TipParams } from '../shared/glossary/glossary';
 import { GlossaryStore } from '../shared/glossary/glossary.store';
 import { PctPipe } from '../shared/format';
+import { LatestRanking } from '../shared/latest-ranking';
 import { loaded } from '../shared/resource';
 import { FORM_FIELD_DEFAULTS } from '../shared/ui/form-field';
 import { AppIcon } from '../shared/ui/icon';
@@ -27,7 +27,8 @@ import { PageHeader } from '../shared/ui/page-header';
 })
 export class GlossaryPage {
   private readonly glossary = inject(GlossaryStore);
-  private readonly ranking = latestRankingResource(() => ({}));
+  // F36: dasselbe jüngste Ranking wie Ranking und Titel-Detail, ohne eigene Anfrage
+  private readonly ranking = inject(LatestRanking).use();
 
   protected readonly params = computed<TipParams>(() => {
     const ranking = loaded(this.ranking);

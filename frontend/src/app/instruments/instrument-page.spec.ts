@@ -6,6 +6,7 @@ import { MatTooltip } from '@angular/material/tooltip';
 import { By } from '@angular/platform-browser';
 import { vi } from 'vitest';
 
+import { RankingLink } from '../shared/ranking-link';
 import { apiTestingProviders, query, respond, text } from '../testing/api';
 import { FACTORS, INSTRUMENT, RANKING, VALUE_HISTORY } from '../testing/fixtures';
 import {
@@ -249,6 +250,23 @@ describe('InstrumentPage', () => {
     );
     // Der Rest der Seite bleibt
     expect(plain(query(fixture, '[data-card="rank"]')[0])).toContain('1 von 84');
+  });
+
+  it('leads back to the ranking with its filters (F23)', async () => {
+    const fixture = render('ALV.DE');
+    TestBed.inject(RankingLink).remember({
+      path: '/ranking/7',
+      queryParams: { index: 'DAX', q: 'alli' },
+    });
+    await respond(fixture, URL, INSTRUMENT);
+    const link = query<HTMLAnchorElement>(fixture, 'app-back-link a')[0];
+    expect(link.getAttribute('href')).toBe('/ranking/7?index=DAX&q=alli');
+    expect(link.textContent?.trim()).toBe('← Ranking');
+  });
+
+  it('leads back to the latest ranking without a visit', async () => {
+    const link = query<HTMLAnchorElement>(await loaded(), 'app-back-link a')[0];
+    expect(link.getAttribute('href')).toBe('/ranking');
   });
 
   it('says when the title does not exist', async () => {

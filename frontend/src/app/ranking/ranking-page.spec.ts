@@ -1,11 +1,16 @@
 // Ranking-Ansicht (P3.7, neu gestaltet mit Track G, G4): Kennzahlkarten, Filter, Spaltenwahl,
 // Sortierung, Hinweise mit Tooltip, leere und fehlerhafte Antworten.
+import { HttpTestingController } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MAT_FORM_FIELD_DEFAULT_OPTIONS } from '@angular/material/form-field';
 import { MatTooltip } from '@angular/material/tooltip';
 import { By } from '@angular/platform-browser';
+import { Router } from '@angular/router';
 import { Dispatcher } from '@ngrx/signals/events';
+import { vi } from 'vitest';
 
+import { LatestRanking } from '../shared/latest-ranking';
+import { RankingLink } from '../shared/ranking-link';
 import { serverEvents } from '../shared/realtime/realtime.events';
 import { apiTestingProviders, query, respond, text } from '../testing/api';
 import { FACTORS, RANKING } from '../testing/fixtures';
@@ -21,18 +26,28 @@ const FACTORS_URL = '/api/v1/scoring/factors';
 
 type Fixture = ComponentFixture<RankingPage>;
 
-async function render(id?: number): Promise<Fixture> {
+/** Die Standardspalten der Spaltenwahl */
+const DEFAULTS = ['sector', 'value_score', 'quality_score', 'market_cap'];
+
+async function render(id?: number, query: { index?: string; q?: string } = {}): Promise<Fixture> {
   TestBed.configureTestingModule({ providers: apiTestingProviders() });
   const fixture = TestBed.createComponent(RankingPage);
   if (id !== undefined) {
     fixture.componentRef.setInput('scoringRunId', String(id));
   }
+  // F23: Query-Parameter kommen wie in der App über die Eingänge (withComponentInputBinding)
+  if (query.index !== undefined) {
+    fixture.componentRef.setInput('index', query.index);
+  }
+  if (query.q !== undefined) {
+    fixture.componentRef.setInput('q', query.q);
+  }
   return fixture;
 }
 
 /** Das jüngste Ranking samt Faktortexten (die Spaltenköpfe erklären die Faktoren). */
-async function loaded(): Promise<Fixture> {
-  const fixture = await render();
+async function loaded(query: { index?: string; q?: string } = {}): Promise<Fixture> {
+  const fixture = await render(undefined, query);
   await respond(fixture, LATEST, RANKING);
   await respond(fixture, FACTORS_URL, FACTORS);
   return fixture;
@@ -177,6 +192,52 @@ describe('RankingPage', () => {
     expect(symbols(fixture)).toEqual(['ALV.DE', 'PAH3.DE', 'FNTN.DE', 'DBK.DE']);
   });
 
+  it('explains the search field in a tooltip (F22)', async () => {
+    const fixture = await loaded();
+    const field = query(fixture, 'mat-form-field.search')[0];
+    expect(tooltip(fixture, field)).toContain('im Namen und im Symbol');
+  });
+
+  it('takes index and search from the address (F23)', async () => {
+    const fixture = await loaded({ index: 'MDAX', q: 'fn' });
+    expect(symbols(fixture)).toEqual(['FNTN.DE']);
+    expect(query<HTMLInputElement>(fixture, 'input[name="search"]')[0].value).toBe('fn');
+  });
+
+  it('ignores an unknown index in the address', async () => {
+    const fixture = await loaded({ index: 'SDAX' });
+    expect(symbols(fixture)).toEqual(['ALV.DE', 'PAH3.DE', 'FNTN.DE', 'DBK.DE']);
+  });
+
+  it('writes index and search into the address and remembers them for the way back (F23)', async () => {
+    const fixture = await loaded();
+    const navigate = vi.spyOn(TestBed.inject(Router), 'navigate').mockResolvedValue(true);
+    const mdax = query(fixture, 'mat-button-toggle button').find((b) =>
+      b.textContent?.includes('MDAX'),
+    );
+    await click(fixture, mdax);
+    const search = query<HTMLInputElement>(fixture, 'input[name="search"]')[0];
+    search.value = 'Deutsche ';
+    search.dispatchEvent(new Event('input'));
+    await fixture.whenStable();
+    expect(navigate).toHaveBeenLastCalledWith([], {
+      queryParams: { index: 'MDAX', q: 'Deutsche ' },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+    expect(TestBed.inject(RankingLink).target()).toEqual({
+      path: '/ranking',
+      queryParams: { index: 'MDAX', q: 'Deutsche ' },
+    });
+    await click(fixture, query(fixture, 'button[data-action="reset"]')[0]);
+    expect(navigate).toHaveBeenLastCalledWith([], {
+      queryParams: { index: null, q: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: true,
+    });
+    expect(TestBed.inject(RankingLink).target().queryParams).toEqual({});
+  });
+
   it('shows titles below the size filter on demand, at the end, with a badge', async () => {
     const fixture = await loaded();
     await click(fixture, query(fixture, 'mat-slide-toggle button')[0]);
@@ -212,6 +273,34 @@ describe('RankingPage', () => {
     expect(headers()).toContain('roic');
     expect(plain(fixture, query(fixture, 'tr[data-symbol="ALV.DE"]')[0])).toContain('12,3 %');
     expect(JSON.parse(localStorage.getItem(COLUMNS_KEY) ?? '[]')).toContain('roic');
+  });
+
+  it('puts added factors next to their partial score (F37)', async () => {
+    localStorage.setItem(COLUMNS_KEY, JSON.stringify([...DEFAULTS, 'roic', 'ev_ebit']));
+    const fixture = await loaded();
+    const headers = query(fixture, 'th').map((th) => th.className.match(/mat-column-(\S+)/)?.[1]);
+    expect(headers).toEqual([
+      'rank',
+      'title',
+      'sector',
+      'composite_score',
+      'value_score',
+      'ev_ebit',
+      'quality_score',
+      'roic',
+      'hint',
+      'market_cap',
+    ]);
+  });
+
+  it('keeps the column widths apart from the rows shown (F37)', async () => {
+    localStorage.setItem(COLUMNS_KEY, JSON.stringify([...DEFAULTS, 'roic']));
+    const fixture = await loaded();
+    // jede Spalte außer dem Titel mit fester Breite, der Titel nimmt den Rest
+    for (const th of query(fixture, 'th:not(.mat-column-title)')) {
+      expect(getComputedStyle(th).width, th.className).not.toMatch(/^(auto)?$/);
+    }
+    expect(query(fixture, 'td.mat-column-roic')[0].classList).toContain('factor');
   });
 
   it('offers the balance sheet quality factors as columns (F2.1)', async () => {
@@ -251,6 +340,29 @@ describe('RankingPage', () => {
 
   it('does not call the current scoring run old', async () => {
     expect(text(await loaded())).not.toContain('nicht der aktuelle');
+  });
+
+  it('says when a scoring run does not exist and links to the current one (F09)', async () => {
+    const fixture = await render(999);
+    await respond(fixture, '/api/v1/ranking/999', { detail: 'Bewertungslauf nicht gefunden' }, 404);
+    await respond(fixture, LATEST, RANKING);
+    const alert = query(fixture, '[data-state="unknown-run"]')[0];
+    expect(alert.getAttribute('role')).toBe('alert');
+    expect(plain(fixture, alert)).toContain('Bewertungslauf #999 gibt es nicht.');
+    expect(text(fixture)).not.toContain('Noch kein Bewertungslauf');
+    const link = query<HTMLAnchorElement>(fixture, 'a[data-action="latest"]')[0];
+    expect(link.getAttribute('href')).toBe('/ranking');
+    expect(controlsWithoutTooltip(fixture)).toEqual([]);
+  });
+
+  it('loads the latest ranking once for every view (F36)', async () => {
+    const fixture = await loaded();
+    // eine zweite Ansicht mit dem jüngsten Ranking fragt nicht noch einmal
+    TestBed.inject(LatestRanking).use();
+    TestBed.createComponent(RankingPage);
+    TestBed.tick();
+    TestBed.inject(HttpTestingController).expectNone(LATEST);
+    expect(symbols(fixture).length).toBeGreaterThan(0);
   });
 
   it('says when there is no scoring run yet', async () => {

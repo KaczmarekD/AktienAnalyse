@@ -79,15 +79,19 @@
   <div class="cluster filters">
     <mat-button-toggle-group
       aria-label="Index"
-      [value]="index()"
-      (change)="index.set($event.value)"
+      [value]="indexFilter()"
+      (change)="indexFilter.set($event.value)"
     >
       <mat-button-toggle value="all" [matTooltip]="controls['ranking.all']">Alle</mat-button-toggle>
       <mat-button-toggle value="DAX" [matTooltip]="glossary.tip('DAX')">DAX</mat-button-toggle>
       <mat-button-toggle value="MDAX" [matTooltip]="glossary.tip('MDAX')">MDAX</mat-button-toggle>
     </mat-button-toggle-group>
 
-    <mat-form-field class="search" subscriptSizing="dynamic">
+    <mat-form-field
+      class="search"
+      subscriptSizing="dynamic"
+      [matTooltip]="controls['ranking.search']"
+    >
       <app-icon matPrefix name="search" />
       <mat-label>Name oder Symbol</mat-label>
       <input matInput type="search" name="search" [value]="search()" (input)="onSearch($event)" />
@@ -271,13 +275,13 @@
             *matHeaderCellDef
             mat-sort-header
             arrowPosition="before"
-            class="num"
+            class="num factor"
             [start]="start(column.key)"
             [matTooltip]="headTip(column.term)"
           >
             {{ glossary.label(column.term) }}
           </th>
-          <td mat-cell *matCellDef="let row" class="num">
+          <td mat-cell *matCellDef="let row" class="num factor">
             @switch (column.format) {
               @case ('pct') {
                 {{ factorValue(row, column.key) | pct }}
@@ -318,6 +322,18 @@
     Was bedeuten die Spalten? <a routerLink="/glossary">Begriffe</a>. Scores sind Perzentile: 1 ist
     das Beste, 0,5 die Mitte.
   </p>
+} @else if (unknownRun(); as id) {
+  <div class="notice notice--error" role="alert" data-state="unknown-run">
+    <app-icon name="error" />
+    <span class="grow">Bewertungslauf #{{ id }} gibt es nicht.</span>
+    <a
+      matButton="outlined"
+      routerLink="/ranking"
+      data-action="latest"
+      [matTooltip]="controls['ranking.toLatest']"
+      >Zum aktuellen Ranking</a
+    >
+  </div>
 } @else {
   <app-state [error]="error()" loading="Lade das Ranking …" />
 }

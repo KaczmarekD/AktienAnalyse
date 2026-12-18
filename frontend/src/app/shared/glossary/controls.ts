@@ -32,10 +32,14 @@ export const CONTROLS = {
   'ranking.columns': 'Weitere Faktoren ein- oder ausblenden.',
   'ranking.toLatest': 'Wechselt zum jüngsten Bewertungslauf.',
   'ranking.resetFilter': 'Index auf „Alle“, Suche leeren.',
+  'ranking.search':
+    'Sucht im Namen und im Symbol, z. B. „Allianz“ oder „ALV“. Filter und Suche stehen in der Adresse.',
   'instrument.copyIsin': 'ISIN in die Zwischenablage kopieren.',
   'runs.start':
     'Startet einen Lauf mit den Optionen, die du im nächsten Schritt wählst. Es läuft immer nur einer.',
   'runs.startBlocked': (n: number) => `Es läuft schon ein Lauf (#${n}). Es läuft immer nur einer.`,
+  'start.mail':
+    'Verschicken oder nur speichern. Gespeichert wird die Mail immer, sie steht danach im Lauf.',
   'start.send': 'Die Mail mit dem Ranking geht an den eingestellten Empfänger.',
   'start.dry': 'Die Mail wird erstellt und gespeichert, aber nicht verschickt.',
   'start.force':

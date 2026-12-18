@@ -20,7 +20,7 @@ import { RunStatus } from '../shared/ui/run-status';
 import { AppSection } from '../shared/ui/section';
 import { AppState } from '../shared/ui/state';
 import { Term } from '../shared/ui/term';
-import { scoredText } from './run-text';
+import { scoredText, unscoredCount } from './run-text';
 import { StartRunDialog } from './start-run-dialog';
 
 /**
@@ -117,9 +117,14 @@ export class RunsPage {
       });
   }
 
-  protected failedTip(run: RunSummary): string {
-    return run.failed_count
+  /** Tooltip an „88/90“: gescheiterte Abrufe und Titel ohne Composite getrennt (F03). */
+  protected countsTip(run: RunSummary): string {
+    const fetched = run.failed_count
       ? `${run.failed_count} Titel ließen sich nicht abrufen.`
       : 'Alle Titel ließen sich abrufen.';
+    const unscored = unscoredCount(run);
+    return unscored
+      ? `${fetched} ${unscored} davon ohne Composite: Ein Teilscore fehlt, etwa Quality bei Banken, oder der Titel liegt unter der Größenschwelle.`
+      : fetched;
   }
 }

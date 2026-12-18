@@ -34,7 +34,14 @@ type Mail = 'send' | 'dry';
     <h2 mat-dialog-title>Lauf starten</h2>
     <mat-dialog-content>
       <div class="field">
-        <span id="start-mail" class="label">Mail</span>
+        <span
+          id="start-mail"
+          class="label"
+          data-label="mail"
+          tabindex="0"
+          [matTooltip]="controls['start.mail']"
+          >Mail</span
+        >
         <mat-radio-group
           aria-labelledby="start-mail"
           [value]="mail()"
@@ -58,6 +65,12 @@ type Mail = 'send' | 'dry';
         >
         <app-info-tip label="Was heißt Daten neu abrufen?" [text]="controls['start.force']" />
       </div>
+      <!-- F35 (UI-Sichtung 12/2026): Die Dauer steht sichtbar, nicht nur im Tooltip -->
+      <p class="hint duration" data-duration>
+        Dauer: rund 5 bis 15 Minuten, fast alles ist der Abruf bei Yahoo. Gab es heute schon einen
+        Abruf, nimmt der Lauf ihn und ist in etwa einer Minute fertig, außer mit „Daten neu
+        abrufen“.
+      </p>
       <app-notice [notice]="notice()" />
     </mat-dialog-content>
     <mat-dialog-actions align="end">
@@ -106,6 +119,10 @@ type Mail = 'send' | 'dry';
       display: flex;
       align-items: center;
       margin-top: var(--va-space-sm);
+    }
+
+    .duration {
+      margin: var(--va-space-md) 0 0;
     }
 
     app-notice {

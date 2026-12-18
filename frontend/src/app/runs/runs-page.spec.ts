@@ -92,7 +92,14 @@ describe('RunsPage', () => {
   it('lists runs with start, duration, status, counts, kind and marks', async () => {
     const fixture = render();
     await respond(fixture, RUNS, [
-      run({ id: 2, dry_run: true, force_refresh: true, status: 'success', scored_count: 90 }),
+      run({
+        id: 2,
+        dry_run: true,
+        force_refresh: true,
+        status: 'success',
+        scored_count: 90,
+        failed_count: 0,
+      }),
       run({ id: 1 }),
     ]);
     const rows = query(fixture, 'tr[data-run]');
@@ -102,7 +109,7 @@ describe('RunsPage', () => {
     expect(rows[0].textContent).toContain('erfolgreich');
     const older = (rows[1].textContent ?? '').replace(/\s+/g, ' ');
     expect(older).toContain('teilweise');
-    expect(older).toContain('88/90');
+    expect(older).toContain('87/90');
     expect(older).toContain('30.10.2026');
     expect(older).toContain('5 min');
     expect(older).toContain('Abruf und Bewertung');
@@ -130,7 +137,7 @@ describe('RunsPage', () => {
     );
     expect(card).toContain('#2');
     expect(card).toContain('teilweise');
-    expect(card).toContain('88 von 90 bewertet, 2 fehlgeschlagen');
+    expect(card).toContain('87 von 90 bewertet, 2 ohne Composite, 1 fehlgeschlagen');
     const link = query<HTMLAnchorElement>(
       fixture,
       '[data-card="last-run"] a[data-action="ranking"]',
@@ -228,6 +235,9 @@ describe('RunsPage', () => {
     await openStart(fixture);
     expect(dialog()?.textContent).toContain('Lauf starten');
     expect(inDialog<HTMLInputElement>('[data-option="send"] input')?.checked).toBe(true);
+    // F35: die Dauer sichtbar, der Tooltip am Feld „Mail“
+    expect(inDialog('[data-duration]')?.textContent).toContain('5 bis 15 Minuten');
+    expect(inDialog('[data-label="mail"]')?.classList).toContain('mat-mdc-tooltip-trigger');
 
     const request = await confirm(fixture);
     expect(request.request.body).toEqual({ force_refresh: false, dry_run: false, notify: true });
