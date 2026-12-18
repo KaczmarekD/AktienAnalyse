@@ -93,11 +93,15 @@ def display_name(security: SecurityInfo | None, score: Score | None) -> str | No
     Fuer einen Titel des Rankings (``reference`` ``universe``) der Name aus dem Ranking: So heisst
     er auch dort und im Titel-Detail, kurz und ohne Gattung („SAP“ statt „SAP SE Inhaber-Aktien
     o.N.“). Sonst der Name der Stammdaten (ESMA FIRDS, ohne Eintrag dort OpenFIGI): Fuer Titel
-    ausserhalb von DAX/MDAX ist er die einzige gepflegte Quelle. Ohne beides keiner.
+    ausserhalb von DAX/MDAX ist er die einzige gepflegte Quelle. Ohne Stammdaten zuletzt der Name,
+    den der Score mitbringt, sonst keiner. Auch die Depotberichte nennen so (F06).
     """
-    if score is not None and score.reference == "universe" and score.name and score.name.strip():
-        return score.name.strip()
-    return security.name if security is not None else None
+    scored = score.name.strip() if score is not None and score.name else ""
+    if score is not None and score.reference == "universe" and scored:
+        return scored
+    if security is not None and security.name:
+        return security.name
+    return scored or None
 
 
 def score_reason(value: float | None, quality: float | None) -> str | None:

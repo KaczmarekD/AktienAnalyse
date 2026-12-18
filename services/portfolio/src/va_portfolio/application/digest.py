@@ -41,7 +41,7 @@ from ..domain.digest import (
     score_changes,
 )
 from ..domain.hints import HINT_CATALOG
-from ..domain.valuation import value_depot
+from ..domain.valuation import display_name, value_depot
 from .analysis import analysis_input, securities
 
 if TYPE_CHECKING:
@@ -54,7 +54,7 @@ if TYPE_CHECKING:
 
     from ..domain.depots import Depot
     from ..domain.hints import TrackedHint
-    from ..domain.valuation import Market, PositionValue, Score, SecurityInfo
+    from ..domain.valuation import Market, PositionValue
     from .depots import DepotStore
     from .market import MarketReader
 
@@ -67,17 +67,6 @@ class NoDepots(LookupError):
 
 def _utcnow() -> datetime:
     return datetime.now(UTC)
-
-
-def _display_name(security: SecurityInfo | None, score: Score | None) -> str | None:
-    """F06/F27: ein Titel aus DAX/MDAX heisst wie im Ranking, sonst wie in den Stammdaten.
-    Dieselbe Regel wie ``display_name`` der Depot-Befunde (F27); wer zuletzt auf ``main``
-    kommt, nimmt deren Funktion."""
-    if score is not None and score.reference == "universe" and score.name:
-        return score.name
-    if security is not None and security.name:
-        return security.name
-    return score.name if score is not None else None
 
 
 def _position(position: PositionValue) -> DigestPositionV1:
@@ -235,7 +224,7 @@ class DigestBuilder:
         names: dict[str, str] = {}
         for isin in sorted(isins):
             source = market if extra is None or isin not in unknown else extra
-            name = _display_name(source.securities.get(isin), source.scores.get(isin))
+            name = display_name(source.securities.get(isin), source.scores.get(isin))
             if name:
                 names[isin] = name
         return names

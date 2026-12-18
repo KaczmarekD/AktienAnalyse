@@ -237,3 +237,10 @@ class TestDisplayName:
     def test_without_master_data_only_the_ranking_name(self):
         assert display_name(None, self._score("universe", "SAP")) == "SAP"
         assert display_name(None, None) is None
+
+    def test_without_master_data_the_name_of_the_score(self):
+        """Wie bisher im Bericht (F06): zuletzt der Name, den der Score mitbringt."""
+        assert display_name(None, self._score("below_size_filter", "SAP")) == "SAP"
+        empty = SecurityInfo(SAP, "", "equity", "EUR")
+        assert display_name(empty, self._score("outside", "SAP")) == "SAP"
+        assert display_name(empty, None) is None
