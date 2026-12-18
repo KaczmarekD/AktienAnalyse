@@ -1,7 +1,9 @@
 """Eigenes Konto und Nutzerverwaltung ueber die API (D1.4, NUT-11, Rollen).
 
 - ``/me/*``: Passwort und Anzeigename aendern, Sitzungen sehen und ueberall abmelden.
-- ``/admin/users``: Nutzer anlegen, deaktivieren, aktivieren, Einmal-Passwort setzen.
+- ``/admin/users``: Nutzer anlegen, deaktivieren, aktivieren, Einmal-Passwort setzen; seit S04
+  die Sperre nach Fehlversuchen sehen und aufheben.
+- Seit S09 einzelne eigene Sitzungen beenden, mit der Adresse bei der Anmeldung.
 - Beides nur mit echter Sitzung, auch im Uebergang ohne Sitzungspflicht (``auth_required=false``):
   Dort gilt sonst jeder im LAN als Admin und koennte das Passwort des echten Admins zuruecksetzen.
 - Ein Einmal-Passwort muss vor allem anderen ersetzt werden (``must_change``).
@@ -19,7 +21,7 @@ import pytest
 from fastapi.testclient import TestClient
 from pydantic import SecretStr
 
-from va_web_api.identity.domain import PasswordHasher
+from va_web_api.identity.domain import PasswordHasher, session_key, token_hash
 from va_web_api.identity.memory import MemoryIdentityStore
 from va_web_api.identity.service import IdentityService
 from va_web_api.main import create_app
@@ -77,9 +79,18 @@ def closed() -> Closed:
     return Closed()
 
 
-def _client(identity, closed, settings: WebApiSettings = SETTINGS, user_agent: str = "Browser A"):
+def _client(
+    identity,
+    closed,
+    settings: WebApiSettings = SETTINGS,
+    user_agent: str = "Browser A",
+    peer: str = "testclient",
+):
     client = TestClient(
-        create_app(settings), base_url="https://testserver", headers={"User-Agent": user_agent}
+        create_app(settings),
+        base_url="https://testserver",
+        headers={"User-Agent": user_agent},
+        client=(peer, 50000),
     )
     client.__enter__()
     client.app.state.identity = identity  # type: ignore[attr-defined]
@@ -98,6 +109,14 @@ def client(identity, closed):
 def second(identity, closed):
     """Ein zweiter Browser desselben Nutzers."""
     c = _client(identity, closed, user_agent="Browser B")
+    yield c
+    c.__exit__(None, None, None)
+
+
+@pytest.fixture
+def stranger(identity, closed):
+    """Jemand von einer anderen Adresse im LAN, der Passwoerter durchprobiert (S04)."""
+    c = _client(identity, closed, user_agent="Fremd", peer="10.0.0.66")
     yield c
     c.__exit__(None, None, None)
 
@@ -234,15 +253,18 @@ class TestEmailChange:
         assert envelope.data.link.startswith("https://testserver/confirm-email?token=")
         assert "token" not in response.text  # der Link steht nur in der Mail
 
-    def test_confirming_without_session_sets_the_address(self, client, second, store):
+    def test_confirming_without_session_sets_the_address(self, client, second, store, clock):
         _login(client, username="dennis")
+        assert client.get("/api/v1/me").json()["email_confirmed_at"] is None  # vom Admin
         self._change(client)
         token = self._token(store)
+        clock.now += timedelta(minutes=3)
         # Der Link kann in einem anderen Browser ohne Sitzung geoeffnet werden
         response = second.post("/api/v1/auth/confirm-email", json={"token": token})
         assert response.status_code == 204
         me = client.get("/api/v1/me").json()
         assert (me["email"], me["pending_email"]) == ("neu@example.com", None)
+        assert datetime.fromisoformat(me["email_confirmed_at"]) == clock.now  # F28
 
     def test_a_link_works_once(self, client, second, store):
         _login(client, username="dennis")
@@ -340,7 +362,11 @@ class TestSessions:
             "expires_at",
             "user_agent",
             "current",
+            "key",
+            "ip",
         }
+        assert sessions[0]["ip"] == "testclient"
+        assert len({s["key"] for s in sessions}) == 2
 
     def test_ended_and_foreign_sessions_are_not_listed(self, client, second, identity):
         _login(client)
@@ -357,6 +383,53 @@ class TestSessions:
         assert client.get("/api/v1/me").status_code == 401
         assert second.get("/api/v1/me").status_code == 401
         assert len(closed.sessions) == 2
+
+    def test_the_key_is_neither_the_token_nor_its_hash(self, client):
+        _login(client)
+        [session] = client.get("/api/v1/me/sessions").json()
+        token = client.cookies[COOKIE]
+        assert session["key"] == session_key(token_hash(token))
+        assert session["key"] not in token
+        assert session["key"] not in token_hash(token)
+
+    def test_end_another_session(self, client, second, closed):
+        """S09: etwa ein vergessenes Geraet; diese Sitzung bleibt."""
+        _login(client)
+        _login(second)
+        other = next(s for s in client.get("/api/v1/me/sessions").json() if not s["current"])
+        response = client.post(f"/api/v1/me/sessions/{other['key']}/revoke", json={})
+        assert response.status_code == 204
+        assert "set-cookie" not in response.headers
+        assert second.get("/api/v1/me").status_code == 401
+        assert client.get("/api/v1/me").status_code == 200
+        assert closed.sessions == [token_hash(second.cookies[COOKIE])]
+        assert [s["current"] for s in client.get("/api/v1/me/sessions").json()] == [True]
+
+    def test_ending_this_session_removes_the_cookie(self, client):
+        _login(client)
+        [session] = client.get("/api/v1/me/sessions").json()
+        response = client.post(f"/api/v1/me/sessions/{session['key']}/revoke", json={})
+        assert response.status_code == 204
+        assert COOKIE in response.headers["set-cookie"]
+        assert client.get("/api/v1/me").status_code == 401
+
+    def test_a_foreign_or_ended_session_is_unknown(self, client, second):
+        _login(client)
+        _login(second, username="dennis")
+        foreign = session_key(token_hash(second.cookies[COOKIE]))
+        response = client.post(f"/api/v1/me/sessions/{foreign}/revoke", json={})
+        assert response.status_code == 404
+        assert second.get("/api/v1/me").status_code == 200
+        second.post("/api/v1/auth/logout", json={})
+        _login(second)  # anna im zweiten Browser, dann abgemeldet
+        ended = session_key(token_hash(second.cookies[COOKIE]))
+        second.post("/api/v1/auth/logout", json={})
+        assert client.post(f"/api/v1/me/sessions/{ended}/revoke", json={}).status_code == 404
+
+    @pytest.mark.parametrize("key", ["zz", "0123456789ABCDEF", "0" * 17])
+    def test_the_key_has_a_fixed_form(self, client, key):
+        _login(client)
+        assert client.post(f"/api/v1/me/sessions/{key}/revoke", json={}).status_code == 422
 
 
 class TestAdmin:
@@ -379,7 +452,9 @@ class TestAdmin:
             "active",
             "must_change_password",
             "created_at",
+            "locked_until",
         }
+        assert users[0]["locked_until"] is None
 
     def test_create_a_user_with_a_one_time_password(self, client, second):
         self._admin(client)
@@ -468,6 +543,69 @@ class TestAdmin:
     def test_a_user_is_not_an_admin(self, client):
         _login(client)
         assert client.get("/api/v1/admin/users").status_code == 403
+
+    def _lock_anna(self, stranger: TestClient) -> None:
+        for _ in range(5):
+            assert _login(stranger, password="Falsch-Falsch-Falsch-1") == 401
+
+    def test_a_locked_account_shows_until_when(self, client, stranger, clock):
+        """S04: Wer den Namen kennt, sperrt das Konto (NUT-06); der Admin sieht es."""
+        self._admin(client)
+        self._lock_anna(stranger)
+        anna = next(u for u in client.get("/api/v1/admin/users").json() if u["username"] == "anna")
+        until = datetime.fromisoformat(anna["locked_until"])
+        assert until == clock.now + timedelta(minutes=15)
+
+    def test_unlock_lets_the_owner_in_from_another_address(self, client, second, stranger, store):
+        self._admin(client)
+        self._lock_anna(stranger)
+        assert _login(second) == 429  # richtiges Passwort, andere Adresse
+        anna = _id(store, "anna")
+        assert client.post(f"/api/v1/admin/users/{anna}/unlock", json={}).status_code == 204
+        users = client.get("/api/v1/admin/users").json()
+        assert all(u["locked_until"] is None for u in users)
+        assert _login(second) == 204
+        assert store.login_events()[-2].reason == "unlocked"
+
+    def test_unlock_keeps_the_lock_of_the_address(self, client, stranger, store):
+        """Aufgehoben wird nur das Konto: Von der ratenden Adresse bleibt es 15 Minuten zu."""
+        self._admin(client)
+        self._lock_anna(stranger)
+        client.post(f"/api/v1/admin/users/{_id(store, 'anna')}/unlock", json={})
+        assert _login(stranger) == 429
+
+    def test_unlock_works_on_the_own_account(self, client, stranger, store):
+        """Eine bestehende Sitzung bleibt bei einer Sperre gueltig, auch die des Admins."""
+        self._admin(client)
+        for _ in range(5):
+            _login(stranger, username="dennis", password="Falsch-Falsch-Falsch-1")
+        dennis = _id(store, "dennis")
+        assert client.post(f"/api/v1/admin/users/{dennis}/unlock", json={}).status_code == 204
+
+    def test_unlock_an_unknown_account(self, client):
+        self._admin(client)
+        assert client.post("/api/v1/admin/users/4711/unlock", json={}).status_code == 404
+
+    def test_a_lock_is_logged_without_name_and_address(self, stranger, store, caplog):
+        with caplog.at_level("WARNING", logger="va_web_api.identity.service"):
+            self._lock_anna(stranger)
+        [record] = [r for r in caplog.records if "gesperrt" in r.getMessage()]
+        message = record.getMessage()
+        assert str(_id(store, "anna")) in message
+        assert "user" in message
+        assert "anna" not in message
+        assert "10.0.0.66" not in message
+
+    def test_unlock_is_logged_with_the_admin(self, client, stranger, store, caplog):
+        self._admin(client)
+        self._lock_anna(stranger)
+        with caplog.at_level("INFO", logger="va_web_api.identity.service"):
+            client.post(f"/api/v1/admin/users/{_id(store, 'anna')}/unlock", json={})
+        [record] = [r for r in caplog.records if "aufgehoben" in r.getMessage()]
+        message = record.getMessage()
+        assert f"Konto {_id(store, 'anna')}" in message
+        assert f"von Konto {_id(store, 'dennis')}" in message
+        assert "anna" not in message
 
     @pytest.mark.parametrize(
         "path", ["/api/v1/admin/users", "/api/v1/admin/users/2/reset-password"]

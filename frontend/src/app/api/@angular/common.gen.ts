@@ -137,6 +137,8 @@ import type {
   ResumeReportSubscriptionResponse,
   RevokeAllSessionsData,
   RevokeAllSessionsResponse,
+  RevokeSessionData,
+  RevokeSessionResponse,
   SaveHintParamsData,
   SaveHintParamsResponse,
   SaveHoldingsData,
@@ -157,6 +159,8 @@ import type {
   StartRunResponse,
   StartSyncData,
   StartSyncResponse,
+  UnlockUserData,
+  UnlockUserResponse,
   UpdateDepotData,
   UpdateDepotResponse,
   UpdateProfileData,
@@ -237,6 +241,22 @@ export const resetPasswordRequest = <ThrowOnError extends boolean = false>(
     responseStyle: 'data',
     method: 'POST',
     url: '/api/v1/admin/users/{user_id}/reset-password',
+    ...options,
+  });
+
+/**
+ * Unlock User
+ *
+ * Hebt die Sperre nach Fehlversuchen auf (S04), auch am eigenen Konto; die Sitzungen
+ * bleiben, wie sie sind.
+ */
+export const unlockUserRequest = <ThrowOnError extends boolean = false>(
+  options: Options<UnlockUserData, ThrowOnError>,
+): HttpRequest<UnlockUserResponse> =>
+  (options?.client ?? client).requestOptions<UnlockUserResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'POST',
+    url: '/api/v1/admin/users/{user_id}/unlock',
     ...options,
   });
 
@@ -1009,6 +1029,22 @@ export const revokeAllSessionsRequest = <ThrowOnError extends boolean = false>(
   });
 
 /**
+ * Revoke Session
+ *
+ * Beendet eine eigene Sitzung (S09), etwa auf einem anderen Geraet; trennt ihre
+ * WebSockets. Ist es diese, endet auch das Cookie.
+ */
+export const revokeSessionRequest = <ThrowOnError extends boolean = false>(
+  options: Options<RevokeSessionData, ThrowOnError>,
+): HttpRequest<RevokeSessionResponse> =>
+  (options?.client ?? client).requestOptions<RevokeSessionResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'POST',
+    url: '/api/v1/me/sessions/{session_key}/revoke',
+    ...options,
+  });
+
+/**
  * Latest Ranking
  *
  * Juengster Bewertungslauf ausser Rescores.
@@ -1438,6 +1474,20 @@ export const resetPasswordResource = <ThrowOnError extends boolean = false>(
   httpResource<ResetPasswordResponse>(() => {
     const opts = options ? options() : undefined;
     return opts ? resetPasswordRequest(opts) : undefined;
+  });
+
+/**
+ * Unlock User
+ *
+ * Hebt die Sperre nach Fehlversuchen auf (S04), auch am eigenen Konto; die Sitzungen
+ * bleiben, wie sie sind.
+ */
+export const unlockUserResource = <ThrowOnError extends boolean = false>(
+  options: () => Options<UnlockUserData, ThrowOnError> | undefined,
+) =>
+  httpResource<UnlockUserResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? unlockUserRequest(opts) : undefined;
   });
 
 /**
@@ -2106,6 +2156,20 @@ export const revokeAllSessionsResource = <ThrowOnError extends boolean = false>(
   httpResource<RevokeAllSessionsResponse>(() => {
     const opts = options ? options() : undefined;
     return opts ? revokeAllSessionsRequest(opts) : undefined;
+  });
+
+/**
+ * Revoke Session
+ *
+ * Beendet eine eigene Sitzung (S09), etwa auf einem anderen Geraet; trennt ihre
+ * WebSockets. Ist es diese, endet auch das Cookie.
+ */
+export const revokeSessionResource = <ThrowOnError extends boolean = false>(
+  options: () => Options<RevokeSessionData, ThrowOnError> | undefined,
+) =>
+  httpResource<RevokeSessionResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? revokeSessionRequest(opts) : undefined;
   });
 
 /**

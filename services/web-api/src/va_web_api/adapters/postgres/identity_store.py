@@ -16,7 +16,7 @@ from sqlalchemy.orm import Session as OrmSession
 from va_contracts import parse_envelope
 from va_platform.messaging import Outbox, drain_outbox
 
-from ...identity.domain import FAILURE_REASONS, Failures
+from ...identity.domain import FAILURE_REASONS, UNLOCKED, Failures
 from ...identity.ports import EmailConfirmationRecord, SessionRecord, UserExists, UserRecord
 from .identity_models import (
     EmailConfirmation,
@@ -40,12 +40,12 @@ if TYPE_CHECKING:
 
 _USER = """
 SELECT a.id, a.username, a.role, a.created_at,
-       p.display_name, p.email,
+       p.display_name, p.email, p.email_confirmed_at,
        COALESCE(s.status, 'active') = 'active' AS active,
        c.hash AS password_hash, COALESCE(c.must_change, false) AS must_change
 FROM identity.user_account a
 LEFT JOIN LATERAL (
-    SELECT display_name, email FROM identity.user_profile_version
+    SELECT display_name, email, email_confirmed_at FROM identity.user_profile_version
     WHERE user_id = a.id ORDER BY id DESC LIMIT 1
 ) p ON true
 LEFT JOIN LATERAL (
@@ -69,12 +69,14 @@ LEFT JOIN LATERAL (
 ) p ON true
 """
 
-# "Seit dem letzten Erfolg" nach Einfuegereihenfolge (id), nicht nach Zeit: gleiche Zeitstempel
-_FAILURES = """
-WITH last_user_ok AS (
+# "Seit dem letzten Erfolg" nach Einfuegereihenfolge (id), nicht nach Zeit: gleiche Zeitstempel.
+# Je Konto auch seit dem letzten Aufheben der Sperre durch einen Admin (S04)
+_LAST_USER_OK = """
     SELECT COALESCE(max(id), 0) AS id FROM identity.login_event
-    WHERE username = :username AND ok AND at <= :now
-), last_ip_ok AS (
+    WHERE username = :username AND (ok OR reason = :unlocked) AND at <= :now
+"""
+_FAILURES = f"""
+WITH last_user_ok AS ({_LAST_USER_OK}), last_ip_ok AS (
     SELECT COALESCE(max(id), 0) AS id FROM identity.login_event
     WHERE ip = CAST(:ip AS text) AND ok AND at <= :now
 )
@@ -88,8 +90,16 @@ SELECT
        AND e.id > l.id AND e.at >= :since AND e.at <= :now) AS by_ip
 """
 
+_FAILURE_TIMES = f"""
+WITH last_user_ok AS ({_LAST_USER_OK})
+SELECT e.at FROM identity.login_event e, last_user_ok l
+WHERE e.username = :username AND NOT e.ok AND e.reason = ANY(:reasons)
+  AND e.id > l.id AND e.at >= :since AND e.at <= :now
+ORDER BY e.id
+"""
+
 _SESSIONS = """
-SELECT s.id_hash, s.user_id, s.created_at, s.expires_at, s.user_agent,
+SELECT s.id_hash, s.user_id, s.created_at, s.expires_at, s.user_agent, s.ip,
        GREATEST(s.created_at, (SELECT max(seen_at) FROM identity.session_seen v
                                WHERE v.id_hash = s.id_hash)) AS last_seen,
        EXISTS (SELECT 1 FROM identity.session_revocation r WHERE r.id_hash = s.id_hash) AS revoked
@@ -221,6 +231,7 @@ def _user(row: Row | None) -> UserRecord | None:
         password_hash=row.password_hash,
         must_change=bool(row.must_change),
         created_at=row.created_at,
+        email_confirmed_at=row.email_confirmed_at,
     )
 
 
@@ -233,6 +244,7 @@ def _session(row: Row) -> SessionRecord:
         last_seen=row.last_seen,
         revoked=bool(row.revoked),
         user_agent=row.user_agent,
+        ip=None if row.ip is None else str(row.ip),
     )
 
 
@@ -342,9 +354,24 @@ class PostgresIdentityStore:
                     "since": since,
                     "now": now,
                     "reasons": list(FAILURE_REASONS),
+                    "unlocked": UNLOCKED,
                 },
             ).one()
         return Failures(by_user=int(row.by_user), by_ip=int(row.by_ip))
+
+    def failure_times(self, *, username: str, since: datetime, now: datetime) -> list[datetime]:
+        with self._engine.connect() as conn:
+            rows = conn.execute(
+                text(_FAILURE_TIMES),
+                {
+                    "username": username,
+                    "since": since,
+                    "now": now,
+                    "reasons": list(FAILURE_REASONS),
+                    "unlocked": UNLOCKED,
+                },
+            ).all()
+        return [row.at for row in rows]
 
     def create_session(
         self,

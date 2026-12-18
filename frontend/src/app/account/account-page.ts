@@ -14,11 +14,17 @@ import { MatTooltipModule } from '@angular/material/tooltip';
 import { Router, RouterLink } from '@angular/router';
 
 import { listSessionsResource } from '../api/@angular/common.gen';
-import { changePassword, exportData, revokeAllSessions, updateProfile } from '../api/sdk.gen';
-import type { ProfileUpdate } from '../api/types.gen';
-import { AuthStore } from '../shared/auth/auth.store';
+import {
+  changePassword,
+  exportData,
+  revokeAllSessions,
+  revokeSession,
+  updateProfile,
+} from '../api/sdk.gen';
+import type { ProfileUpdate, SessionInfo } from '../api/types.gen';
+import { AuthStore, SIGNED_OUT, SIGNED_OUT_EVERYWHERE } from '../shared/auth/auth.store';
 import { ACCOUNT_CONTROLS } from '../shared/auth/controls';
-import { DayTimePipe } from '../shared/format';
+import { DayPipe, DayTimePipe } from '../shared/format';
 import { keptValue, loadError } from '../shared/resource';
 import { FORM_FIELD_DEFAULTS, inputValue } from '../shared/ui/form-field';
 import { AppIcon } from '../shared/ui/icon';
@@ -71,7 +77,8 @@ function refused(status: number | undefined, error: unknown): string {
  * führt jeder Weg zuerst hierher; nach dem neuen Passwort geht es zum Ranking.
  *
  * Seit D1.6: Mail-Adresse (eine neue gilt erst nach dem Link aus der Mail, bis dahin „Bestätigung
- * ausstehend“, NUT-10) und „Meine Daten herunterladen“ (NUT-12).
+ * ausstehend“, NUT-10) und „Meine Daten herunterladen“ (NUT-12). Seit F28 steht dort, ob und wann
+ * die Adresse bestätigt ist; seit S09 beendet „Beenden“ eine einzelne Sitzung, mit ihrer Adresse.
  */
 @Component({
   selector: 'app-account-page',
@@ -79,6 +86,7 @@ function refused(status: number | undefined, error: unknown): string {
     AppIcon,
     AppSection,
     AppState,
+    DayPipe,
     DayTimePipe,
     MatButtonModule,
     MatFormFieldModule,
@@ -134,6 +142,7 @@ export class AccountPage {
     loadError(this.sessionsResource, 'Keine Sitzungen gefunden.'),
   );
   protected readonly revokeNotice = signal<Notice | undefined>(undefined);
+  protected readonly ending = signal(false);
 
   // Export
   protected readonly exporting = signal(false);
@@ -226,12 +235,37 @@ export class AccountPage {
 
   protected async revokeAll(): Promise<void> {
     this.revokeNotice.set(undefined);
-    const result = await revokeAllSessions();
-    if (result.response?.status !== 204) {
+    const done = await this.auth.leave(
+      async () => (await revokeAllSessions()).response?.status === 204,
+      SIGNED_OUT_EVERYWHERE,
+    );
+    if (!done) {
       this.revokeNotice.set({ text: 'Die Sitzungen konnten nicht beendet werden.', error: true });
+    }
+  }
+
+  /** S09: eine Sitzung beenden; die eigene meldet ab wie „Abmelden“. */
+  protected async end(session: SessionInfo): Promise<void> {
+    if (this.ending()) {
       return;
     }
-    this.auth.signedOut();
-    await this.router.navigateByUrl('/login');
+    this.revokeNotice.set(undefined);
+    const ended = async () =>
+      (await revokeSession({ path: { session_key: session.key } })).response?.status === 204;
+    if (session.current) {
+      if (!(await this.auth.leave(ended, SIGNED_OUT))) {
+        this.revokeNotice.set({ text: 'Die Sitzung konnte nicht beendet werden.', error: true });
+      }
+      return;
+    }
+    this.ending.set(true);
+    const done = await ended();
+    this.ending.set(false);
+    this.sessionsResource.reload();
+    this.revokeNotice.set(
+      done
+        ? { text: `Sitzung von ${device(session.user_agent)} beendet.` }
+        : { text: 'Die Sitzung konnte nicht beendet werden.', error: true },
+    );
   }
 }

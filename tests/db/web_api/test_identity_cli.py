@@ -83,3 +83,27 @@ def test_without_identity_database(monkeypatch, capsys):
     monkeypatch.delenv("WEB_API_IDENTITY_DATABASE_URL", raising=False)
     assert _run("create-user", "dennis", "--password-stdin") == 2
     assert "WEB_API_IDENTITY_DATABASE_URL" in capsys.readouterr().err
+
+
+def test_unlock_user(identity_url, engine, capsys):
+    """S04: die Sperre nach Fehlversuchen aufheben, etwa fuer den einzigen Admin."""
+    _run("create-user", "dennis", "--admin", "--password-stdin")
+    assert _run("unlock-user", "Dennis") == 0
+    assert "dennis" in capsys.readouterr().out
+    with engine.connect() as conn:
+        row = conn.execute(
+            text("SELECT username, user_id, ip, ok, reason FROM identity.login_event")
+        ).one()
+    assert (row.username, row.ip, row.ok, row.reason) == ("dennis", None, False, "unlocked")
+    assert row.user_id is not None
+
+
+def test_unlock_an_unknown_user(identity_url, capsys):
+    assert _run("unlock-user", "niemand") == 1
+    assert "niemand" in capsys.readouterr().err
+
+
+def test_unlock_needs_the_identity_database(monkeypatch):
+    monkeypatch.delenv("WEB_API_IDENTITY_DATABASE_URL", raising=False)
+    monkeypatch.setenv("WEB_API_DATABASE_URL", "postgresql+psycopg://x:x@127.0.0.1:1/none")
+    assert _run("unlock-user", "dennis") == 2

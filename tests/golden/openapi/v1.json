@@ -47,6 +47,18 @@
             "title": "Id",
             "type": "integer"
           },
+          "locked_until": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Locked Until"
+          },
           "must_change_password": {
             "title": "Must Change Password",
             "type": "boolean"
@@ -3934,6 +3946,18 @@
             ],
             "title": "Email"
           },
+          "email_confirmed_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Email Confirmed At"
+          },
           "id": {
             "title": "Id",
             "type": "integer"
@@ -6966,7 +6990,7 @@
       },
       "SessionInfo": {
         "additionalProperties": false,
-        "description": "Eine gueltige Sitzung des eigenen Kontos; ``current`` ist die dieser Anfrage.",
+        "description": "Eine gueltige Sitzung des eigenen Kontos; ``current`` ist die dieser Anfrage.\n\nSeit S09 ``key`` zum Beenden (``POST /me/sessions/{key}/revoke``), abgeleitet aus der\nSitzung, nicht die Sitzungs-ID, und ``ip``, die Adresse bei der Anmeldung.",
         "properties": {
           "created_at": {
             "format": "date-time",
@@ -6980,6 +7004,21 @@
           "expires_at": {
             "format": "date-time",
             "title": "Expires At",
+            "type": "string"
+          },
+          "ip": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Ip"
+          },
+          "key": {
+            "title": "Key",
             "type": "string"
           },
           "last_seen": {
@@ -7004,7 +7043,8 @@
           "last_seen",
           "expires_at",
           "user_agent",
-          "current"
+          "current",
+          "key"
         ],
         "title": "SessionInfo",
         "type": "object"
@@ -7915,6 +7955,54 @@
           }
         },
         "summary": "Reset Password",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/users/{user_id}/unlock": {
+      "post": {
+        "description": "Hebt die Sperre nach Fehlversuchen auf (S04), auch am eigenen Konto; die Sitzungen\nbleiben, wie sie sind.",
+        "operationId": "unlock_user",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nicht angemeldet"
+          },
+          "403": {
+            "description": "Nur fuer Admins"
+          },
+          "404": {
+            "description": "Konto unbekannt"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Anmeldung nicht eingerichtet (ohne Identitaets-Datenbank)"
+          }
+        },
+        "summary": "Unlock User",
         "tags": [
           "admin"
         ]
@@ -10594,6 +10682,54 @@
           }
         },
         "summary": "Revoke All Sessions",
+        "tags": [
+          "account"
+        ]
+      }
+    },
+    "/api/v1/me/sessions/{session_key}/revoke": {
+      "post": {
+        "description": "Beendet eine eigene Sitzung (S09), etwa auf einem anderen Geraet; trennt ihre\nWebSockets. Ist es diese, endet auch das Cookie.",
+        "operationId": "revoke_session",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "session_key",
+            "required": true,
+            "schema": {
+              "maxLength": 16,
+              "minLength": 16,
+              "pattern": "^[0-9a-f]+$",
+              "title": "Session Key",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nicht angemeldet"
+          },
+          "404": {
+            "description": "Keine gueltige eigene Sitzung"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "description": "Anmeldung nicht eingerichtet (ohne Identitaets-Datenbank)"
+          }
+        },
+        "summary": "Revoke Session",
         "tags": [
           "account"
         ]

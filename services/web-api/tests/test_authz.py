@@ -51,6 +51,7 @@ ADMIN_ONLY = {
     ("POST", "/api/v1/admin/users/{user_id}/disable"),
     ("POST", "/api/v1/admin/users/{user_id}/enable"),
     ("POST", "/api/v1/admin/users/{user_id}/reset-password"),
+    ("POST", "/api/v1/admin/users/{user_id}/unlock"),  # S04
 }
 # D1.4: auch im Uebergang nur mit echter Sitzung; mit Einmal-Passwort erlaubt (ausser /admin)
 OWN_ACCOUNT = "/api/v1/me"
@@ -70,6 +71,7 @@ PATH_VALUES = {
     "{report_id}": "1",
     "{profile_id}": "1",
     "{user_id}": "2",
+    "{session_key}": "0123456789abcdef",  # S09
     "{depot_id}": "1",
     "{subscription_id}": "1",
     "{digest_id}": "1",

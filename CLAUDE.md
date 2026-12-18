@@ -239,7 +239,12 @@ Jeder Service hängt über einen `ReliableBus` am Bus. Er verarbeitet ein Event 
   `POST /auth/logout`, `GET /me`. Passwort-Hash mit `hashlib.scrypt`, Sperre nach 5 Fehlversuchen
   je Konto oder IP, alles im Schema `identity`. Ohne `WEB_API_IDENTITY_DATABASE_URL` antworten
   diese Endpunkte mit 503. Den ersten Admin legt `python -m va_web_api.admin create-user <name>
-  --admin` an.
+  --admin` an. Seit der UI-Sichtung (12/2026): Die Sperre eines Kontos hebt ein Admin auf
+  (`POST /admin/users/{id}/unlock`, `python -m va_web_api.admin unlock-user <name>`, Grund
+  `unlocked` in `login_event`, Migration 0045); die je IP bleibt. Häufige Passwörter stehen in
+  `identity/common-passwords.txt` (aus SecLists, MIT, erneuern mit
+  `python -m va_web_api.identity.passwords`), dazu lehnt `identity.passwords` Varianten und
+  einfache Muster ab. Die Regel für Benutzernamen (`USERNAME_RULE`) steht wortgleich im UI.
 - Seit D1.2 verlangen alle übrigen Endpunkte eine Sitzung (`current_user` beim Einbinden der
   Router in `main.create_app`), Run-Start, Profil speichern und aktivieren die Rolle Admin
   (`require_admin`). Seit D1.5 gilt die Sitzungspflicht überall, auf der NAS hinter HTTPS über den
@@ -257,8 +262,9 @@ Jeder Service hängt über einen `ReliableBus` am Bus. Er verarbeitet ein Event 
   jede Verbindung prüft ihre Sitzung im Takt `SESSION_CHECK_SECONDS` ohne Verlängerung
   (`authenticate(..., touch=False)`).
 - Konto und Nutzerverwaltung seit D1.4 (`api/account.py`, `api/admin.py`): `/me/password`,
-  `/me/profile`, `/me/sessions`, `/me/sessions/revoke-all` und `/admin/users` (anlegen,
-  deaktivieren, aktivieren, Einmal-Passwort setzen). Beide brauchen immer eine echte Sitzung, auch
+  `/me/profile`, `/me/sessions`, `/me/sessions/{key}/revoke` (eine Sitzung, `key` aus
+  `domain.session_key`, nie Cookie oder Hash), `/me/sessions/revoke-all` und `/admin/users`
+  (anlegen, deaktivieren, aktivieren, Einmal-Passwort setzen, Sperre aufheben). Beide brauchen immer eine echte Sitzung, auch
   im Übergang (`session_user`, `session_admin`), sonst könnte dort jeder im LAN als `LAN_USER`
   Passwörter zurücksetzen. Mit Einmal-Passwort (`must_change`) antworten alle anderen Endpunkte
   mit 403, der WebSocket nimmt keine Verbindung an. Der Server schickt nie ein Passwort zurück,

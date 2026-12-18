@@ -122,7 +122,7 @@ describe('LoginPage', () => {
   it.each([
     [401, 'Benutzername oder Passwort falsch.'],
     [422, 'Benutzername oder Passwort falsch.'],
-    [429, 'Zu viele Fehlversuche. Bitte in 15 Minuten erneut versuchen.'],
+    [429, 'Zu viele Fehlversuche. Bitte in 15 Minuten erneut versuchen oder einen Admin bitten'],
     [503, 'Die Anmeldung ist auf dem Server nicht eingerichtet.'],
     [500, 'Der Server ist nicht erreichbar.'],
   ])('says what went wrong on %i', async (status, message) => {
@@ -152,5 +152,16 @@ describe('LoginPage', () => {
     const fixture = TestBed.createComponent(LoginPage);
     await settle(fixture);
     expect(text(fixture)).toContain('Deine Sitzung ist abgelaufen.');
+  });
+
+  it('drops the reason with the next attempt, a wrong password shows only its error (F10)', async () => {
+    TestBed.configureTestingModule({ providers: [...apiTestingProviders(), provideAuthTesting()] });
+    fakeAuth().notice.set('Du bist abgemeldet.');
+    const fixture = TestBed.createComponent(LoginPage);
+    await settle(fixture);
+    expect(text(fixture)).toContain('Du bist abgemeldet.');
+    await answer(fixture, await submit(fixture), 401);
+    expect(text(fixture)).not.toContain('Du bist abgemeldet.');
+    expect(query(fixture, '[role="alert"]')[0]?.textContent).toContain('falsch');
   });
 });

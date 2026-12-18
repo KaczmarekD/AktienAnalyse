@@ -31,7 +31,14 @@
 
 <app-section heading="Konten">
   @if (users(); as users) {
-    <table class="data-table">
+    <table class="data-table accounts">
+      <colgroup>
+        <col class="col-name" />
+        <col class="col-display" />
+        <col class="col-role" />
+        <col class="col-state" />
+        <col class="col-actions" />
+      </colgroup>
       <thead>
         <tr>
           <th scope="col">
@@ -92,6 +99,15 @@
                     >Einmal-Passwort offen</span
                   >
                 }
+                @if (account.locked_until) {
+                  <span
+                    class="badge badge--error"
+                    tabindex="0"
+                    data-locked
+                    [matTooltip]="controls['users.locked']"
+                    >gesperrt bis {{ account.locked_until | dayTime }}</span
+                  >
+                }
               </div>
             </td>
             <td>
@@ -99,6 +115,7 @@
                 @if (account.active) {
                   <button
                     matButton
+                    class="toggle"
                     type="button"
                     data-action="disable"
                     disabledInteractive
@@ -115,6 +132,7 @@
                 } @else {
                   <button
                     matButton
+                    class="toggle"
                     type="button"
                     data-action="enable"
                     [disabled]="busy()"
@@ -139,6 +157,18 @@
                 >
                   Einmal-Passwort setzen
                 </button>
+                @if (account.locked_until) {
+                  <button
+                    matButton
+                    type="button"
+                    data-action="unlock"
+                    [disabled]="busy()"
+                    [matTooltip]="controls['users.unlock'](account.username)"
+                    (click)="unlock(account)"
+                  >
+                    Sperre aufheben
+                  </button>
+                }
               </div>
             </td>
           </tr>
@@ -152,7 +182,7 @@
 
 <app-section heading="Neues Konto">
   <form class="create" (submit)="$event.preventDefault(); create()">
-    <mat-form-field>
+    <mat-form-field subscriptSizing="dynamic">
       <mat-label>Benutzername</mat-label>
       <input
         matInput
@@ -160,11 +190,19 @@
         autocomplete="off"
         autocapitalize="none"
         spellcheck="false"
+        maxlength="64"
+        [attr.aria-invalid]="usernameError() ? true : null"
         [value]="username()"
-        (input)="username.set(value($event))"
+        (input)="setUsername($event)"
+        (blur)="usernameTouched.set(true)"
       />
-      <mat-hint>3 bis 32 Zeichen: Kleinbuchstaben, Ziffern, Punkt, Strich</mat-hint>
+      @if (!usernameError()) {
+        <mat-hint>{{ usernameRule }}</mat-hint>
+      }
     </mat-form-field>
+    @if (usernameError(); as message) {
+      <span class="field-error" data-error="username" role="alert">{{ message }}</span>
+    }
     <mat-form-field>
       <mat-label>Anzeigename</mat-label>
       <input
@@ -211,7 +249,7 @@
       data-action="create"
       disabledInteractive
       [disabled]="!canCreate()"
-      [matTooltip]="canCreate() ? controls['users.create'] : controls['users.createBlocked']"
+      [matTooltip]="canCreate() ? controls['users.create'] : createBlocked()"
     >
       {{ busy() ? 'Legt an …' : 'Konto anlegen' }}
     </button>

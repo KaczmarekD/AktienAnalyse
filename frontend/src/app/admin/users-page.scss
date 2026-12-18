@@ -9,12 +9,44 @@
   margin: 0;
 }
 
+// F30: feste Spaltenbreiten (Anteile der Tabelle). Ändern sich Status oder Aktionen eines
+// Kontos, verschiebt sich keine Spalte; lange Namen brechen in ihrer Zelle um
+.accounts {
+  table-layout: fixed;
+
+  td {
+    overflow-wrap: anywhere;
+  }
+
+  .col-name,
+  .col-display {
+    width: 16%;
+  }
+
+  .col-role {
+    width: 10%;
+  }
+
+  .col-state {
+    width: 22%;
+  }
+
+  .col-actions {
+    width: 36%;
+  }
+}
+
 .state,
 .actions {
   display: flex;
   flex-wrap: wrap;
   gap: var(--va-space-xs);
   align-items: center;
+}
+
+// „Deaktivieren“ und „Aktivieren“ gleich breit, damit die Knöpfe daneben nicht wandern
+.toggle {
+  min-width: 8rem;
 }
 
 // Das Einmal-Passwort: gut lesbar, in Schreibmaschinenschrift, zum Abschreiben oder Kopieren

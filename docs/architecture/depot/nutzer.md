@@ -24,13 +24,13 @@ ADR-0007 nennt diesen Fall selbst als Auslöser für einen Login.
 | NUT-02 | Muss | Zwei Rollen: **Admin** und **Nutzer** (Rechte siehe unten). |
 | NUT-03 | Muss | Datentrennung in UI und API: Ein Nutzer sieht nur eigene Depots, Hinweise, Berichte und Bankverbindungen. Auch der Admin sieht fremde Depots dort nicht. Er verwaltet das System, nicht die Inhalte. Wer Zugriff auf die NAS hat (`va_owner`, `.env`, Backups), kann trotzdem alles lesen. |
 | NUT-04 | Muss | Den ersten Admin legt ein Kommando im Container an (`python -m va_web_api.admin create-user --admin`). Es gibt kein Standardpasswort und keinen Admin aus einer ENV-Variable. |
-| NUT-05 | Muss | Passwörter: mindestens 12 Zeichen, Abgleich mit einer mitgelieferten Liste häufiger Passwörter. Gespeichert wird nur ein Hash mit argon2id. Besteht `argon2-cffi` die J4125-Prüfung nicht, dann `hashlib.scrypt` aus der Standardbibliothek. |
-| NUT-06 | Muss | Schutz gegen Durchprobieren: Nach 5 Fehlversuchen je Konto oder je IP-Adresse 15 Minuten Sperre. Die IP-Adresse kommt über eine Vertrauenskette der Proxys (Regel 10), sonst sperrt die Regel alle. Jeder Anmeldeversuch wird protokolliert. |
+| NUT-05 | Muss | Passwörter: mindestens 12 Zeichen, Abgleich mit einer mitgelieferten Liste häufiger Passwörter. Gespeichert wird nur ein Hash mit argon2id. Besteht `argon2-cffi` die J4125-Prüfung nicht, dann `hashlib.scrypt` aus der Standardbibliothek. Umgesetzt mit scrypt. Seit der UI-Sichtung (S13, 12/2026) ist die Liste die Datei `identity/common-passwords.txt` (rund 33 000 Einträge aus SecLists, MIT-Lizenz, im Kopf der Datei; erneuern mit `python -m va_web_api.identity.passwords`). Abgelehnt wird auch ein Eintrag mit Ziffern oder Zeichen davor oder danach, in Leetspeak oder wiederholt (`Dezember2026`, `P@ssw0rd!`) und ein einfaches Muster aus Wiederholung, Reihe oder Tastaturfolge (`aaaaaaaaaaab`, `1q2w3e4r5t6z`). |
+| NUT-06 | Muss | Schutz gegen Durchprobieren: Nach 5 Fehlversuchen je Konto oder je IP-Adresse 15 Minuten Sperre. Die IP-Adresse kommt über eine Vertrauenskette der Proxys (Regel 10), sonst sperrt die Regel alle. Jeder Anmeldeversuch wird protokolliert. Seit der UI-Sichtung (S04, 12/2026) hebt ein Admin die Sperre eines Kontos auf (UI und `python -m va_web_api.admin unlock-user <name>`); danach zählt das Konto neu, die Sperre der IP-Adresse bleibt. Erreicht ein Konto die Grenze, steht eine Warnung im Log (ID und Rolle, ohne Name und Adresse), die Nutzerverwaltung zeigt „gesperrt bis“. Dass jemand im LAN ein Konto mit Absicht sperren kann, bleibt bekannt ([zweiter-faktor.md](zweiter-faktor.md#sperren-und-grenzen)). |
 | NUT-07 | Muss | HTTPS für jeden Zugriff mit Login. Ohne HTTPS setzt der Browser kein `Secure`-Cookie. Nur der lokale Stack (`make local-*`) darf ohne HTTPS laufen, per Setting. |
 | NUT-08 | Muss | WebSocket: Der Handshake prüft Sitzung und `Origin`. Topics mit Nutzerbezug (`depot:<id>`, `bank-sync:<id>`, `user:<id>`) bekommt nur, wer berechtigt ist. Endet die Sitzung, trennt der Hub die Verbindung. |
 | NUT-09 | Muss | Jeder Endpunkt verlangt eine Sitzung, außer `GET /api/v1/health`, `POST /api/v1/auth/login`, `POST /api/v1/auth/logout` (löscht nur das Cookie), `GET /api/v1/auth/session` (sagt ohne 401, wer angemeldet ist, D1.4), `POST /api/v1/auth/confirm-email` (dort ist das Token der Nachweis) und der API-Beschreibung (OpenAPI, keine Daten). Ein fremdes Depot ergibt 404, nicht 403. So lässt sich nicht ausprobieren, welche IDs es gibt. Übergang auf der NAS bis D1.5: `WEB_API_AUTH_REQUIRED=false` schaltet die Sitzungspflicht ab (Verhalten wie unter ADR-0007); das eigene Konto und die Nutzerverwaltung brauchen trotzdem eine echte Sitzung. |
 | NUT-10 | Soll | Der Admin hinterlegt die Mail-Adresse beim Anlegen, sie gilt als bestätigt. Ändert ein Nutzer sie selbst, gilt die neue erst nach Bestätigung: Mail mit Link auf eine Seite des UI, die das Token per `POST /api/v1/auth/confirm-email` schickt. |
-| NUT-11 | Soll | Ein Nutzer ändert selbst Passwort und Anzeigename, sieht seine Sitzungen und beendet sie („überall abmelden“). |
+| NUT-11 | Soll | Ein Nutzer ändert selbst Passwort und Anzeigename, sieht seine Sitzungen und beendet sie („überall abmelden“). Seit der UI-Sichtung (S09, 12/2026) auch einzeln, mit der Adresse, von der die Anmeldung kam. |
 | NUT-12 | Soll | Ein Nutzer exportiert alle seine Daten als JSON (Depots, Verlauf, Abos, Hinweise). |
 | NUT-13 | Kann | Depot mit einem anderen Nutzer teilen, nur lesend. |
 | NUT-14 | Kann | Zweiter Faktor (TOTP) oder Passkeys. Entwurf seit 17.12.2026: YubiKey als Sicherheitsschlüssel über WebAuthn, Anforderungen `MFA-01` bis `MFA-15` in [zweiter-faktor.md](zweiter-faktor.md), [ADR-0015](../../adr/0015-zweiter-faktor-mit-sicherheitsschluessel.md) (akzeptiert 17.12.2026: Pflicht für Admins, ein Schlüssel genügt). |
@@ -42,7 +42,7 @@ ADR-0007 nennt diesen Fall selbst als Auslöser für einen Login.
 |---|---|---|
 | Ranking, Runs, Titel-Detail, Scoring-Profile ansehen | ✅ | ✅ |
 | Run starten, Scoring-Profil speichern oder aktivieren | ✅ | – |
-| Nutzer anlegen, deaktivieren, Einmal-Passwort setzen | ✅ | – |
+| Nutzer anlegen, deaktivieren, Einmal-Passwort setzen, Sperre aufheben | ✅ | – |
 | Eigene Depots, Hinweise, News, Berichte, Bankverbindungen | ✅ | ✅ |
 | Fremde Depots | – | – (nur geteilt, NUT-13) |
 
@@ -66,7 +66,15 @@ web-api höchstens alle 10 Minuten je Sitzung. Der Nutzer steht dann als `Curren
 `Depends` bereit.
 
 **Abmelden:** `POST /api/v1/auth/logout` schreibt einen Widerruf. Das Cookie wird gelöscht, der
-Hub trennt die WebSocket-Verbindungen dieser Sitzung.
+Hub trennt die WebSocket-Verbindungen dieser Sitzung. Eine einzelne Sitzung beendet
+`POST /api/v1/me/sessions/{key}/revoke` ebenso (S09). `key` sind 16 Hex-Zeichen eines SHA-256
+über den Hash der Sitzung, kein Teil des Cookies oder des gespeicherten Hashes. Das UI meldet danach
+„Du bist abgemeldet.“, nicht „Sitzung abgelaufen“ (F10).
+
+**Sperre aufheben (S04):** `POST /api/v1/admin/users/{id}/unlock` oder das Kommando
+`unlock-user` schreibt eine Zeile `login_event` mit Grund `unlocked` (kein Erfolg, ohne IP).
+Fehlversuche des Kontos zählen ab dort neu wie nach einer erfolgreichen Anmeldung. Die Zählung je
+IP-Adresse ignoriert die Zeile.
 
 **Mail-Adresse bestätigen (NUT-10):** Das web-api legt ein Token an (24 h gültig, nur der Hash
 wird gespeichert) und meldet `priv.va.identity.email_confirmation.requested`. notification
@@ -119,10 +127,10 @@ auch die Berichts-Abos ([berichte.md](berichte.md#datenmodell)), weil sie persö
 | `password_credential` | user_id, hash, algorithm, must_change, created_at | anfügen, gültig ist die jüngste Zeile |
 | `email_confirmation` | user_id, email, token_hash, expires_at, created_at | anfügen |
 | `email_confirmation_used` | token_hash, at: die Bestätigung, einmalig (D1.6) | anfügen |
-| `session` | id_hash, user_id, created_at, expires_at, user_agent | anfügen |
+| `session` | id_hash, user_id, created_at, expires_at, user_agent, ip | anfügen |
 | `session_seen` | id_hash, seen_at | anfügen, höchstens alle 10 Minuten je Sitzung |
 | `session_revocation` | id_hash, at, reason (`logout`, `admin`, `password_changed`) | anfügen |
-| `login_event` | username, user_id, ip, ok, reason, at | anfügen |
+| `login_event` | username, user_id, ip, ok, reason (`ok`, `wrong_password`, `unknown_user`, `locked`, `disabled`, seit Migration 0045 `unlocked`), at | anfügen |
 | `erasure_log` | user_key (SHA-256 der user_id), at, by_admin, Zeilenzahlen je Tabelle, keine Inhalte | anfügen |
 | `outbox`, `inbox` | wie in den anderen Schemas | wie dort |
 
@@ -170,10 +178,12 @@ Das Löschkommando hat der User mit ADR-0012 am 06.11.2026 angenommen.
 | `GET /api/v1/me` | eigenes Konto, Rolle, `must_change_password` | angemeldet |
 | `PUT /api/v1/me/password` | Passwort ändern (altes Passwort nötig, Fehlversuche zählen wie beim Anmelden) | angemeldet |
 | `PUT /api/v1/me/profile` | Anzeigename (D1.4), Mail mit Bestätigung (D1.6) | angemeldet |
-| `GET /api/v1/me/sessions`, `POST /api/v1/me/sessions/revoke-all` | Sitzungen, überall abmelden (auch diese) | angemeldet |
+| `GET /api/v1/me/sessions`, `POST /api/v1/me/sessions/revoke-all` | Sitzungen mit Adresse und `key`, überall abmelden (auch diese) | angemeldet |
+| `POST /api/v1/me/sessions/{key}/revoke` | eine Sitzung beenden, auch diese (S09); fremd oder beendet 404 | angemeldet |
 | `GET /api/v1/me/export` | alle eigenen Daten als JSON (NUT-12), seit D3.2 mit den Depots, seit D9.1 mit den Bankverbindungen | angemeldet |
 | `GET /api/v1/admin/users`, `POST /api/v1/admin/users` | Nutzer auflisten, mit Einmal-Passwort anlegen | Admin |
 | `POST /api/v1/admin/users/{id}/disable`, `…/enable`, `…/reset-password` | verwalten (nicht am eigenen Konto) | Admin |
+| `POST /api/v1/admin/users/{id}/unlock` | Sperre nach Fehlversuchen aufheben (S04), auch am eigenen Konto; die Liste nennt `locked_until` | Admin |
 
 Alles umgesetzt (D1.4, `confirm-email`, Mail-Adresse und Export seit D1.6). `/me` und `/admin`
 brauchen auch im Übergang eine echte Sitzung. Das Einmal-Passwort

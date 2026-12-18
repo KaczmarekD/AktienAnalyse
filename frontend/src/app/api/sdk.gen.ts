@@ -204,6 +204,9 @@ import type {
   RevokeAllSessionsData,
   RevokeAllSessionsErrors,
   RevokeAllSessionsResponses,
+  RevokeSessionData,
+  RevokeSessionErrors,
+  RevokeSessionResponses,
   SaveHintParamsData,
   SaveHintParamsErrors,
   SaveHintParamsResponses,
@@ -234,6 +237,9 @@ import type {
   StartSyncData,
   StartSyncErrors,
   StartSyncResponses,
+  UnlockUserData,
+  UnlockUserErrors,
+  UnlockUserResponses,
   UpdateDepotData,
   UpdateDepotErrors,
   UpdateDepotResponses,
@@ -376,6 +382,8 @@ import {
   zResumeReportSubscriptionPath,
   zResumeReportSubscriptionResponse,
   zRevokeAllSessionsResponse,
+  zRevokeSessionPath,
+  zRevokeSessionResponse,
   zSaveHintParamsBody,
   zSaveHintParamsHeaders,
   zSaveHintParamsPath,
@@ -407,6 +415,8 @@ import {
   zStartSyncBody,
   zStartSyncPath,
   zStartSyncResponse,
+  zUnlockUserPath,
+  zUnlockUserResponse,
   zUpdateDepotBody,
   zUpdateDepotPath,
   zUpdateDepotResponse,
@@ -552,6 +562,29 @@ export const resetPassword = <ThrowOnError extends boolean = false>(
       'Content-Type': 'application/json',
       ...options.headers,
     },
+  });
+
+/**
+ * Unlock User
+ *
+ * Hebt die Sperre nach Fehlversuchen auf (S04), auch am eigenen Konto; die Sitzungen
+ * bleiben, wie sie sind.
+ */
+export const unlockUser = <ThrowOnError extends boolean = false>(
+  options: Options<UnlockUserData, ThrowOnError>,
+): RequestResult<UnlockUserResponses, UnlockUserErrors, ThrowOnError> =>
+  (options.client ?? client).post<UnlockUserResponses, UnlockUserErrors, ThrowOnError>({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zUnlockUserPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zUnlockUserResponse.parseAsync(data),
+    url: '/api/v1/admin/users/{user_id}/unlock',
+    ...options,
   });
 
 /**
@@ -1756,6 +1789,29 @@ export const revokeAllSessions = <ThrowOnError extends boolean = false>(
         .parseAsync(data),
     responseValidator: async (data) => await zRevokeAllSessionsResponse.parseAsync(data),
     url: '/api/v1/me/sessions/revoke-all',
+    ...options,
+  });
+
+/**
+ * Revoke Session
+ *
+ * Beendet eine eigene Sitzung (S09), etwa auf einem anderen Geraet; trennt ihre
+ * WebSockets. Ist es diese, endet auch das Cookie.
+ */
+export const revokeSession = <ThrowOnError extends boolean = false>(
+  options: Options<RevokeSessionData, ThrowOnError>,
+): RequestResult<RevokeSessionResponses, RevokeSessionErrors, ThrowOnError> =>
+  (options.client ?? client).post<RevokeSessionResponses, RevokeSessionErrors, ThrowOnError>({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zRevokeSessionPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zRevokeSessionResponse.parseAsync(data),
+    url: '/api/v1/me/sessions/{session_key}/revoke',
     ...options,
   });
 

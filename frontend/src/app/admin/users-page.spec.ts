@@ -7,6 +7,7 @@ import { MATERIAL_ANIMATIONS } from '@angular/material/core';
 import { MatDialog } from '@angular/material/dialog';
 
 import type { Account } from '../api/types.gen';
+import { USERNAME_RULE } from '../shared/auth/controls';
 import { apiTestingProviders, query, respond, text } from '../testing/api';
 import { ADMIN, provideAuthTesting } from '../testing/auth';
 import {
@@ -157,9 +158,125 @@ describe('UsersPage', () => {
       { status: 409, statusText: 'Conflict' },
     );
     await settle(fixture);
-    expect(query(fixture, '[role="alert"]')[0]?.textContent).toContain(
+    // F29: am Feld, nicht oben auf der Seite
+    expect(query(fixture, '[data-error="username"]')[0]?.textContent).toContain(
       'Den Benutzernamen gibt es schon.',
     );
+    expect(query(fixture, 'app-notice [role="alert"]').length).toBe(0);
+  });
+
+  describe('user name (F29)', () => {
+    it('shows the rule of the server under the field', async () => {
+      const fixture = await render();
+      expect(query(fixture, 'mat-hint')[0]?.textContent).toContain(USERNAME_RULE);
+    });
+
+    it('checks the name in the browser and says why at the field', async () => {
+      const fixture = await render();
+      type(fixture, 'new-username', 'UI Test');
+      const create = query<HTMLButtonElement>(fixture, 'button[data-action="create"]')[0];
+      expect(create.getAttribute('aria-disabled')).toBe('true');
+      create.click();
+      await settle(fixture);
+      TestBed.inject(HttpTestingController).expectNone(
+        (r) => r.url === USERS && r.method === 'POST',
+      );
+      expect(query(fixture, '[data-error="username"]')[0]?.textContent?.trim()).toBe(USERNAME_RULE);
+    });
+
+    it('waits with the error until the field is left', async () => {
+      const fixture = await render();
+      type(fixture, 'new-username', 'ab');
+      expect(query(fixture, '[data-error="username"]').length).toBe(0);
+      query<HTMLInputElement>(fixture, 'input[name="new-username"]')[0].dispatchEvent(
+        new Event('blur'),
+      );
+      fixture.detectChanges();
+      expect(query(fixture, '[data-error="username"]').length).toBe(1);
+    });
+
+    it('accepts capitals like the server, which writes them small', async () => {
+      const fixture = await render();
+      type(fixture, 'new-username', ' Lena ');
+      const create = query<HTMLButtonElement>(fixture, 'button[data-action="create"]')[0];
+      expect(create.getAttribute('aria-disabled')).not.toBe('true');
+    });
+
+    it('shows the rule from the server at the field', async () => {
+      const fixture = await render();
+      type(fixture, 'new-username', 'lena');
+      query<HTMLButtonElement>(fixture, 'button[data-action="create"]')[0].click();
+      await settle(fixture);
+      expectRequest(USERS, 'POST').flush(
+        { detail: USERNAME_RULE },
+        { status: 400, statusText: 'Bad Request' },
+      );
+      await settle(fixture);
+      expect(query(fixture, '[data-error="username"]')[0]?.textContent?.trim()).toBe(USERNAME_RULE);
+      // Eine neue Eingabe nimmt die Meldung des Servers weg
+      type(fixture, 'new-username', 'lena2');
+      expect(query(fixture, '[data-error="username"]').length).toBe(0);
+    });
+  });
+
+  describe('lock after failed logins (S04)', () => {
+    async function renderLocked(): Promise<Fixture> {
+      TestBed.configureTestingModule({
+        providers: [
+          ...apiTestingProviders(),
+          provideAuthTesting({ user: ADMIN }),
+          { provide: MATERIAL_ANIMATIONS, useValue: { animationsDisabled: true } },
+        ],
+      });
+      const fixture = TestBed.createComponent(UsersPage);
+      fixture.detectChanges();
+      await respond(fixture, USERS, [
+        ACCOUNTS[0],
+        { ...ACCOUNTS[1], locked_until: '2026-12-18T10:15:00Z' },
+        ACCOUNTS[2],
+      ]);
+      fixture.detectChanges();
+      return fixture;
+    }
+
+    it('shows until when an account is locked', async () => {
+      const fixture = await renderLocked();
+      expect(row(fixture, 2).querySelector('[data-locked]')?.textContent).toContain('gesperrt bis');
+      expect(row(fixture, 1).querySelector('[data-locked]')).toBeNull();
+      expect(action(fixture, 1, 'unlock')).toBeNull();
+    });
+
+    it('lifts the lock', async () => {
+      const fixture = await renderLocked();
+      action(fixture, 2, 'unlock').click();
+      await settle(fixture);
+      expectRequest(`${USERS}/2/unlock`, 'POST').flush(null, {
+        status: 204,
+        statusText: 'No Content',
+      });
+      await settle(fixture);
+      expect(query(fixture, '[role="status"]')[0]?.textContent).toContain(
+        'Die Sperre von anna ist aufgehoben.',
+      );
+      await respond(fixture, USERS, ACCOUNTS);
+      expect(row(fixture, 2).querySelector('[data-locked]')).toBeNull();
+    });
+
+    it('explains the lock and the button (tests 1 and 2)', async () => {
+      const fixture = await renderLocked();
+      expect(controlsWithoutTooltip(fixture)).toEqual([]);
+    });
+  });
+
+  it('gives the columns fixed widths, a new state does not move them (F30)', async () => {
+    const fixture = await render();
+    const table = query(fixture, 'table.accounts')[0];
+    expect(table.querySelectorAll('colgroup col').length).toBe(
+      table.querySelectorAll('thead th').length,
+    );
+    // Aktivieren und Deaktivieren tragen dieselbe Klasse fester Mindestbreite
+    expect(action(fixture, 2, 'disable').classList).toContain('toggle');
+    expect(action(fixture, 3, 'enable').classList).toContain('toggle');
   });
 
   it('disables an account after asking', async () => {

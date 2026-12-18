@@ -20,6 +20,13 @@ Seit D1.6 loescht ``erase-user`` auf ausdruecklichen Wunsch einer Person alle ih
 
 Ohne ``--yes`` loescht es nichts. Exit-Code: 0 geloescht, 1 Konto unbekannt, 2 nicht bestaetigt
 oder nicht eingerichtet.
+
+Seit S04 hebt ``unlock-user`` die Sperre eines Kontos nach Fehlversuchen auf, etwa wenn sich
+der einzige Admin ausgesperrt hat (im UI geht das unter „Nutzer“), im Container des web-api::
+
+    docker compose exec web-api python -m va_web_api.admin unlock-user dennis
+
+Exit-Code: 0 aufgehoben, 1 Konto unbekannt, 2 nicht eingerichtet.
 """
 
 from __future__ import annotations
@@ -62,6 +69,8 @@ def _parser() -> argparse.ArgumentParser:
     erase.add_argument(
         "--yes", action="store_true", help="bestaetigt: unwiderruflich, nur auf Wunsch der Person"
     )
+    unlock = commands.add_parser("unlock-user", help="Sperre nach Fehlversuchen aufheben (S04)")
+    unlock.add_argument("username")
     return parser
 
 
@@ -87,7 +96,32 @@ def main(argv: Sequence[str] | None = None, *, stdin: TextIO = sys.stdin) -> int
     args = _parser().parse_args(argv)
     if args.command == "erase-user":
         return _erase(args)
+    if args.command == "unlock-user":
+        return _unlock(args)
     return _create(args, stdin)
+
+
+NOT_CONFIGURED = "WEB_API_IDENTITY_DATABASE_URL (und WEB_API_DATABASE_URL) muessen gesetzt sein"
+
+
+def _unlock(args: argparse.Namespace) -> int:
+    url = _identity_url()
+    if url is None:
+        print(NOT_CONFIGURED, file=sys.stderr)
+        return 2
+    name = args.username.strip().lower()
+    engine = create_db_engine(url)
+    try:
+        store = PostgresIdentityStore(engine)
+        record = store.find_user(name)
+        if record is None:
+            print(f"Den Benutzer {name} gibt es nicht", file=sys.stderr)
+            return 1
+        IdentityService(store).unlock(record.id)
+    finally:
+        engine.dispose()
+    print(f"Sperre von {name} aufgehoben")
+    return 0
 
 
 def _erase(args: argparse.Namespace) -> int:
@@ -120,10 +154,7 @@ def _erase(args: argparse.Namespace) -> int:
 def _create(args: argparse.Namespace, stdin: TextIO) -> int:
     url = _identity_url()
     if url is None:
-        print(
-            "WEB_API_IDENTITY_DATABASE_URL (und WEB_API_DATABASE_URL) muessen gesetzt sein",
-            file=sys.stderr,
-        )
+        print(NOT_CONFIGURED, file=sys.stderr)
         return 2
     password = _password(args.password_stdin, stdin)
     if password is None:

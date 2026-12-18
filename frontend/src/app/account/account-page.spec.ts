@@ -6,6 +6,7 @@ import { Router } from '@angular/router';
 import { vi } from 'vitest';
 
 import type { SessionInfo } from '../api/types.gen';
+import { SIGNED_OUT, SIGNED_OUT_EVERYWHERE } from '../shared/auth/auth.store';
 import { apiTestingProviders, query, respond, text } from '../testing/api';
 import { ADMIN, fakeAuth, me, provideAuthTesting } from '../testing/auth';
 import {
@@ -28,6 +29,8 @@ function session(values: Partial<SessionInfo> = {}): SessionInfo {
     expires_at: '2026-12-06T10:00:00Z',
     user_agent: 'Mozilla/5.0 (Windows NT 10.0) Firefox/140.0',
     current: false,
+    key: values.current ? 'aaaaaaaaaaaaaaaa' : 'bbbbbbbbbbbbbbbb',
+    ip: '192.168.1.20',
     ...values,
   };
 }
@@ -130,6 +133,27 @@ describe('AccountPage', () => {
       );
       expect(text(fixture)).toContain('Bestätigung ausstehend');
       expect(text(fixture)).toContain('neu@example.com');
+    });
+
+    it('says when the address was confirmed (F28)', async () => {
+      const fixture = await render(
+        me({ email: 'anna@example.com', email_confirmed_at: '2026-12-12T10:00:00Z' }),
+      );
+      const state = query(fixture, '[data-email-state]')[0];
+      expect(state.textContent).toContain('bestätigt');
+      expect(state.textContent).toContain('12.12.2026');
+    });
+
+    it('says that an address from the admin counts as confirmed (F28)', async () => {
+      const fixture = await render(me({ email: 'anna@example.com' }));
+      expect(query(fixture, '[data-email-state]')[0].textContent).toContain(
+        'vom Admin eingetragen',
+      );
+    });
+
+    it('shows no state without an address', async () => {
+      const fixture = await render(me({ email: null }));
+      expect(query(fixture, '[data-email-state]').length).toBe(0);
     });
 
     it('asks for a confirmation of a new address', async () => {
@@ -289,7 +313,66 @@ describe('AccountPage', () => {
       });
       await settle(fixture);
       expect(fakeAuth().calls.signedOut).toBe(1);
+      expect(fakeAuth().notice()).toBe(SIGNED_OUT_EVERYWHERE); // F10
       expect(navigate).toHaveBeenCalledWith('/login');
+    });
+
+    it('shows the address of each session (S09)', async () => {
+      const fixture = await render();
+      expect(query(fixture, 'tr[data-session]')[1].textContent).toContain('192.168.1.20');
+    });
+
+    it('ends another session and stays (S09)', async () => {
+      const fixture = await render();
+      spyNavigation();
+      query<HTMLButtonElement>(
+        fixture,
+        'tr[data-session] button[data-action="end-session"]',
+      )[1].click();
+      await settle(fixture);
+      expectRequest('/api/v1/me/sessions/bbbbbbbbbbbbbbbb/revoke', 'POST').flush(null, {
+        status: 204,
+        statusText: 'No Content',
+      });
+      await settle(fixture);
+      await respond(fixture, SESSIONS, [session({ current: true })]);
+      expect(query(fixture, '[role="status"]')[0]?.textContent).toContain('beendet');
+      expect(query(fixture, 'tr[data-session]').length).toBe(1);
+      expect(fakeAuth().calls.signedOut).toBe(0);
+      expect(navigate).not.toHaveBeenCalled();
+    });
+
+    it('ending this session logs out (S09, F10)', async () => {
+      const fixture = await render();
+      spyNavigation();
+      query<HTMLButtonElement>(
+        fixture,
+        'tr[data-session] button[data-action="end-session"]',
+      )[0].click();
+      await settle(fixture);
+      expectRequest('/api/v1/me/sessions/aaaaaaaaaaaaaaaa/revoke', 'POST').flush(null, {
+        status: 204,
+        statusText: 'No Content',
+      });
+      await settle(fixture);
+      expect(fakeAuth().notice()).toBe(SIGNED_OUT);
+      expect(navigate).toHaveBeenCalledWith('/login');
+    });
+
+    it('says when a session could not be ended', async () => {
+      const fixture = await render();
+      query<HTMLButtonElement>(
+        fixture,
+        'tr[data-session] button[data-action="end-session"]',
+      )[1].click();
+      await settle(fixture);
+      expectRequest('/api/v1/me/sessions/bbbbbbbbbbbbbbbb/revoke', 'POST').flush(
+        { detail: 'Sitzung unbekannt oder schon beendet' },
+        { status: 404, statusText: 'Not Found' },
+      );
+      await settle(fixture);
+      await respond(fixture, SESSIONS, [session({ current: true })]);
+      expect(query(fixture, '[role="alert"]')[0]?.textContent).toContain('nicht beendet');
     });
   });
 });

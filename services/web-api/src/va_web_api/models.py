@@ -357,6 +357,9 @@ class Me(_Model):
     must_change_password: bool
     # D1.6: neue Adresse, die auf den Link aus der Mail wartet; bis dahin gilt ``email``
     pending_email: str | None = None
+    # F28: wann ``email`` per Link bestaetigt wurde; fehlt auch bei einer Adresse, die ein Admin
+    # eingetragen hat (sie gilt als bestaetigt)
+    email_confirmed_at: datetime | None = None
 
 
 class SessionState(_Model):
@@ -407,13 +410,18 @@ class DataExport(_Model):
 
 
 class SessionInfo(_Model):
-    """Eine gueltige Sitzung des eigenen Kontos; ``current`` ist die dieser Anfrage."""
+    """Eine gueltige Sitzung des eigenen Kontos; ``current`` ist die dieser Anfrage.
+
+    Seit S09 ``key`` zum Beenden (``POST /me/sessions/{key}/revoke``), abgeleitet aus der
+    Sitzung, nicht die Sitzungs-ID, und ``ip``, die Adresse bei der Anmeldung."""
 
     created_at: datetime
     last_seen: datetime
     expires_at: datetime
     user_agent: str | None
     current: bool
+    key: str
+    ip: str | None = None
 
 
 class Account(_Model):
@@ -427,6 +435,8 @@ class Account(_Model):
     active: bool
     must_change_password: bool
     created_at: datetime | None
+    # S04: nach zu vielen Fehlversuchen gesperrt bis; aufheben mit ``POST …/unlock``
+    locked_until: datetime | None = None
 
 
 class NewAccount(_Model):

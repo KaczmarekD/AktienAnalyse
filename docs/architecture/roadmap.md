@@ -293,6 +293,11 @@ Spezifikation: [depot/README.md](depot/README.md). Details:
         (`36e5e86`; NAS: Zertifikat wählen und Reverse-Proxy einrichten, Runbook)
   - [x] D1.6 Mail-Bestätigung, Datenexport, Löschkommando für `identity` (`b753158`; Migration
         0017, Stream `VA_PRIVATE`; NAS: nichts Neues in der `.env`)
+    - Nachtrag aus der UI-Sichtung (18.12.2026, Paket „Konto und Anmeldung“, F10, F28, F29,
+      F30 Kontentabelle, S04, S09, S13): eigene Abmeldung ohne „abgelaufen“, Mail-Adresse breit und
+      mit Status, Benutzername im UI geprüft, Kontentabelle mit festen Spalten, Sperre aufheben
+      (UI und `unlock-user`), einzelne Sitzungen mit Adresse beenden, Liste häufiger Passwörter
+      aus SecLists mit Prüfung auf Muster (Migration 0045; NAS: nichts Neues in der `.env`)
 - [x] D2 Wertpapiere über ISIN, Suche, Abdeckung, Tageskurse
   - [x] D2.1 Wertpapiere und Suche (`1b295f3`; Migration 0018, `/securities`)
     - Nachtrag aus der UI-Sichtung (17.12.2026): Treffer der Namenssuche mit bekanntem Symbol

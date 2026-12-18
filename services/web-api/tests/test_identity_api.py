@@ -168,6 +168,7 @@ class TestSession:
             "email": "dennis@example.com",
             "must_change_password": False,  # D1.4
             "pending_email": None,  # D1.6: neue Adresse, bis sie bestaetigt ist
+            "email_confirmed_at": None,  # F28: vom Admin eingetragen, nicht per Link
         }
 
     def test_me_without_session(self, client):

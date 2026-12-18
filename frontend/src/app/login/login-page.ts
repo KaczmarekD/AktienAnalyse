@@ -19,7 +19,7 @@ function failure(status: number | undefined): string {
     case 422: // ungültige Eingabe: dieselbe Antwort, sie verrät nichts über die Konten
       return 'Benutzername oder Passwort falsch.';
     case 429:
-      return 'Zu viele Fehlversuche. Bitte in 15 Minuten erneut versuchen.';
+      return 'Zu viele Fehlversuche. Bitte in 15 Minuten erneut versuchen oder einen Admin bitten, die Sperre aufzuheben.';
     case 503:
       return 'Die Anmeldung ist auf dem Server nicht eingerichtet.';
     default:
@@ -131,6 +131,9 @@ export class LoginPage {
     }
     this.busy.set(true);
     this.error.set(undefined);
+    // F10: Der Grund, warum die Seite erschien, gilt nicht mehr; nach einem falschen Passwort
+    // stünde er sonst neben der Fehlermeldung
+    this.auth.notice.set(undefined);
     const result = await login({
       body: { username: this.username().trim(), password: this.password() },
     });
@@ -151,7 +154,6 @@ export class LoginPage {
       });
       return;
     }
-    this.auth.notice.set(undefined);
     await this.router.navigateByUrl(
       user?.must_change_password ? '/account' : safeNext(this.next()),
     );

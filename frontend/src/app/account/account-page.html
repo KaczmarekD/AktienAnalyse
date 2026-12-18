@@ -24,8 +24,8 @@
         user.role === 'admin' ? 'Admin' : 'Nutzer'
       }}</span>
     </p>
-    <form class="row" (submit)="$event.preventDefault(); saveName()">
-      <mat-form-field subscriptSizing="dynamic">
+    <form class="profile" (submit)="$event.preventDefault(); saveName()">
+      <mat-form-field>
         <mat-label>Anzeigename</mat-label>
         <input
           matInput
@@ -36,7 +36,7 @@
           (input)="displayName.set(value($event))"
         />
       </mat-form-field>
-      <mat-form-field subscriptSizing="dynamic">
+      <mat-form-field>
         <mat-label>Mail-Adresse</mat-label>
         <input
           matInput
@@ -48,6 +48,31 @@
           (input)="email.set(value($event))"
         />
       </mat-form-field>
+      @if (user.email) {
+        <p class="meta email-state" data-email-state>
+          <span
+            class="badge"
+            tabindex="0"
+            [matTooltip]="
+              user.email_confirmed_at ? controls['account.confirmed'] : controls['account.byAdmin']
+            "
+            >bestätigt</span
+          >
+          @if (user.email_confirmed_at) {
+            am {{ user.email_confirmed_at | day }}
+          } @else {
+            vom Admin eingetragen
+          }
+        </p>
+      }
+      @if (user.pending_email) {
+        <p class="meta email-state pending" data-email-pending>
+          <span tabindex="0" [matTooltip]="controls['account.pending']"
+            >Bestätigung ausstehend:</span
+          >
+          {{ user.pending_email }}
+        </p>
+      }
       <button
         matButton="outlined"
         type="submit"
@@ -58,12 +83,6 @@
         Speichern
       </button>
     </form>
-    @if (user.pending_email) {
-      <p class="meta pending">
-        <span tabindex="0" [matTooltip]="controls['account.pending']">Bestätigung ausstehend:</span>
-        {{ user.pending_email }}
-      </p>
-    }
     <app-notice [notice]="nameNotice()" />
   </app-section>
 
@@ -183,10 +202,16 @@
             <th scope="col">
               <span tabindex="0" [matTooltip]="controls['sessions.ends']">Endet spätestens</span>
             </th>
+            <th scope="col">
+              <span tabindex="0" [matTooltip]="controls['sessions.ip']">Adresse</span>
+            </th>
+            <th scope="col">
+              <span tabindex="0" [matTooltip]="controls['sessions.actions']">Aktion</span>
+            </th>
           </tr>
         </thead>
         <tbody>
-          @for (session of sessions; track $index) {
+          @for (session of sessions; track session.key) {
             <tr data-session>
               <td>
                 {{ device(session.user_agent) }}
@@ -199,6 +224,22 @@
               <td>{{ session.created_at | dayTime }}</td>
               <td>{{ session.last_seen | dayTime }}</td>
               <td>{{ session.expires_at | dayTime }}</td>
+              <td data-verbatim>{{ session.ip ?? '–' }}</td>
+              <td>
+                <button
+                  matButton
+                  type="button"
+                  data-action="end-session"
+                  disabledInteractive
+                  [disabled]="ending()"
+                  [matTooltip]="
+                    session.current ? controls['sessions.endCurrent'] : controls['sessions.end']
+                  "
+                  (click)="end(session)"
+                >
+                  Beenden
+                </button>
+              </td>
             </tr>
           }
         </tbody>

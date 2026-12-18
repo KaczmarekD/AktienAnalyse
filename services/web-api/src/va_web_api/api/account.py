@@ -11,18 +11,20 @@ Seit D1.6: neue Mail-Adresse mit Bestaetigung per Link (NUT-10) und Export aller
 from __future__ import annotations
 
 import logging
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Annotated, Any
 from urllib.parse import urlsplit
 
-from fastapi import APIRouter, BackgroundTasks, FastAPI, HTTPException, Request, Response
+from fastapi import APIRouter, BackgroundTasks, FastAPI, HTTPException, Path, Request, Response
 from fastapi.encoders import jsonable_encoder
 from fastapi.responses import JSONResponse
 
+from ..identity.domain import SESSION_KEY_LENGTH
 from ..identity.service import (
     InvalidEmail,
     LoginLocked,
     NoLinkBase,
     TooManyConfirmations,
+    UnknownSession,
     WeakPassword,
     WrongPassword,
 )
@@ -202,9 +204,21 @@ def list_sessions(
             expires_at=s.expires_at,
             user_agent=s.user_agent,
             current=s.current,
+            key=s.key,
+            ip=s.ip,
         )
         for s in identity.active_sessions(user, current=session_hash(request, settings))
     ]
+
+
+def _delete_cookie(response: Response, settings: WebApiSettings) -> None:
+    response.delete_cookie(
+        settings.cookie_name,
+        path="/",
+        secure=settings.cookie_secure,
+        httponly=True,
+        samesite="strict",
+    )
 
 
 @router.post("/me/sessions/revoke-all", status_code=204, responses=ME_RESPONSES)
@@ -213,10 +227,35 @@ def revoke_all_sessions(
 ) -> None:
     """Ueberall abmelden, auch hier; trennt die WebSockets aller Sitzungen."""
     disconnect(request, identity.revoke_all(user))
-    response.delete_cookie(
-        settings.cookie_name,
-        path="/",
-        secure=settings.cookie_secure,
-        httponly=True,
-        samesite="strict",
-    )
+    _delete_cookie(response, settings)
+
+
+@router.post(
+    "/me/sessions/{session_key}/revoke",
+    status_code=204,
+    responses={404: {"description": "Keine gueltige eigene Sitzung"}, **ME_RESPONSES},
+)
+def revoke_session(
+    request: Request,
+    response: Response,
+    user: SessionUser,
+    identity: Identity,
+    settings: Settings,
+    session_key: Annotated[
+        str,
+        Path(
+            min_length=SESSION_KEY_LENGTH,
+            max_length=SESSION_KEY_LENGTH,
+            pattern="^[0-9a-f]+$",
+        ),
+    ],
+) -> None:
+    """Beendet eine eigene Sitzung (S09), etwa auf einem anderen Geraet; trennt ihre
+    WebSockets. Ist es diese, endet auch das Cookie."""
+    try:
+        ended = identity.end_session(user, session_key)
+    except UnknownSession as e:
+        raise HTTPException(status_code=404, detail="Sitzung unbekannt oder schon beendet") from e
+    disconnect(request, [ended])
+    if ended == session_hash(request, settings):
+        _delete_cookie(response, settings)

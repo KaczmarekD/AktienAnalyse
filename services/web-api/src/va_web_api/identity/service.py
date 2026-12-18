@@ -13,10 +13,15 @@ Admin vergibt Einmal-Passwoerter (``must_change``), am eigenen Konto aber nicht.
 Seit D1.6 (NUT-10, NUT-12): Eine neue Mail-Adresse gilt erst nach dem Link aus der Mail
 (einmalig, 24 h, nur die juengste Anfrage). Das Event fuer die Mail geht mit der Anfrage in
 einer Transaktion in die Outbox. Export aller eigenen Zeilen ohne Hashes.
+
+Seit S04: Ein Admin sieht, bis wann ein Konto gesperrt ist, und hebt die Sperre auf; wird ein
+Konto gesperrt, steht eine Warnung im Log (ID und Rolle, ohne Name und Adresse). Seit S09
+beendet ein Nutzer einzelne eigene Sitzungen.
 """
 
 from __future__ import annotations
 
+import logging
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -35,18 +40,21 @@ from .domain import (
     EMAIL_CONFIRMATION_VALIDITY,
     EMAIL_CONFIRMATION_WINDOW,
     ROLES,
+    UNLOCKED,
     LockoutPolicy,
     PasswordHasher,
     SessionPolicy,
     new_session_token,
     normalize_username,
     password_problems,
+    session_key,
     token_hash,
     valid_email,
 )
-from .ports import IdentityStore, UserRecord
+from .ports import IdentityStore, SessionRecord, UserRecord
 
 SOURCE = "va/web-api"
+log = logging.getLogger(__name__)
 
 
 class LoginFailed(Exception):
@@ -96,6 +104,10 @@ class InvalidConfirmation(Exception):
     davon (D1.6)."""
 
 
+class UnknownSession(LookupError):
+    """Keine gueltige eigene Sitzung mit dieser Kennung (S09)."""
+
+
 class OwnAccount(Exception):
     """Ein Admin deaktiviert oder setzt sein eigenes Konto nicht zurueck: Es bliebe sonst
     womoeglich kein Admin uebrig, der sich anmelden kann."""
@@ -109,6 +121,7 @@ class User:
     display_name: str | None
     email: str | None
     must_change_password: bool = False  # D1.4: Einmal-Passwort, vor allem anderen zu ersetzen
+    email_confirmed_at: datetime | None = None  # F28: per Link bestaetigt
 
     @classmethod
     def of(cls, record: UserRecord) -> User:
@@ -119,6 +132,7 @@ class User:
             record.display_name,
             record.email,
             must_change_password=record.must_change,
+            email_confirmed_at=record.email_confirmed_at,
         )
 
 
@@ -134,9 +148,10 @@ class Account:
     active: bool
     must_change_password: bool
     created_at: datetime | None
+    locked_until: datetime | None = None  # S04: nach zu vielen Fehlversuchen gesperrt bis
 
     @classmethod
-    def of(cls, record: UserRecord) -> Account:
+    def of(cls, record: UserRecord, *, locked_until: datetime | None = None) -> Account:
         return cls(
             record.id,
             record.username,
@@ -146,18 +161,22 @@ class Account:
             record.active,
             record.must_change,
             record.created_at,
+            locked_until,
         )
 
 
 @dataclass(frozen=True)
 class ActiveSession:
-    """Eine gueltige Sitzung des eigenen Kontos (D1.4), ohne ihre ID."""
+    """Eine gueltige Sitzung des eigenen Kontos (D1.4), ohne ihre ID; ``key`` nennt sie zum
+    Beenden (S09, ``session_key``)."""
 
     created_at: datetime
     last_seen: datetime
     expires_at: datetime
     user_agent: str | None
     current: bool
+    key: str = ""
+    ip: str | None = None
 
 
 # D1.2, Uebergang bis D1.4/D1.5 (WEB_API_AUTH_REQUIRED=false): wie unter ADR-0007 darf jeder im
@@ -271,6 +290,7 @@ class IdentityService:
             raise LoginFailed
         if not self._verify(password, record.password_hash):
             self._log(name, record.id, ip, "wrong_password", now)
+            self._warn_if_locked(record, now)
             raise LoginFailed
         if not record.active:
             self._log(name, record.id, ip, "disabled", now)
@@ -343,6 +363,8 @@ class IdentityService:
             or not self._verify(current, record.password_hash)
         ):
             self._log(user.username, user.id, None, "wrong_password", now)
+            if record is not None:
+                self._warn_if_locked(record, now)
             raise WrongPassword
         problems = password_problems(new, username=user.username)
         if new == current:
@@ -432,23 +454,40 @@ class IdentityService:
         """Sendet die offenen Events der Outbox; gibt die Anzahl zurueck."""
         return self._store.publish_pending(publish)
 
-    def active_sessions(self, user: User, *, current: str | None) -> list[ActiveSession]:
-        """Die gueltigen Sitzungen, zuletzt aktive zuerst. ``current``: Hash dieser Sitzung."""
+    def _active(self, user: User) -> list[SessionRecord]:
         now = self.now()
-        active = [
+        return [
             s
             for s in self._store.list_sessions(user.id)
             if self.sessions.is_active(
                 expires_at=s.expires_at, last_seen=s.last_seen, revoked=s.revoked, now=now
             )
         ]
-        active.sort(key=lambda s: (s.last_seen, s.created_at), reverse=True)
+
+    def active_sessions(self, user: User, *, current: str | None) -> list[ActiveSession]:
+        """Die gueltigen Sitzungen, zuletzt aktive zuerst. ``current``: Hash dieser Sitzung."""
+        active = sorted(self._active(user), key=lambda s: (s.last_seen, s.created_at), reverse=True)
         return [
             ActiveSession(
-                s.created_at, s.last_seen, s.expires_at, s.user_agent, s.id_hash == current
+                s.created_at,
+                s.last_seen,
+                s.expires_at,
+                s.user_agent,
+                s.id_hash == current,
+                key=session_key(s.id_hash),
+                ip=s.ip,
             )
             for s in active
         ]
+
+    def end_session(self, user: User, key: str) -> str:
+        """Beendet eine gueltige eigene Sitzung (S09); gibt ihren Hash zurueck, damit der Hub
+        ihre WebSockets trennt. Wirft ``UnknownSession``, auch fuer eine fremde Sitzung."""
+        for session in self._active(user):
+            if session_key(session.id_hash) == key:
+                self._store.revoke_session(session.id_hash, reason="logout", at=self.now())
+                return session.id_hash
+        raise UnknownSession(key)
 
     def revoke_all(self, user: User) -> list[str]:
         """Ueberall abmelden, auch diese Sitzung; gibt die widerrufenen Hashes zurueck."""
@@ -457,7 +496,40 @@ class IdentityService:
     # --- Konten verwalten (D1.4, nur Admins) ---
 
     def accounts(self) -> list[Account]:
-        return [Account.of(record) for record in self._store.list_users()]
+        now = self.now()
+        return [
+            Account.of(record, locked_until=self._locked_until(record.username, now))
+            for record in self._store.list_users()
+        ]
+
+    def unlock(self, user_id: int, *, by: User | None = None) -> None:
+        """Hebt die Sperre eines Kontos nach Fehlversuchen auf (S04), auch am eigenen; danach
+        zaehlt es neu. Die Sperre einer IP-Adresse bleibt. ``by``: der Admin im UI, ``None`` fuer
+        das Kommando im Container. Wirft ``UnknownUser``."""
+        record = self._store.get_user(user_id)
+        if record is None:
+            raise UnknownUser(user_id)
+        self._log(record.username, record.id, None, UNLOCKED, self.now())
+        actor = "per Kommando" if by is None else f"von Konto {by.id}"
+        log.info("Sperre von Konto %d %s aufgehoben", record.id, actor)
+
+    def _locked_until(self, username: str, now: datetime) -> datetime | None:
+        times = self._store.failure_times(username=username, since=self.lockout.since(now), now=now)
+        return self.lockout.locked_until(times)
+
+    def _warn_if_locked(self, record: UserRecord, now: datetime) -> None:
+        """Warnung im Log, wenn dieser Fehlversuch das Konto sperrt (S04): nur ID und Rolle."""
+        times = self._store.failure_times(
+            username=record.username, since=self.lockout.since(now), now=now
+        )
+        if len(times) == self.lockout.max_failures:
+            log.warning(
+                "Konto %d (%s) nach %d Fehlversuchen fuer %d Minuten gesperrt",
+                record.id,
+                record.role,
+                len(times),
+                int(self.lockout.window.total_seconds() // 60),
+            )
 
     def create_account(
         self,

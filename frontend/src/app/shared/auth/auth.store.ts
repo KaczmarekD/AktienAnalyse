@@ -18,6 +18,9 @@ import type { Health, Me, SessionState } from '../../api/types.gen';
 import { RealtimeService } from '../realtime/realtime.service';
 
 export const SESSION_ENDED = 'Deine Sitzung ist abgelaufen. Bitte melde dich neu an.';
+/** F10: nach dem eigenen Abmelden, statt „abgelaufen“. */
+export const SIGNED_OUT = 'Du bist abgemeldet.';
+export const SIGNED_OUT_EVERYWHERE = 'Du bist auf allen Geräten abgemeldet.';
 const HOME = '/ranking';
 /** D3.6: Ziel nach der Anmeldung ohne Rücksprung; die Startseite wählt „Meine Depots“. */
 const START = '/';
@@ -79,6 +82,9 @@ export class AuthStore {
   readonly canManageUsers = computed(() => this.user()?.role === 'admin');
   /** Warum die Anmeldeseite erscheint, etwa nach Ablauf der Sitzung. */
   readonly notice = signal<string | undefined>(undefined);
+  /** Während der eigenen Abmeldung (F10): Das Ende der Sitzung, das der Server dabei meldet
+   * (WebSocket 4401, 401), ist gewollt und keine abgelaufene Sitzung. */
+  private leaving = false;
 
   /**
    * Die Topics der Sitzung für den WebSocket (D9.4a: ``user:<id>``), ``null`` ohne Verbindung,
@@ -135,7 +141,7 @@ export class AuthStore {
 
   /** Die Sitzung endete auf dem Server (401, WebSocket 4401): zur Anmeldung, falls nötig. */
   sessionEnded(): void {
-    if (!this.account()) {
+    if (!this.account() || this.leaving) {
       return;
     }
     this.account.set(undefined);
@@ -147,15 +153,30 @@ export class AuthStore {
   }
 
   async logout(): Promise<void> {
-    if (!(await this.ok(() => logoutRequest({})))) {
-      // Der Server hat nicht abgemeldet: Gilt die Sitzung noch, bleibt der Nutzer angemeldet,
-      // statt nur so auszusehen, als wäre er es nicht mehr
-      if (await this.refresh()) {
-        return;
+    await this.leave(() => this.ok(() => logoutRequest({})), SIGNED_OUT);
+  }
+
+  /**
+   * Selbst abmelden (Abmelden, überall abmelden, diese Sitzung beenden): ``action`` beendet die
+   * Sitzung auf dem Server, danach geht es zur Anmeldung mit ``notice``. Gelingt ``action`` nicht
+   * und gilt die Sitzung noch, bleibt der Nutzer angemeldet, statt nur so auszusehen, als wäre
+   * er es nicht mehr; dann ``false``.
+   */
+  async leave(action: () => Promise<boolean>, notice: string): Promise<boolean> {
+    this.leaving = true;
+    try {
+      if (!(await action()) && (await this.refresh())) {
+        return false;
       }
+      this.signedOut();
+      if (this.required()) {
+        this.notice.set(notice);
+      }
+      await this.router.navigateByUrl(this.required() ? '/login' : HOME);
+      return true;
+    } finally {
+      this.leaving = false;
     }
-    this.signedOut();
-    await this.router.navigateByUrl(this.required() ? '/login' : HOME);
   }
 
   private async load(): Promise<void> {

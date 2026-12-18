@@ -29,8 +29,8 @@ import {
   startGuard,
 } from './auth.guard';
 import { authInterceptor, jsonWritesInterceptor } from './auth.interceptor';
-import { AuthStore, safeNext, SESSION_ENDED } from './auth.store';
-import { ACCOUNT_CONTROLS } from './controls';
+import { AuthStore, safeNext, SESSION_ENDED, SIGNED_OUT } from './auth.store';
+import { ACCOUNT_CONTROLS, USERNAME_PATTERN } from './controls';
 import { oneTimePassword } from './one-time-password';
 
 const HEALTH = '/api/v1/health';
@@ -160,6 +160,21 @@ describe('AuthStore', () => {
     request.flush(null, { status: 204, statusText: 'No Content' });
     await done;
     expect(auth.user()).toBeUndefined();
+    expect(TestBed.inject(Router).url).toBe('/login');
+    expect(auth.notice()).toBe(SIGNED_OUT); // F10: nicht „abgelaufen“
+  });
+
+  it('own logout: the WebSocket closing on the way is no expired session (F10)', async () => {
+    const auth = await start({ user: me() });
+    FakeWebSocket.latest().open();
+    const done = auth.logout();
+    await new Promise((resolve) => setTimeout(resolve));
+    // Der Server trennt den WebSocket der Sitzung, bevor die Antwort ankommt
+    FakeWebSocket.latest().end(4401);
+    await new Promise((resolve) => setTimeout(resolve));
+    http().expectOne('/api/v1/auth/logout').flush(null, { status: 204, statusText: 'No Content' });
+    await done;
+    expect(auth.notice()).toBe(SIGNED_OUT);
     expect(TestBed.inject(Router).url).toBe('/login');
   });
 
@@ -405,6 +420,21 @@ describe('oneTimePassword', () => {
   it('comes from the random source of the browser', () => {
     const values = new Set(Array.from({ length: 20 }, () => oneTimePassword()));
     expect(values.size).toBe(20);
+  });
+});
+
+describe('USERNAME_PATTERN', () => {
+  // Dieselben Fälle wie test_identity_domain.py im web-api (F29)
+  it('accepts what the server accepts', () => {
+    for (const name of ['abc', 'dennis', 'd.k', 'user_1', 'a-b-c', 'x'.repeat(32)]) {
+      expect(USERNAME_PATTERN.test(name), name).toBe(true);
+    }
+  });
+
+  it('rejects what the server rejects', () => {
+    for (const name of ['ab', 'a'.repeat(33), 'mit leer', 'jürgen', '-start', '', 'a;b']) {
+      expect(USERNAME_PATTERN.test(name), name).toBe(false);
+    }
   });
 });
 

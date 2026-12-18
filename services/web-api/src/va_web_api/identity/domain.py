@@ -1,12 +1,15 @@
 """Fachregeln der Anmeldung (D1.1, docs/architecture/depot/nutzer.md): rein, ohne Ein-/Ausgabe.
 
 - Benutzernamen: klein geschrieben, 3 bis 32 Zeichen aus a-z, 0-9, ``.``, ``_`` und ``-``.
-- Passwoerter (NUT-05): mindestens 12 Zeichen, nicht in der Liste haeufiger Passwoerter, ohne den
+- Passwoerter (NUT-05): mindestens 12 Zeichen, kein haeufiges Passwort und kein Wort daraus mit
+  Ziffern oder Zeichen am Rand, kein einfaches Muster (seit S13, ``passwords``), ohne den
   Benutzernamen. Gespeichert wird nur ein scrypt-Hash (Standardbibliothek, keine native
   Abhaengigkeit fuer den J4125). Die Parameter stehen im Hash, ein spaeterer Wechsel bleibt moeglich.
 - Sitzungen (NUT-01): zufaellige ID mit 256 Bit im Cookie, in der Datenbank nur ihr SHA-256.
   Ablauf nach 12 h ohne Aktivitaet, spaetestens nach 30 Tagen.
-- Sperre (NUT-06): ab 5 Fehlversuchen je Konto oder je IP-Adresse, 15 Minuten.
+- Sperre (NUT-06): ab 5 Fehlversuchen je Konto oder je IP-Adresse, 15 Minuten. Seit S04 hebt ein
+  Admin die Sperre eines Kontos auf (Zeile ``unlocked`` in ``login_event``): Gezaehlt wird je
+  Konto seit dem letzten Erfolg oder dem letzten Aufheben.
 - Mail-Adresse (NUT-10, D1.6): eine neue gilt erst nach dem Link aus der Mail, der 24 h
   gilt; gespeichert ist nur der SHA-256 seines Tokens.
 """
@@ -22,14 +25,24 @@ import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
+from .passwords import is_common, is_simple
+
 ROLES = ("admin", "user")
 STATUSES = ("active", "disabled")
-# Gruende in login_event; nur die ersten beiden zaehlen fuer die Sperre
+# Gruende in login_event; nur die ersten beiden zaehlen fuer die Sperre. "unlocked" (S04): ein
+# Admin hat die Sperre aufgehoben, danach zaehlt das Konto neu (wie nach "ok", aber kein Erfolg)
 FAILURE_REASONS = ("wrong_password", "unknown_user")
-LOGIN_REASONS = ("ok", *FAILURE_REASONS, "locked", "disabled")
+UNLOCKED = "unlocked"
+LOGIN_REASONS = ("ok", *FAILURE_REASONS, "locked", "disabled", UNLOCKED)
 REVOKE_REASONS = ("logout", "admin", "password_changed", "disabled")
 
 USERNAME_PATTERN = re.compile(r"[a-z0-9][a-z0-9._-]{2,31}")
+# F29: derselbe Text steht unter dem Feld im UI und in seiner Pruefung
+# (frontend/src/app/shared/auth/controls.ts, USERNAME_RULE); ein Test haelt beide gleich
+USERNAME_RULE = (
+    "3 bis 32 Zeichen aus a-z, 0-9, Punkt, Unterstrich und Bindestrich, "
+    "am Anfang ein Buchstabe oder eine Ziffer"
+)
 # Bewusst schlicht: genau ein @, davor etwas, dahinter eine Domain mit Punkt, kein
 # Leerzeichen und keine Steuerzeichen (die Adresse landet im Kopf einer Mail)
 _EMAIL_PART = r"[^@\s\x00-\x1f\x7f]+"
@@ -41,45 +54,6 @@ EMAIL_CONFIRMATION_LIMIT = 5
 EMAIL_CONFIRMATION_WINDOW = timedelta(hours=1)
 MIN_PASSWORD_LENGTH = 12
 
-# Bewusst klein: Kurze Passwoerter scheitern schon an der Laenge. Die Liste faengt die haeufigsten
-# Muster ab 12 Zeichen ab; erweitern, wenn noetig.
-COMMON_PASSWORDS = frozenset(
-    {
-        "123456789012",
-        "1234567890123",
-        "12345678901234",
-        "123123123123",
-        "111111111111",
-        "000000000000",
-        "qwertzuiop12",
-        "qwertyuiop12",
-        "qwertzuiopü1",
-        "asdfghjkl123",
-        "password1234",
-        "password12345",
-        "passwort1234",
-        "passwort12345",
-        "passwordpassword",
-        "passwortpasswort",
-        "iloveyou1234",
-        "letmein12345",
-        "welcome12345",
-        "willkommen12",
-        "willkommen123",
-        "geheimgeheim",
-        "hallohallo12",
-        "sommer2026!!",
-        "winter2026!!",
-        "administrator",
-        "administrator1",
-        "changeme1234",
-        "bitteaendern",
-        "bitte-aendern",
-        "dkbbanking12",
-        "aktienanalyse",
-    }
-)
-
 
 class InvalidUsername(ValueError):
     pass
@@ -89,11 +63,7 @@ def normalize_username(raw: str) -> str:
     """Klein geschrieben und ohne Rand; wirft ``InvalidUsername`` bei unzulaessigen Zeichen."""
     name = raw.strip().lower()
     if not USERNAME_PATTERN.fullmatch(name):
-        msg = (
-            "Benutzername: 3 bis 32 Zeichen aus a-z, 0-9, Punkt, Unterstrich und Bindestrich, "
-            "beginnend mit Buchstabe oder Ziffer"
-        )
-        raise InvalidUsername(msg)
+        raise InvalidUsername(USERNAME_RULE)
     return name
 
 
@@ -106,12 +76,12 @@ def password_problems(password: str, username: str | None = None) -> list[str]:
     problems: list[str] = []
     if len(password) < MIN_PASSWORD_LENGTH:
         problems.append(f"mindestens {MIN_PASSWORD_LENGTH} Zeichen")
-    if password.lower() in COMMON_PASSWORDS:
-        problems.append("steht in der Liste haeufiger Passwoerter")
-    if len(set(password)) == 1:
-        problems.append("besteht aus einem einzigen Zeichen")
+    if is_common(password):
+        problems.append("ist ein häufiges Passwort oder ein häufiges Wort mit Ziffern oder Zeichen")
+    if is_simple(password):
+        problems.append("ist ein einfaches Muster (Wiederholung, Reihe oder Tastaturfolge)")
     if username and username.lower() in password.lower():
-        problems.append("enthaelt den Benutzernamen")
+        problems.append("enthält den Benutzernamen")
     return problems
 
 
@@ -193,6 +163,17 @@ def token_hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
+SESSION_KEY_LENGTH = 16
+
+
+def session_key(id_hash: str) -> str:
+    """Kennung einer Sitzung in der Liste des eigenen Kontos (S09): abgeleitet aus dem Hash, damit
+    die API weder die Sitzungs-ID noch ihren gespeicherten Hash nennt. 64 Bit reichen, um die
+    Sitzungen eines Kontos zu unterscheiden; beenden kann man ohnehin nur eigene."""
+    digest = hashlib.sha256(f"va-session-key:{id_hash}".encode("ascii")).hexdigest()
+    return digest[:SESSION_KEY_LENGTH]
+
+
 @dataclass(frozen=True)
 class SessionPolicy:
     idle: timedelta = timedelta(hours=12)
@@ -229,3 +210,11 @@ class LockoutPolicy:
 
     def is_locked(self, failures: Failures) -> bool:
         return max(failures.by_user, failures.by_ip) >= self.max_failures
+
+    def locked_until(self, failures: list[datetime]) -> datetime | None:
+        """Bis wann ein Konto mit diesen Fehlversuchen (im Fenster, seit dem letzten Erfolg oder
+        Aufheben) gesperrt ist; ``None`` ohne Sperre. Sie endet, wenn der fuenftjuengste das
+        Fenster verlaesst."""
+        if len(failures) < self.max_failures:
+            return None
+        return sorted(failures, reverse=True)[self.max_failures - 1] + self.window

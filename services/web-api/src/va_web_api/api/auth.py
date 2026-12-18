@@ -198,6 +198,7 @@ def me_of(user: User, identity: IdentityService | None = None) -> Me:
         email=user.email,
         must_change_password=user.must_change_password,
         pending_email=None if identity is None else identity.pending_email(user),
+        email_confirmed_at=user.email_confirmed_at,
     )
 
 

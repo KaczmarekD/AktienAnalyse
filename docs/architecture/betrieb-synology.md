@@ -301,6 +301,17 @@ Weitere Konten legt ein Admin danach im UI unter „Nutzer“ an. Seit D1.5 verl
 eine Anmeldung, und die geht nur über HTTPS, denn das Sitzungs-Cookie ist `Secure`: Vor dem ersten
 Aufruf den [Reverse-Proxy von DSM](#https-über-den-reverse-proxy-von-dsm) einrichten.
 
+**Gesperrtes Konto (seit der UI-Sichtung, 12/2026):** Nach 5 falschen Passwörtern ist ein Konto
+15 Minuten gesperrt, das Log des web-api meldet „Konto … gesperrt“ mit ID und Rolle. Ein Admin hebt
+die Sperre im UI unter „Nutzer“ auf („Sperre aufheben“). Ist der einzige Admin gesperrt, geht es im
+Container (Exit 1: Konto unbekannt, 2: Datenbank nicht eingerichtet):
+
+```bash
+docker compose exec web-api python -m va_web_api.admin unlock-user <name>
+```
+
+Die Sperre der Adresse, von der die falschen Passwörter kamen, bleibt bis zum Ende der 15 Minuten.
+
 **Mail-Adresse ändern (seit D1.6):** Ein Nutzer trägt die neue Adresse unter „Konto“ ein. Sie gilt
 erst, wenn er den Link aus der Bestätigungsmail öffnet (24 Stunden, einmal). Die Mail schickt
 `notification` über dasselbe SMTP wie den Report. Der Link zeigt auf die Adresse, unter der das UI

@@ -182,6 +182,51 @@ class TestFailures:
         )
         assert (failures.by_user, failures.by_ip) == (0, 0)
 
+    def test_unlocking_resets_the_account_but_not_the_address(self, store):
+        """S04: Ein Admin hebt die Sperre des Kontos auf; die Adresse, von der geraten wurde,
+        zaehlt weiter."""
+        for minute in range(5):
+            store.record_login(
+                username="dennis",
+                user_id=1,
+                ip="10.0.0.66",
+                ok=False,
+                reason="wrong_password",
+                at=T0 + timedelta(minutes=minute),
+            )
+        store.record_login(
+            username="dennis",
+            user_id=1,
+            ip=None,
+            ok=False,
+            reason="unlocked",
+            at=T0 + timedelta(minutes=5),
+        )
+        failures = store.count_failures(
+            username="dennis", ip="10.0.0.66", since=T0, now=T0 + timedelta(minutes=6)
+        )
+        assert (failures.by_user, failures.by_ip) == (0, 5)
+        assert store.failure_times(username="dennis", since=T0, now=T0 + timedelta(minutes=6)) == []
+
+    def test_failure_times_since_the_last_success(self, store):
+        for minute, ok in ((1, False), (2, True), (3, False), (4, False)):
+            store.record_login(
+                username="dennis",
+                user_id=None,
+                ip="10.0.0.1",
+                ok=ok,
+                reason="ok" if ok else "wrong_password",
+                at=T0 + timedelta(minutes=minute),
+            )
+        store.record_login(
+            username="dennis", user_id=None, ip=None, ok=False, reason="locked", at=T0
+        )
+        times = store.failure_times(username="dennis", since=T0, now=T0 + timedelta(minutes=5))
+        assert times == [T0 + timedelta(minutes=3), T0 + timedelta(minutes=4)]
+        assert store.failure_times(
+            username="dennis", since=T0 + timedelta(minutes=4), now=T0 + timedelta(minutes=5)
+        ) == [T0 + timedelta(minutes=4)]
+
     def test_rejections_during_a_lock_do_not_count(self, store):
         store.record_login(
             username="dennis", user_id=None, ip="10.0.0.1", ok=False, reason="locked", at=T0
@@ -212,6 +257,7 @@ class TestSessions:
         )
         assert session.last_seen == T0
         assert not session.revoked
+        assert session.ip == "10.0.0.1"  # S09: fuer die eigene Sitzungsliste
 
     def test_unknown(self, store):
         assert store.find_session("b" * 64) is None
@@ -308,6 +354,27 @@ class TestEmailConfirmation:
             expires_at=T0 + timedelta(hours=24, minutes=minute),
             at=T0 + timedelta(minutes=minute),
             envelope=None,
+        )
+
+    def test_the_time_of_confirmation_stays_with_the_address(self, store):
+        """F28: bestaetigt am ...; eine vom Admin eingetragene Adresse hat keinen Zeitpunkt."""
+        user_id = store.create_user(
+            username="anna",
+            role="user",
+            password_hash=HASH,
+            display_name="Anna",
+            email="alt@example.com",
+            at=T0,
+        )
+        assert store.get_user(user_id).email_confirmed_at is None  # type: ignore[union-attr]
+        self._request(store, user_id)
+        assert store.confirm_email("t" * 64, at=T0 + timedelta(minutes=5))
+        store.set_display_name(user_id, "Anna B.", at=T0 + timedelta(minutes=6))
+        found = store.get_user(user_id)
+        assert found is not None
+        assert (found.email, found.email_confirmed_at) == (
+            "neu@example.com",
+            T0 + timedelta(minutes=5),
         )
 
     def test_a_request_is_pending_until_confirmed(self, store):

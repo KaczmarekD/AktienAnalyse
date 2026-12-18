@@ -15,7 +15,7 @@ Der User will die Anmeldung zusätzlich zum Passwort mit einem YubiKey schützen
 |---|---|---|
 | Passwort | `hashlib.scrypt` (N = 2¹⁷, r = 8, p = 1, 128 MiB), Format `scrypt$n$r$p$salt$hash`, höchstens zwei Hashes zugleich (`HASH_SLOTS`). Mindestens 12 Zeichen, Liste häufiger Passwörter, nicht der Name. Unbekannter Name prüft einen Dummy-Hash. | `va_web_api.identity.domain.PasswordHasher`, `identity.service` |
 | Sitzung | Zufällige ID mit 256 Bit im Cookie `__Host-va_session` (`HttpOnly`, `Secure`, `SameSite=Strict`, Pfad `/`; lokal `va_session`). In `identity.session` nur ihr SHA-256. Aktivität in `session_seen` höchstens alle 10 Minuten, Ablauf nach 12 h ohne Aktivität, spätestens nach 30 Tagen. Widerruf als Zeile in `session_revocation`. | `identity.service.IdentityService.login`, `api/auth.py` |
-| Sperre | Gezählt aus `login_event`: falsches Passwort und unbekannter Name, je Konto seit dessen letztem Erfolg und je IP seit dem letzten Erfolg dort, höchstens 15 Minuten zurück. Ab 5 gilt 15 Minuten 429, auch mit richtigem Passwort. Beim Passwort ändern zählt ein falsches bisheriges Passwort nur je Konto. | `domain.LockoutPolicy`, `adapters/postgres/identity_store.py` (`_FAILURES`) |
+| Sperre | Gezählt aus `login_event`: falsches Passwort und unbekannter Name, je Konto seit dessen letztem Erfolg und je IP seit dem letzten Erfolg dort, höchstens 15 Minuten zurück. Ab 5 gilt 15 Minuten 429, auch mit richtigem Passwort. Beim Passwort ändern zählt ein falsches bisheriges Passwort nur je Konto. Seit der UI-Sichtung (S04) hebt ein Admin die Sperre eines Kontos auf (`login_event` mit Grund `unlocked`, zählt je Konto wie ein Erfolg, je IP nicht). | `domain.LockoutPolicy`, `adapters/postgres/identity_store.py` (`_FAILURES`) |
 | Antworten | 401 sagt nicht, was falsch war. Ein 422 wiederholt unter `/auth/`, `/me/`, `/admin/` und `/bank/` keine Eingabe (`PASSWORD_PATHS`). | `api/auth.py`, `main.py` |
 | Einmal-Passwort | `must_change`: Alle Endpunkte außer `/me` antworten 403, der WebSocket nimmt nichts an. | `api/auth.current_user` |
 | Deaktivieren | `user_status`, widerruft alle Sitzungen des Kontos. | `IdentityService.set_active` |
@@ -317,7 +317,8 @@ Alles im Schema `identity`, Besitzer web-api, Rolle `va_identity`, jede Tabelle 
 | `second_factor_event` | id, user_id, action, credential, actor_user_id, actor_name (beim Kommando `--by`), via (`self`, `admin`, `cli`), at | anfügen, das Prüfprotokoll |
 
 `login_event` bekommt die Gründe `second_factor_pending`, `wrong_second_factor` und
-`wrong_recovery_code` (Check-Constraint neu, keine neue Spalte). Aktionen in `second_factor_event`:
+`wrong_recovery_code` (Check-Constraint neu mit allen bisherigen Gründen, seit Migration 0045 auch
+`unlocked`; keine neue Spalte). Aktionen in `second_factor_event`:
 `key_added`, `key_renamed`, `key_revoked`, `recovery_codes_created`, `recovery_code_used`, `reset`,
 `sign_count_regression`.
 

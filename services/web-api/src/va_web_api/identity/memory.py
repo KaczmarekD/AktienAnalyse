@@ -15,7 +15,7 @@ from typing import Any
 
 from va_contracts import Envelope
 
-from .domain import FAILURE_REASONS, Failures
+from .domain import FAILURE_REASONS, UNLOCKED, Failures
 from .ports import EmailConfirmationRecord, SessionRecord, UserExists, UserRecord
 
 
@@ -37,6 +37,7 @@ class _User:
     display_name: str | None
     email: str | None
     created_at: datetime
+    email_confirmed_at: datetime | None = None
     statuses: list[str] = field(default_factory=lambda: ["active"])
     # (Hash, must_change); gueltig ist der juengste Eintrag
     passwords: list[tuple[str, bool]] = field(default_factory=list)
@@ -48,6 +49,7 @@ class _Session:
     created_at: datetime
     expires_at: datetime
     user_agent: str | None
+    ip: str | None = None
     seen: list[datetime] = field(default_factory=list)
     revoked: bool = False
 
@@ -120,6 +122,7 @@ class MemoryIdentityStore:
             password_hash=password_hash,
             must_change=must_change,
             created_at=user.created_at,
+            email_confirmed_at=user.email_confirmed_at,
         )
 
     def find_user(self, username: str) -> UserRecord | None:
@@ -176,22 +179,37 @@ class MemoryIdentityStore:
     ) -> None:
         self._events.append(LoginEvent(username, user_id, ip, ok, reason, at))
 
+    def _failures(
+        self, events: list[LoginEvent], *, since: datetime, unlock: bool
+    ) -> list[LoginEvent]:
+        """Fehlversuche nach dem letzten Erfolg (mit ``unlock`` auch nach dem letzten Aufheben).
+        "Seit" nach Reihenfolge, nicht nach Zeit: gleiche Zeitstempel."""
+        last = max(
+            (i for i, e in enumerate(events) if e.ok or (unlock and e.reason == UNLOCKED)),
+            default=-1,
+        )
+        return [
+            e
+            for e in events[last + 1 :]
+            if not e.ok and e.reason in FAILURE_REASONS and since <= e.at
+        ]
+
     def count_failures(
         self, *, username: str, ip: str | None, since: datetime, now: datetime
     ) -> Failures:
-        def failures_after_last_success(events: list[LoginEvent]) -> int:
-            # "Seit dem letzten Erfolg" nach Reihenfolge, nicht nach Zeit: gleiche Zeitstempel
-            last_ok = max((i for i, e in enumerate(events) if e.ok), default=-1)
-            return sum(
-                1
-                for e in events[last_ok + 1 :]
-                if not e.ok and e.reason in FAILURE_REASONS and since <= e.at <= now
-            )
-
         events = [e for e in self._events if e.at <= now]
-        by_user = failures_after_last_success([e for e in events if e.username == username])
-        by_ip = 0 if ip is None else failures_after_last_success([e for e in events if e.ip == ip])
+        own = [e for e in events if e.username == username]
+        by_user = len(self._failures(own, since=since, unlock=True))
+        by_ip = (
+            0
+            if ip is None
+            else len(self._failures([e for e in events if e.ip == ip], since=since, unlock=False))
+        )
         return Failures(by_user=by_user, by_ip=by_ip)
+
+    def failure_times(self, *, username: str, since: datetime, now: datetime) -> list[datetime]:
+        own = [e for e in self._events if e.at <= now and e.username == username]
+        return [e.at for e in self._failures(own, since=since, unlock=True)]
 
     def create_session(
         self,
@@ -201,9 +219,9 @@ class MemoryIdentityStore:
         created_at: datetime,
         expires_at: datetime,
         user_agent: str | None,
-        ip: str | None,  # noqa: ARG002 - wie der Postgres-Speicher
+        ip: str | None,
     ) -> None:
-        self._sessions[id_hash] = _Session(user_id, created_at, expires_at, user_agent)
+        self._sessions[id_hash] = _Session(user_id, created_at, expires_at, user_agent, ip)
 
     def _session(self, id_hash: str, session: _Session) -> SessionRecord:
         return SessionRecord(
@@ -214,6 +232,7 @@ class MemoryIdentityStore:
             last_seen=max([session.created_at, *session.seen]),
             revoked=session.revoked,
             user_agent=session.user_agent,
+            ip=session.ip,
         )
 
     def find_session(self, id_hash: str) -> SessionRecord | None:
@@ -286,12 +305,13 @@ class MemoryIdentityStore:
     def count_email_confirmations(self, user_id: int, *, since: datetime) -> int:
         return sum(1 for c in self._confirmations if c.user_id == user_id and c.created_at >= since)
 
-    def confirm_email(self, token_hash: str, *, at: datetime) -> bool:  # noqa: ARG002
+    def confirm_email(self, token_hash: str, *, at: datetime) -> bool:
         found = self._confirmation(token_hash)
         if found is None or found.used:
             return False
         found.used = True
         self._users[found.user_id].email = found.email
+        self._users[found.user_id].email_confirmed_at = at
         return True
 
     def pending_email(self, user_id: int, *, now: datetime) -> str | None:

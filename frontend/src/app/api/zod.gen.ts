@@ -13,6 +13,7 @@ export const zAccount = z.object({
   display_name: z.string().nullable(),
   email: z.string().nullable(),
   id: z.int(),
+  locked_until: z.iso.datetime({ offset: true }).nullish(),
   must_change_password: z.boolean(),
   role: z.enum(['admin', 'user']),
   username: z.string(),
@@ -877,6 +878,7 @@ export const zDepotBonds = z.object({
 export const zMe = z.object({
   display_name: z.string().nullable(),
   email: z.string().nullable(),
+  email_confirmed_at: z.iso.datetime({ offset: true }).nullish(),
   id: z.int(),
   must_change_password: z.boolean(),
   pending_email: z.string().nullish(),
@@ -1697,11 +1699,16 @@ export const zSecurityNews = z.object({
  * SessionInfo
  *
  * Eine gueltige Sitzung des eigenen Kontos; ``current`` ist die dieser Anfrage.
+ *
+ * Seit S09 ``key`` zum Beenden (``POST /me/sessions/{key}/revoke``), abgeleitet aus der
+ * Sitzung, nicht die Sitzungs-ID, und ``ip``, die Adresse bei der Anmeldung.
  */
 export const zSessionInfo = z.object({
   created_at: z.iso.datetime({ offset: true }),
   current: z.boolean(),
   expires_at: z.iso.datetime({ offset: true }),
+  ip: z.string().nullish(),
+  key: z.string(),
   last_seen: z.iso.datetime({ offset: true }),
   user_agent: z.string().nullable(),
 });
@@ -1959,6 +1966,15 @@ export const zResetPasswordPath = z.object({
  * Successful Response
  */
 export const zResetPasswordResponse = z.void();
+
+export const zUnlockUserPath = z.object({
+  user_id: z.int(),
+});
+
+/**
+ * Successful Response
+ */
+export const zUnlockUserResponse = z.void();
 
 export const zConfirmEmailBody = zEmailConfirmation;
 
@@ -2440,6 +2456,18 @@ export const zListSessionsResponse = z.array(zSessionInfo);
  * Successful Response
  */
 export const zRevokeAllSessionsResponse = z.void();
+
+export const zRevokeSessionPath = z.object({
+  session_key: z
+    .string()
+    .length(16)
+    .regex(/^[0-9a-f]+$/),
+});
+
+/**
+ * Successful Response
+ */
+export const zRevokeSessionResponse = z.void();
 
 /**
  * Successful Response

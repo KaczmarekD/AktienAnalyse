@@ -34,6 +34,9 @@ class UserRecord:
     password_hash: str | None  # juengster Hash; None nur, wenn nie einer gesetzt wurde
     must_change: bool = False  # D1.4: Einmal-Passwort, vor allem anderen zu ersetzen
     created_at: datetime | None = None
+    # F28: wann der Nutzer die Adresse per Link bestaetigt hat; None auch fuer eine Adresse, die
+    # ein Admin eingetragen hat (gilt nach NUT-10 als bestaetigt)
+    email_confirmed_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -45,6 +48,7 @@ class SessionRecord:
     last_seen: datetime  # juengster Eintrag in session_seen, sonst created_at
     revoked: bool
     user_agent: str | None = None
+    ip: str | None = None  # S09: Adresse bei der Anmeldung, nur fuer die eigene Sitzungsliste
 
 
 @dataclass(frozen=True)
@@ -111,7 +115,12 @@ class IdentityStore(Protocol):
         self, *, username: str, ip: str | None, since: datetime, now: datetime
     ) -> Failures:
         """Fehlversuche (``FAILURE_REASONS``) zwischen ``since`` und ``now``: je Konto seit
-        seinem letzten Erfolg, je IP seit dem letzten Erfolg von dort."""
+        seinem letzten Erfolg oder dem letzten Aufheben der Sperre (``UNLOCKED``, S04), je IP
+        seit dem letzten Erfolg von dort."""
+        ...
+
+    def failure_times(self, *, username: str, since: datetime, now: datetime) -> list[datetime]:
+        """Die Zeitpunkte der Fehlversuche je Konto, die ``count_failures`` zaehlt (S04)."""
         ...
 
     def create_session(

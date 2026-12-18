@@ -19,15 +19,16 @@
   align-items: center;
 }
 
-.row {
+// F28: Name und Mail-Adresse untereinander, je in voller Breite; 32 rem fassen auch lange
+// Adressen. Darunter der Stand der Adresse
+.profile {
   display: flex;
-  flex-wrap: wrap;
-  gap: var(--va-space-sm);
-  align-items: center;
+  flex-direction: column;
+  gap: var(--va-space-xs);
   max-width: 32rem;
 
-  mat-form-field {
-    flex: 1;
+  button {
+    align-self: flex-start;
   }
 }
 
@@ -52,7 +53,7 @@
   pointer-events: none;
 }
 
-// D1.6: die Adresse, die auf den Link aus der Mail wartet
-.pending {
-  margin: 0;
+// D1.6: die Adresse, die auf den Link aus der Mail wartet; F28: bestätigt
+.email-state {
+  margin: calc(-1 * var(--va-space-xs)) 0 var(--va-space-xs);
 }

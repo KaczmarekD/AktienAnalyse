@@ -3,6 +3,7 @@
 Nur mit echter Admin-Sitzung, auch im Uebergang ohne Sitzungspflicht (``session_admin``). Ein Admin
 vergibt Einmal-Passwoerter, der Nutzer ersetzt sie bei der ersten Anmeldung. Der Server schickt
 nie ein Passwort zurueck. Am eigenen Konto deaktiviert und setzt ein Admin hier nichts zurueck.
+Seit S04 sieht er, bis wann ein Konto nach Fehlversuchen gesperrt ist, und hebt die Sperre auf.
 """
 
 from __future__ import annotations
@@ -41,6 +42,7 @@ def _account(record: AccountRecord) -> Account:
         active=record.active,
         must_change_password=record.must_change_password,
         created_at=record.created_at,
+        locked_until=record.locked_until,
     )
 
 
@@ -99,6 +101,18 @@ def disable_user(user_id: int, request: Request, admin: SessionAdmin, identity: 
 def enable_user(user_id: int, request: Request, admin: SessionAdmin, identity: Identity) -> None:
     """Aktiviert ein Konto wieder; es braucht eine neue Anmeldung."""
     _change(request, lambda: identity.set_active(admin, user_id, active=True))
+
+
+@router.post(
+    "/{user_id}/unlock", status_code=204, responses={404: {"description": "Konto unbekannt"}}
+)
+def unlock_user(user_id: int, admin: SessionAdmin, identity: Identity) -> None:
+    """Hebt die Sperre nach Fehlversuchen auf (S04), auch am eigenen Konto; die Sitzungen
+    bleiben, wie sie sind."""
+    try:
+        identity.unlock(user_id, by=admin)
+    except UnknownUser as e:
+        raise HTTPException(status_code=404, detail="Konto unbekannt") from e
 
 
 @router.post(

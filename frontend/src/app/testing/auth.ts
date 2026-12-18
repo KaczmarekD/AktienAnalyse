@@ -1,6 +1,7 @@
 // Anmeldung in Komponententests (D1.4): ein fester Zustand statt GET /health und /me.
 import { computed, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
+import { Router } from '@angular/router';
 
 import type { Me } from '../api/types.gen';
 import { AuthStore } from '../shared/auth/auth.store';
@@ -20,9 +21,9 @@ export function me(values: Partial<Me> = {}): Me {
 
 export const ADMIN = me({ id: 1, username: 'dennis', role: 'admin', display_name: 'Dennis' });
 
-/** Was eine Seite vom AuthStore sieht; refresh, signedOut und logout zählen ihre Aufrufe. */
+/** Was eine Seite vom AuthStore sieht; refresh, signedOut, logout und leave zählen ihre Aufrufe. */
 export class FakeAuthStore {
-  readonly calls = { refresh: 0, signedOut: 0, logout: 0 };
+  readonly calls = { refresh: 0, signedOut: 0, logout: 0, leave: 0 };
   readonly ready = signal(true);
   readonly required = signal(true);
   readonly user = signal<Me | undefined>(undefined);
@@ -57,6 +58,18 @@ export class FakeAuthStore {
 
   sessionEnded(): void {
     this.user.set(undefined);
+  }
+
+  /** Wie AuthStore.leave: abgemeldet, mit Meldung zur Anmeldung; scheitert action, bleibt alles. */
+  async leave(action: () => Promise<boolean>, notice: string): Promise<boolean> {
+    this.calls.leave += 1;
+    if (!(await action())) {
+      return false;
+    }
+    this.signedOut();
+    this.notice.set(notice);
+    await TestBed.inject(Router).navigateByUrl('/login');
+    return true;
   }
 }
 

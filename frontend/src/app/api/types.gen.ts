@@ -31,6 +31,10 @@ export type Account = {
    */
   id: number;
   /**
+   * Locked Until
+   */
+  locked_until?: string | null;
+  /**
    * Must Change Password
    */
   must_change_password: boolean;
@@ -2169,6 +2173,10 @@ export type Me = {
    */
   email: string | null;
   /**
+   * Email Confirmed At
+   */
+  email_confirmed_at?: string | null;
+  /**
    * Id
    */
   id: number;
@@ -3758,6 +3766,9 @@ export type SecurityNews = {
  * SessionInfo
  *
  * Eine gueltige Sitzung des eigenen Kontos; ``current`` ist die dieser Anfrage.
+ *
+ * Seit S09 ``key`` zum Beenden (``POST /me/sessions/{key}/revoke``), abgeleitet aus der
+ * Sitzung, nicht die Sitzungs-ID, und ``ip``, die Adresse bei der Anmeldung.
  */
 export type SessionInfo = {
   /**
@@ -3772,6 +3783,14 @@ export type SessionInfo = {
    * Expires At
    */
   expires_at: string;
+  /**
+   * Ip
+   */
+  ip?: string | null;
+  /**
+   * Key
+   */
+  key: string;
   /**
    * Last Seen
    */
@@ -4331,6 +4350,52 @@ export type ResetPasswordResponses = {
 };
 
 export type ResetPasswordResponse = ResetPasswordResponses[keyof ResetPasswordResponses];
+
+export type UnlockUserData = {
+  body?: never;
+  path: {
+    /**
+     * User Id
+     */
+    user_id: number;
+  };
+  query?: never;
+  url: '/api/v1/admin/users/{user_id}/unlock';
+};
+
+export type UnlockUserErrors = {
+  /**
+   * Nicht angemeldet
+   */
+  401: unknown;
+  /**
+   * Nur fuer Admins
+   */
+  403: unknown;
+  /**
+   * Konto unbekannt
+   */
+  404: unknown;
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+  /**
+   * Anmeldung nicht eingerichtet (ohne Identitaets-Datenbank)
+   */
+  503: unknown;
+};
+
+export type UnlockUserError = UnlockUserErrors[keyof UnlockUserErrors];
+
+export type UnlockUserResponses = {
+  /**
+   * Successful Response
+   */
+  204: void;
+};
+
+export type UnlockUserResponse = UnlockUserResponses[keyof UnlockUserResponses];
 
 export type ConfirmEmailData = {
   body: EmailConfirmation;
@@ -6419,6 +6484,48 @@ export type RevokeAllSessionsResponses = {
 
 export type RevokeAllSessionsResponse =
   RevokeAllSessionsResponses[keyof RevokeAllSessionsResponses];
+
+export type RevokeSessionData = {
+  body?: never;
+  path: {
+    /**
+     * Session Key
+     */
+    session_key: string;
+  };
+  query?: never;
+  url: '/api/v1/me/sessions/{session_key}/revoke';
+};
+
+export type RevokeSessionErrors = {
+  /**
+   * Nicht angemeldet
+   */
+  401: unknown;
+  /**
+   * Keine gueltige eigene Sitzung
+   */
+  404: unknown;
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+  /**
+   * Anmeldung nicht eingerichtet (ohne Identitaets-Datenbank)
+   */
+  503: unknown;
+};
+
+export type RevokeSessionError = RevokeSessionErrors[keyof RevokeSessionErrors];
+
+export type RevokeSessionResponses = {
+  /**
+   * Successful Response
+   */
+  204: void;
+};
+
+export type RevokeSessionResponse = RevokeSessionResponses[keyof RevokeSessionResponses];
 
 export type LatestRankingData = {
   body?: never;
