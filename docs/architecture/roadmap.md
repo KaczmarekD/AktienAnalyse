@@ -360,6 +360,14 @@ Spezifikation: [depot/README.md](depot/README.md). Details:
   - [x] D7.6a Endpunkte (`0b1209c`; `…/preview` über RPCs `portfolio.digests.prepare` und `notification.digests.render`, `…/send-now` als Slot `manual` auf die Minute, `GET /digests` und `/digests/{id}`, `digest.sent` an `user:<id>`; keine Migration, nichts für die NAS)
   - [x] D7.6b Ansicht „Berichte“ und E2E bis Mailpit (`1ff4343`; `/reports` mit Abos, Dialog, Vorschau und Archiv im abgeschotteten iframe, „Jetzt senden“ leert die Outbox in `identity` sofort, Playwright mit axe bis zur Mail in Mailpit; keine Migration, nichts für die NAS)
   - [x] D7.7 Sofortmeldung (Soll) (`56c763b`; `va.portfolio.alert.raised` bei neuem kritischem Hinweis oder neuer Ad-hoc-Mitteilung, je Abo höchstens eine am Tag mit Hinweisen und News, Schalter im Abo-Dialog; keine Migration, nichts für die NAS)
+  - Nachtrag aus der UI-Sichtung (18.12.2026, F04, F05, F06, F15, F17, F30, F33): Tooltip zu
+    Terminen am Wochenende, fehlende Bausteine mit Grund im Abschnitt (auch „Markt“ ohne
+    Ranking, Vorschau mit den Bausteinen des Abos), Hinweise mit Namen und deutschen
+    Anlageklassen, kein kurzer „Wertpapier nicht erkannt“ unter „Erledigt“, Abo-Dialog mit
+    einheitlichen Feldern und Tooltips, Warnung ohne Mail-Adresse, feste Buttons und Rückmeldung,
+    Mail im Dialog 70 % hoch ohne waagrechtes Scrollen; dazu F25 (Beträge der Bericht-CSV mit zwei
+    Nachkommastellen). Contracts additiv (`DigestHintsV1.names`, `DigestRenderRequestV1.modules`),
+    keine Migration, nichts für die NAS
 - [x] D8 depot-gateway, Port `DepotSource`, Datei-Adapter 🔒 (geschnitten am 04.12.2026, Implementierungsplan; HIN-D02 „Bankstand älter als“ kommt mit den Bankverbindungen in D9)
   - [x] D8.1 Port `DepotSource` und normierter Bestand (04.12.2026)
   - [x] D8.2 Datei-Adapter Portfolio Performance (`24180e8`; Vermögensaufstellung als CSV, synthetische Proben, `bond_nominal_per_piece`; keine Migration, nichts für die NAS)

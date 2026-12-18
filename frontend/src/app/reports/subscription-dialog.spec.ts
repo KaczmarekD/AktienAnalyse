@@ -1,14 +1,19 @@
 // Dialog „Neues Abo“ und „Abo ändern“ (D7.6b, BER-01 bis BER-03): Er speichert selbst, ändert auf
 // die Version des Abos (If-Match), schließt sich mit dem Abo und bleibt bei einem Fehler offen.
+// Befunde der UI-Sichtung 12/2026: jedes Feld und jede Checkbox mit Tooltip, alle Felder in
+// derselben Art (F15); ein gewählter Wochentag darf auf das Wochenende fallen (F04).
 import { HttpTestingController } from '@angular/common/http/testing';
-import { TestBed } from '@angular/core/testing';
+import { DebugElement, getDebugNode } from '@angular/core';
+import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MATERIAL_ANIMATIONS } from '@angular/material/core';
 import { MatDialog, MatDialogRef } from '@angular/material/dialog';
+import { MatTooltip } from '@angular/material/tooltip';
 
 import type { ReportSubscription } from '../api/types.gen';
 import { apiTestingProviders } from '../testing/api';
 import { depot } from '../testing/depots';
 import { subscription } from '../testing/reports';
+import { controlsWithoutTooltip } from '../testing/tooltips';
 import { SubscriptionDialog, SubscriptionDialogData } from './subscription-dialog';
 
 const URL = '/api/v1/report-subscriptions';
@@ -48,6 +53,21 @@ function type(selector: string, value: string): void {
   input.value = value;
   input.dispatchEvent(new Event('input'));
   TestBed.tick();
+}
+
+/** Der Tooltip eines Elements im Dialog (MatTooltip am Element), sonst leer. */
+function tip(selector: string): string {
+  const debug = getDebugNode(el(selector)) as DebugElement | null;
+  return debug?.injector.get(MatTooltip, null)?.message ?? '';
+}
+
+/** Die Felder des Dialogs: Auswahl und Eingaben ohne die Checkboxen. */
+function fields(): HTMLElement[] {
+  return Array.from(
+    document.querySelectorAll<HTMLElement>(
+      'mat-dialog-container select, mat-dialog-container input:not([type="checkbox"])',
+    ),
+  );
 }
 
 async function settle(): Promise<void> {
@@ -137,10 +157,50 @@ describe('SubscriptionDialog', () => {
     expect(el<HTMLInputElement>('[data-field="alerts"] input').checked).toBe(true);
   });
 
-  it('needs a time', () => {
+  it('needs a time and says so at the locked button', async () => {
     open();
     type('[data-field="at"]', '');
-    expect(el<HTMLButtonElement>('button[data-action="save"]').disabled).toBe(true);
+    const save = el<HTMLButtonElement>('button[data-action="save"]');
+    expect(save.getAttribute('aria-disabled')).toBe('true');
+    expect(tip('button[data-action="save"]')).toContain('Uhrzeit');
+    save.click();
+    await settle();
+    TestBed.inject(HttpTestingController).expectNone(URL);
+  });
+
+  it('explains every field, checkbox and button (F15)', () => {
+    const ref = open();
+    const debug = getDebugNode(ref.componentRef!.location.nativeElement) as DebugElement;
+    const view = { debugElement: debug } as ComponentFixture<unknown>;
+    for (const kind of ['weekly', 'monthly', 'every_n_days', 'daily']) {
+      choose('[data-field="kind"]', kind);
+      expect(controlsWithoutTooltip(view), kind).toEqual([]);
+      for (const field of fields()) {
+        const name = field.getAttribute('data-field');
+        expect(tip(`[data-field="${name}"]`), `${kind}: ${name}`).not.toBe('');
+      }
+    }
+  });
+
+  it('shows every field in the same kind of box (F15)', () => {
+    open();
+    for (const kind of ['weekly', 'monthly', 'every_n_days']) {
+      choose('[data-field="kind"]', kind);
+      for (const field of fields()) {
+        expect(
+          field.closest('mat-form-field'),
+          field.getAttribute('data-field') ?? '',
+        ).not.toBeNull();
+      }
+    }
+  });
+
+  it('says that a chosen weekday may fall on a weekend (F04)', () => {
+    open();
+    expect(el<HTMLSelectElement>('[data-field="weekday"]').textContent).toContain('Samstag');
+    expect(tip('[data-field="weekday"]')).toContain('Wochenende');
+    choose('[data-field="kind"]', 'daily');
+    expect(tip('[data-field="kind"]')).toContain('Montag bis Freitag');
   });
 
   it('starts every n days from today in local time', () => {
@@ -155,10 +215,12 @@ describe('SubscriptionDialog', () => {
 
   it('needs at least one module', () => {
     open({ subscription: subscription({ id: 4, modules: ['news'] }) });
-    expect(el<HTMLButtonElement>('button[data-action="save"]').disabled).toBe(false);
+    const save = () => el<HTMLButtonElement>('button[data-action="save"]');
+    expect(save().getAttribute('aria-disabled')).not.toBe('true');
     el('[data-module="news"] input').click();
     TestBed.tick();
-    expect(el<HTMLButtonElement>('button[data-action="save"]').disabled).toBe(true);
+    expect(save().getAttribute('aria-disabled')).toBe('true');
+    expect(tip('button[data-action="save"]')).toContain('Baustein');
   });
 
   it('stays open and names the reason when the server refuses', async () => {

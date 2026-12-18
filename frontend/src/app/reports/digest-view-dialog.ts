@@ -44,13 +44,17 @@ export interface DigestView {
       </button>
     </mat-dialog-actions>
   `,
-  // Die Mail füllt den Inhalt des Dialogs (höchstens 65vh) und schrumpft, statt ihn scrollen zu
-  // lassen: Ein scrollbarer Inhalt ohne Element mit Fokus ist für die Tastatur nicht erreichbar
-  // (axe scrollable-region-focusable). Scrollen kann das iframe selbst, es ist fokussierbar.
+  // Die Mail ist so hoch wie im Lauf-Detail (`.mail-frame`, 70 % der Fensterhöhe, F33 der
+  // UI-Sichtung 12/2026). Dafür darf der Inhalt des Dialogs höher sein als die üblichen 65vh: 80vh
+  // lassen Platz für die Metazeile, Maß nur dieses Dialogs. Auf einem kleinen Fenster schrumpft
+  // die Mail, statt den Inhalt scrollen zu lassen: Ein scrollbarer Inhalt ohne Element mit Fokus
+  // ist für die Tastatur nicht erreichbar (axe scrollable-region-focusable). Scrollen kann das
+  // iframe selbst, es ist fokussierbar.
   styles: `
     mat-dialog-content {
       display: flex;
       flex-direction: column;
+      max-height: 80vh;
     }
     .meta {
       flex: none;

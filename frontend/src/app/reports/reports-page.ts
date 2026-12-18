@@ -19,6 +19,7 @@ import {
 } from '../api/sdk.gen';
 import type { DigestSummary, ReportSubscription } from '../api/types.gen';
 import { detailOf } from '../depots/controls';
+import { AuthStore } from '../shared/auth/auth.store';
 import { DayTimePipe } from '../shared/format';
 import { loaded, loadError } from '../shared/resource';
 import { ConfirmData, ConfirmDialog } from '../shared/ui/confirm-dialog';
@@ -42,8 +43,11 @@ interface Outcome {
 /** Antworten des web-api mit Grund in ``detail``. */
 const REASONED = new Set([404, 409, 422, 503]);
 
-/** Wie groß der Dialog mit der Mail ist; nur hier. */
-const VIEW_DIALOG = { width: '960px', maxWidth: '95vw' } as const;
+/**
+ * Wie groß der Dialog mit der Mail ist; nur hier. Breit genug für die Tabellen der Mail, hoch
+ * genug für ``.mail-frame`` mit 70 % der Fensterhöhe wie im Lauf-Detail (F33).
+ */
+const VIEW_DIALOG = { width: '960px', maxWidth: '95vw', maxHeight: '95vh' } as const;
 
 /**
  * Berichte (/reports, D7.6b, BER-01 bis BER-08): die eigenen Abos der Depotberichte als Karten mit
@@ -51,6 +55,11 @@ const VIEW_DIALOG = { width: '960px', maxWidth: '95vw' } as const;
  * „Jetzt senden“, Bearbeiten, Pausieren oder Fortsetzen und Beenden (mit Rückfrage). Darunter das
  * Archiv der verschickten Berichte; Vorschau und Archiv zeigen die Mail abgeschottet im
  * ``iframe``. Kein Bericht sagt „kaufen“ oder „verkaufen“.
+ *
+ * Seit der UI-Sichtung 12/2026: Ohne bestätigte Mail-Adresse warnt die Seite mit Link zum Konto,
+ * „Neues Abo“, „Fortsetzen“ und „Jetzt senden“ sind dann gesperrt (F17). Jede Karte zeigt dieselben
+ * Buttons in derselben Reihenfolge, gesperrte nennen den Grund im Tooltip; die Rückmeldung hat
+ * einen festen Platz, damit nichts verrutscht (F30).
  */
 @Component({
   selector: 'app-reports-page',
@@ -72,6 +81,7 @@ const VIEW_DIALOG = { width: '960px', maxWidth: '95vw' } as const;
 })
 export class ReportsPage {
   private readonly dialog = inject(MatDialog);
+  private readonly auth = inject(AuthStore);
   protected readonly controls = REPORT_CONTROLS;
   protected readonly status = STATUS;
   protected readonly statusTip = STATUS_TIP;
@@ -93,6 +103,27 @@ export class ReportsPage {
   protected readonly busy = signal<number | undefined>(undefined);
   protected readonly notice = signal<Notice | undefined>(undefined);
 
+  /** F17: Berichte gehen an die bestätigte Adresse des Kontos; ohne sie kein aktives Abo. */
+  protected readonly hasEmail = computed(() => !!this.auth.user()?.email);
+  protected readonly pendingEmail = computed(() => !!this.auth.user()?.pending_email);
+
+  /** Warum eine Aktion an diesem Abo gesperrt ist, sonst ``undefined``. */
+  protected locked(
+    subscription: ReportSubscription,
+    action: 'any' | 'send' | 'resume',
+  ): string | undefined {
+    if (this.busy() === subscription.id) {
+      return REPORT_CONTROLS.busy;
+    }
+    if (action === 'send' && subscription.status !== 'active') {
+      return REPORT_CONTROLS.pausedSend;
+    }
+    if (action !== 'any' && !this.hasEmail()) {
+      return REPORT_CONTROLS.noEmail;
+    }
+    return undefined;
+  }
+
   protected schedule(subscription: ReportSubscription): string {
     return describeSchedule(subscription.schedule);
   }
@@ -110,10 +141,17 @@ export class ReportsPage {
   }
 
   protected create(): void {
+    // disabledInteractive: Der Button bleibt fokussierbar, ein Klick darf dann nichts tun
+    if (!this.hasEmail()) {
+      return;
+    }
     this.openSubscription({ depots: this.depots() }, 'Abo angelegt.');
   }
 
   protected edit(subscription: ReportSubscription): void {
+    if (this.locked(subscription, 'any')) {
+      return;
+    }
     this.openSubscription({ subscription, depots: this.depots() }, 'Abo gespeichert.');
   }
 
@@ -133,6 +171,9 @@ export class ReportsPage {
   }
 
   protected async preview(subscription: ReportSubscription): Promise<void> {
+    if (this.locked(subscription, 'any')) {
+      return;
+    }
     this.start(subscription);
     const result = await previewReport({ path: { subscription_id: subscription.id } });
     this.busy.set(undefined);
@@ -144,6 +185,9 @@ export class ReportsPage {
   }
 
   protected async sendNow(subscription: ReportSubscription): Promise<void> {
+    if (this.locked(subscription, 'send')) {
+      return;
+    }
     this.start(subscription);
     const result = await sendReportNow({ path: { subscription_id: subscription.id } });
     this.busy.set(undefined);
@@ -164,18 +208,27 @@ export class ReportsPage {
   }
 
   protected async pause(subscription: ReportSubscription): Promise<void> {
+    if (this.locked(subscription, 'any')) {
+      return;
+    }
     this.start(subscription);
     const result = await pauseReportSubscription({ path: { subscription_id: subscription.id } });
     this.changed(result, 'Abo pausiert. Bis zum Fortsetzen kommt kein Bericht.');
   }
 
   protected async resume(subscription: ReportSubscription): Promise<void> {
+    if (this.locked(subscription, 'resume')) {
+      return;
+    }
     this.start(subscription);
     const result = await resumeReportSubscription({ path: { subscription_id: subscription.id } });
     this.changed(result, 'Abo fortgesetzt.');
   }
 
   protected end(subscription: ReportSubscription): void {
+    if (this.locked(subscription, 'any')) {
+      return;
+    }
     const data: ConfirmData = {
       title: 'Abo beenden?',
       text: `Für „${this.schedule(subscription)}“ kommt kein Bericht mehr. Ein beendetes Abo lässt sich nicht fortsetzen; das Archiv bleibt.`,

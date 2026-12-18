@@ -48,6 +48,11 @@ Termin gilt bis 6 Stunden nach seiner Zeit (`REPORT_GRACE`, Neustart der NAS), d
 aus und der nächste Bericht deckt seinen Zeitraum mit ab. Ohne verschickten Bericht beginnt der
 Zeitraum beim vorigen Termin, vor dem ersten Termin ab einem Starttag eine Intervall-Länge zurück.
 
+Nur „täglich“ und „letzter Handelstag“ halten sich an Montag bis Freitag. Ein gewählter Wochentag,
+ein Tag im Monat und „alle N Tage“ gelten auch am Samstag oder Sonntag; der Dialog bietet deshalb
+alle sieben Wochentage an und sagt das im Tooltip, ebenso „Nächster Bericht“ (F04 der
+[UI-Sichtung 12/2026](../../research/2026-12-ui-sichtung.md)).
+
 ## Bausteine
 
 | Baustein | Inhalt | Quelle |
@@ -156,7 +161,12 @@ stellt je Depot die gewählten Bausteine zusammen (`priv.va.portfolio.digest.pre
 - Fälligkeiten: Fälligkeit und nächster Kupon in den 90 Tagen nach dem Ende des Zeitraums.
 - Markt: Top 5 und Flop 5 des jüngsten Bewertungslaufs, einmal je Bericht.
 
-Fehlen Daten für einen Baustein, nennt ihn `missing`. Scheitert das Zusammenstellen, kommt
+Fehlen Daten für einen Baustein, nennt ihn `missing`. Der Bericht nennt den Grund im Abschnitt des
+Bausteins (seit F05 der UI-Sichtung 12/2026, vorher eine Zeile „Ohne Daten: …“ unter dem
+Depotnamen): Überblick ohne einen Kurs, Hinweise ohne Lauf der Analyse, Scores ohne einen Score.
+Kennt portfolio kein Ranking (noch kein Bewertungslauf in seinen Kopien), steht unter „Markt“,
+dass Top und Flop mit dem nächsten Bewertungslauf kommen; dafür trägt auch die Vorschau die
+Bausteine des Abos (`DigestRenderRequestV1.modules`, additiv). Scheitert das Zusammenstellen, kommt
 `va.digest.run.failed` mit der Art des Fehlers. Ein Bericht über 900 kB geht nicht raus
 (`too_large`), weil NATS höchstens 1 MB nimmt. Das Löschkommando von portfolio erfasst auch diese
 Events in der Outbox.
@@ -169,7 +179,14 @@ Event, mit der CSV der Positionen als Anhang (BER-11; portfolio liefert sie seit
 
 - Daten und Uhrzeiten stehen in der Zeitzone des Abos, Beträge deutsch formatiert.
 - Links gibt es nur zu `http(s)`; Schlagzeilen und Namen sind escaped.
-- Der Footer nennt den Datenstand (Kurse, Scores) und den Disclaimer.
+- Der Footer nennt den Datenstand (Kurse, Scores) und den Disclaimer. Fehlt etwas, sagt er es
+  („ohne Kurse“, „ohne Scores“); braucht der Bericht weder Kurse noch Scores, entfällt er (F05).
+- Hinweise nennen ihren Gegenstand wie das UI (F06 der UI-Sichtung 12/2026): Wertpapiere mit
+  Namen (portfolio schickt sie in `DigestHintsV1.names`, additiv; DAX/MDAX wie im Ranking, sonst
+  aus den Stammdaten, auch für verkaufte Wertpapiere), Anlageklassen und Sektoren auf Deutsch,
+  Hinweise über das ganze Depot ohne Gegenstand. Ein „Wertpapier nicht erkannt“ (HIN-D03), das im
+  Zeitraum kam und ging, steht nicht unter „Erledigt“: Es ist der kurze Zustand beim Speichern.
+- Die CSV schreibt Beträge in EUR mit zwei Nachkommastellen (F25 der UI-Sichtung 12/2026).
 - Die Profil-Version nennt der Bericht nicht, weil die Kopie der Scores in portfolio sie nicht
   trägt.
 - Ein schon verschickter Slot bekommt keine zweite Mail, nur `va.notification.digest.sent` noch

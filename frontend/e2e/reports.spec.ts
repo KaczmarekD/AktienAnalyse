@@ -144,7 +144,8 @@ test('ein Abo: Vorschau, Jetzt senden, Mail in Mailpit, Archiv', async ({
 
   // Jetzt senden: die Mail kommt in Mailpit an
   await card.locator('button[data-action="send-now"]').click();
-  await expect(user.locator('app-reports-page > app-notice')).toContainText(
+  // Die Rückmeldung steht an ihrem festen Platz (F30 der UI-Sichtung 12/2026)
+  await expect(user.locator('app-reports-page [data-notice-slot] app-notice')).toContainText(
     'Der Bericht ist angefordert',
   );
   await expect

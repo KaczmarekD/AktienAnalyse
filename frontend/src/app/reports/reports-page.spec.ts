@@ -1,11 +1,17 @@
 // Berichte (D7.6b, BER-01 bis BER-08): je Abo eine Karte mit Termin, Status, Depots, Bausteinen,
 // Adresse und nächstem Termin; Vorschau und Archiv abgeschottet im iframe; „Jetzt senden“ mit
 // Rückmeldung (auch 429); Pausieren, Fortsetzen und Beenden (mit Rückfrage).
+// Befunde der UI-Sichtung 12/2026: ohne Mail-Adresse warnt die Seite vorher (F17), die Karten
+// behalten ihre Buttons und die Rückmeldung ihren Platz (F30), der nächste Termin darf auf ein
+// Wochenende fallen (F04).
 import { HttpTestingController } from '@angular/common/http/testing';
 import { ComponentFixture, TestBed } from '@angular/core/testing';
 import { MATERIAL_ANIMATIONS } from '@angular/material/core';
 import { MatDialog } from '@angular/material/dialog';
+import { MatTooltip } from '@angular/material/tooltip';
+import { By } from '@angular/platform-browser';
 
+import type { Me } from '../api/types.gen';
 import { apiTestingProviders, query, respond, text } from '../testing/api';
 import { me, provideAuthTesting } from '../testing/auth';
 import { depot } from '../testing/depots';
@@ -34,11 +40,13 @@ const PAUSED = subscription({
 });
 const ENDED = subscription({ id: 6, status: 'ended', next_due: null });
 
-function render(): Fixture {
+const ANNA = me({ email: 'anna@example.org' });
+
+function render(user: Me = ANNA): Fixture {
   TestBed.configureTestingModule({
     providers: [
       ...apiTestingProviders(),
-      provideAuthTesting({ user: me() }),
+      provideAuthTesting({ user }),
       { provide: MATERIAL_ANIMATIONS, useValue: { animationsDisabled: true } },
     ],
   });
@@ -97,6 +105,21 @@ function button(fixture: Fixture, id: number, action: string): HTMLButtonElement
   )[0];
 }
 
+/** Die Aktionen einer Karte in ihrer Reihenfolge. */
+function actions(fixture: Fixture, id: number): string[] {
+  return query(fixture, `[data-subscription="${id}"] button`).map(
+    (b) => b.getAttribute('data-action') ?? '',
+  );
+}
+
+/** Der Tooltip eines Elements (MatTooltip am Element). */
+function tip(fixture: Fixture, element: Element): string {
+  const debug = fixture.debugElement
+    .queryAll(By.directive(MatTooltip))
+    .find((d) => d.nativeElement === element);
+  return debug?.injector.get(MatTooltip).message ?? '';
+}
+
 function dialogText(): string {
   return document.querySelector('mat-dialog-container')?.textContent?.replace(/\s+/g, ' ') ?? '';
 }
@@ -127,13 +150,82 @@ describe('ReportsPage', () => {
   it('offers only the actions that fit the status', async () => {
     const fixture = render();
     await load(fixture);
-    expect(button(fixture, 4, 'send-now')).toBeDefined();
+    expect(button(fixture, 4, 'send-now')!.getAttribute('aria-disabled')).not.toBe('true');
     expect(button(fixture, 4, 'pause')).toBeDefined();
     expect(button(fixture, 4, 'resume')).toBeUndefined();
-    expect(button(fixture, 5, 'send-now')).toBeUndefined();
     expect(button(fixture, 5, 'resume')).toBeDefined();
     expect(query(fixture, '[data-subscription="6"] button')).toHaveLength(0);
     expect(card(fixture, 6)).toContain('beendet');
+  });
+
+  it('keeps the buttons of a card in place when it is paused (F30)', async () => {
+    const fixture = render();
+    await load(fixture);
+    expect(actions(fixture, 4)).toEqual(['preview', 'send-now', 'edit', 'pause', 'end']);
+    expect(actions(fixture, 5)).toEqual(['preview', 'send-now', 'edit', 'resume', 'end']);
+    // Gesperrt mit disabledInteractive: Der Tooltip nennt den Grund, ein Klick tut nichts
+    const sendNow = button(fixture, 5, 'send-now')!;
+    expect(sendNow.getAttribute('aria-disabled')).toBe('true');
+    expect(tip(fixture, sendNow)).toContain('pausiert');
+    sendNow.click();
+    await settle(fixture);
+    TestBed.inject(HttpTestingController).expectNone(`${SUBS}/5/send-now`);
+  });
+
+  it('keeps the place of the notice, so nothing moves (F30)', async () => {
+    const fixture = render();
+    await load(fixture);
+    const slot = () => query(fixture, '[data-notice-slot] .notice');
+    expect(slot()).toHaveLength(1);
+    expect(slot()[0].getAttribute('aria-hidden')).toBe('true');
+    button(fixture, 4, 'pause')!.click();
+    await answer(fixture, `${SUBS}/4/pause`, { ...ACTIVE, status: 'paused' });
+    await answer(fixture, SUBS, [{ ...ACTIVE, status: 'paused', next_due: null }, PAUSED]);
+    expect(slot()).toHaveLength(1);
+    expect(slot()[0].getAttribute('aria-hidden')).toBeNull();
+    expect(slot()[0].textContent).toContain('Abo pausiert.');
+  });
+
+  it('warns without a mail address and links to the account (F17)', async () => {
+    const fixture = render(me());
+    await load(fixture);
+    const warning = query(fixture, '[data-no-email]')[0];
+    expect(warning.textContent).toContain('Für Berichte braucht dein Konto eine Mail-Adresse');
+    expect(warning.querySelector('a')!.getAttribute('href')).toBe('/account');
+    const create = query<HTMLButtonElement>(fixture, 'button[data-action="create"]')[0];
+    expect(create.getAttribute('aria-disabled')).toBe('true');
+    expect(tip(fixture, create)).toContain('Mail-Adresse');
+    create.click();
+    await settle(fixture);
+    expect(TestBed.inject(MatDialog).openDialogs).toHaveLength(0);
+    // Auch Fortsetzen und Jetzt senden brauchen die Adresse
+    expect(button(fixture, 5, 'resume')!.getAttribute('aria-disabled')).toBe('true');
+    expect(button(fixture, 4, 'send-now')!.getAttribute('aria-disabled')).toBe('true');
+    expect(controlsWithoutTooltip(fixture)).toEqual([]);
+  });
+
+  it('names a new address that still waits for its confirmation (F17)', async () => {
+    const fixture = render(me({ pending_email: 'anna@example.org' }));
+    await load(fixture);
+    expect(query(fixture, '[data-no-email]')[0].textContent).toContain('noch nicht bestätigt');
+  });
+
+  it('does not warn with a mail address', async () => {
+    const fixture = render();
+    await load(fixture);
+    expect(query(fixture, '[data-no-email]')).toHaveLength(0);
+    const create = query<HTMLButtonElement>(fixture, 'button[data-action="create"]')[0];
+    expect(create.getAttribute('aria-disabled')).not.toBe('true');
+  });
+
+  it('says that a chosen day may fall on a weekend (F04)', async () => {
+    const fixture = render();
+    await load(fixture);
+    const term = query(fixture, '[data-subscription="4"] dt')
+      .flatMap((dt) => Array.from(dt.querySelectorAll('*')))
+      .find((element) => tip(fixture, element).startsWith('Der nächste Termin'))!;
+    expect(tip(fixture, term)).toContain('auch am Wochenende');
+    expect(tip(fixture, term)).not.toContain('Termine fallen auf Handelstage');
   });
 
   it('invites to create the first subscription', async () => {

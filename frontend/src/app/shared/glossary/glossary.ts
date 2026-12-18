@@ -636,7 +636,7 @@ export const GLOSSARY = {
   next_report: {
     group: 'Berichte',
     label: 'Nächster Bericht',
-    tip: 'Der nächste Termin, nur solange das Abo aktiv ist. Termine fallen auf Handelstage, Montag bis Freitag.',
+    tip: 'Der nächste Termin, nur solange das Abo aktiv ist. „Täglich“ und „letzter Handelstag“ heißen Montag bis Freitag; alle anderen Termine gelten auch am Wochenende.',
   },
   report_created: {
     group: 'Berichte',

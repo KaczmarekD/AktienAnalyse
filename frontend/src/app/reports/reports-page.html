@@ -1,11 +1,14 @@
 <app-page-header>
   Berichte
+  <!-- disabledInteractive: Ohne Mail-Adresse nennt der Tooltip den Grund (F17) -->
   <button
     pageAction
     matButton="filled"
     type="button"
     data-action="create"
-    [matTooltip]="controls.create"
+    disabledInteractive
+    [disabled]="!hasEmail()"
+    [matTooltip]="hasEmail() ? controls.create : controls.noEmail"
     (click)="create()"
   >
     <app-icon name="add" />
@@ -16,7 +19,30 @@
   Depotberichte per Mail: welche Depots, wann und welche Bausteine. Die Mail geht an die Adresse
   deines Kontos. Ein Bericht beschreibt, er empfiehlt keinen Kauf und keinen Verkauf.
 </p>
-<app-notice [notice]="notice()" />
+@if (!hasEmail()) {
+  <p class="notice notice--error" data-no-email>
+    <app-icon name="warning" />
+    <span>
+      Für Berichte braucht dein Konto eine Mail-Adresse.
+      @if (pendingEmail()) {
+        Die neue Adresse ist noch nicht bestätigt: Öffne den Link aus der Mail.
+      }
+      <a routerLink="/account" [matTooltip]="controls.account">Zum Konto</a>
+    </span>
+  </p>
+}
+<!-- F30: Die Rückmeldung hat einen festen Platz, ohne sie hält ein leerer Balken ihn frei -->
+<div class="notice-slot" data-notice-slot>
+  @if (notice()) {
+    <app-notice [notice]="notice()" />
+  } @else {
+    <!-- dieselbe Höhe wie eine Rückmeldung: Icon und eine Zeile Text, unsichtbar -->
+    <p class="notice notice--placeholder" aria-hidden="true">
+      <app-icon name="check_circle" />
+      &nbsp;
+    </p>
+  }
+</div>
 
 @if (subscriptions(); as subscriptions) {
   @if (subscriptions.length === 0) {
@@ -56,36 +82,38 @@
             }
           </dl>
           @if (sub.status !== 'ended') {
+            <!-- F30: immer dieselben Buttons in derselben Reihenfolge; gesperrte mit Grund -->
             <div class="cluster actions">
               <button
                 matButton="outlined"
                 type="button"
                 data-action="preview"
-                [disabled]="busy() === sub.id"
-                [matTooltip]="controls.preview"
+                disabledInteractive
+                [disabled]="!!locked(sub, 'any')"
+                [matTooltip]="locked(sub, 'any') ?? controls.preview"
                 (click)="preview(sub)"
               >
                 Vorschau
               </button>
-              @if (sub.status === 'active') {
-                <button
-                  matButton="outlined"
-                  type="button"
-                  data-action="send-now"
-                  [disabled]="busy() === sub.id"
-                  [matTooltip]="controls.sendNow"
-                  (click)="sendNow(sub)"
-                >
-                  <app-icon name="send" />
-                  Jetzt senden
-                </button>
-              }
+              <button
+                matButton="outlined"
+                type="button"
+                data-action="send-now"
+                disabledInteractive
+                [disabled]="!!locked(sub, 'send')"
+                [matTooltip]="locked(sub, 'send') ?? controls.sendNow"
+                (click)="sendNow(sub)"
+              >
+                <app-icon name="send" />
+                Jetzt senden
+              </button>
               <button
                 matButton
                 type="button"
                 data-action="edit"
-                [disabled]="busy() === sub.id"
-                [matTooltip]="controls.edit"
+                disabledInteractive
+                [disabled]="!!locked(sub, 'any')"
+                [matTooltip]="locked(sub, 'any') ?? controls.edit"
                 (click)="edit(sub)"
               >
                 <app-icon name="edit" />
@@ -95,9 +123,11 @@
                 <button
                   matButton
                   type="button"
+                  class="toggle"
                   data-action="pause"
-                  [disabled]="busy() === sub.id"
-                  [matTooltip]="controls.pause"
+                  disabledInteractive
+                  [disabled]="!!locked(sub, 'any')"
+                  [matTooltip]="locked(sub, 'any') ?? controls.pause"
                   (click)="pause(sub)"
                 >
                   <app-icon name="pause" />
@@ -107,9 +137,11 @@
                 <button
                   matButton
                   type="button"
+                  class="toggle"
                   data-action="resume"
-                  [disabled]="busy() === sub.id"
-                  [matTooltip]="controls.resume"
+                  disabledInteractive
+                  [disabled]="!!locked(sub, 'resume')"
+                  [matTooltip]="locked(sub, 'resume') ?? controls.resume"
                   (click)="resume(sub)"
                 >
                   <app-icon name="play_arrow" />
@@ -120,8 +152,9 @@
                 matButton
                 type="button"
                 data-action="end"
-                [disabled]="busy() === sub.id"
-                [matTooltip]="controls.end"
+                disabledInteractive
+                [disabled]="!!locked(sub, 'any')"
+                [matTooltip]="locked(sub, 'any') ?? controls.end"
                 (click)="end(sub)"
               >
                 Beenden

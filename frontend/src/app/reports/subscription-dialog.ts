@@ -25,10 +25,12 @@ const MONTH_DAYS = Array.from({ length: 28 }, (_, i) => i + 1);
 
 /**
  * Dialog „Neues Abo“ und „Abo ändern“ (D7.6b, BER-01, 02, 03): Termin (Art, Tag, Uhrzeit), Depots
- * (keins gewählt: alle eigenen), Bausteine und seit D7.7 die Sofortmeldung (BER-10). Natives ``select`` statt ``mat-select``, damit
- * Overlay-Module nicht ins Start-Bundle wandern; die Auswahl setzt ``[selected]`` je Option, denn
- * ``[value]`` am ``select`` greift, bevor die Optionen stehen. Er speichert selbst und schließt
- * sich mit dem Abo; scheitert es, bleibt er offen und nennt den Grund.
+ * (keins gewählt: alle eigenen), Bausteine und seit D7.7 die Sofortmeldung (BER-10). Natives
+ * ``select`` mit ``matNativeControl`` statt ``mat-select`` (Styleguide), seit F15 der UI-Sichtung
+ * 12/2026 jedes Feld im ``mat-form-field`` und mit Tooltip; die Auswahl setzt ``[selected]`` je
+ * Option, denn ``[value]`` am ``select`` greift, bevor die Optionen stehen. Er speichert selbst
+ * und schließt sich mit dem Abo; scheitert es, bleibt er offen und nennt den Grund. Gesperrtes
+ * Speichern nennt seinen Grund im Tooltip.
  */
 @Component({
   selector: 'app-subscription-dialog',
@@ -45,35 +47,51 @@ const MONTH_DAYS = Array.from({ length: 28 }, (_, i) => i + 1);
   template: `
     <h2 mat-dialog-title>{{ subscription ? 'Abo ändern' : 'Neues Abo' }}</h2>
     <mat-dialog-content>
+      <!-- F15: alle Felder als mat-form-field, Auswahl als natives select mit matNativeControl -->
       <div class="row">
-        <label class="native">
-          <span class="label">Intervall</span>
-          <select data-field="kind" (change)="kind.set(selectedKind($event))">
+        <mat-form-field>
+          <mat-label>Intervall</mat-label>
+          <select
+            matNativeControl
+            data-field="kind"
+            [matTooltip]="controls.kind"
+            (change)="kind.set(selectedKind($event))"
+          >
             @for (key of kindKeys; track key) {
               <option [value]="key" [selected]="key === kind()">{{ kinds[key] }}</option>
             }
           </select>
-        </label>
+        </mat-form-field>
         @if (kind() === 'weekly') {
-          <label class="native">
-            <span class="label">Wochentag</span>
-            <select data-field="weekday" (change)="weekday.set(+selected($event))">
+          <mat-form-field>
+            <mat-label>Wochentag</mat-label>
+            <select
+              matNativeControl
+              data-field="weekday"
+              [matTooltip]="controls.weekday"
+              (change)="weekday.set(+selected($event))"
+            >
               @for (day of weekdays; track $index) {
                 <option [value]="$index" [selected]="$index === weekday()">{{ day }}</option>
               }
             </select>
-          </label>
+          </mat-form-field>
         }
         @if (kind() === 'monthly' || kind() === 'quarterly') {
-          <label class="native">
-            <span class="label">Tag</span>
-            <select data-field="day" (change)="dayChoice.set(selected($event))">
+          <mat-form-field>
+            <mat-label>Tag</mat-label>
+            <select
+              matNativeControl
+              data-field="day"
+              [matTooltip]="controls.day"
+              (change)="dayChoice.set(selected($event))"
+            >
               @for (day of monthDays; track day) {
                 <option [value]="day" [selected]="'' + day === dayChoice()">{{ day }}.</option>
               }
               <option value="last" [selected]="dayChoice() === 'last'">letzter Handelstag</option>
             </select>
-          </label>
+          </mat-form-field>
         }
         <mat-form-field>
           <mat-label>Uhrzeit</mat-label>
@@ -82,6 +100,7 @@ const MONTH_DAYS = Array.from({ length: 28 }, (_, i) => i + 1);
             type="time"
             data-field="at"
             required
+            [matTooltip]="controls.at"
             [value]="at()"
             (input)="at.set(value($event))"
           />
@@ -97,6 +116,7 @@ const MONTH_DAYS = Array.from({ length: 28 }, (_, i) => i + 1);
               min="1"
               max="90"
               data-field="every-days"
+              [matTooltip]="controls.everyDays"
               [value]="everyDays()"
               (input)="everyDays.set(+value($event))"
             />
@@ -107,6 +127,7 @@ const MONTH_DAYS = Array.from({ length: 28 }, (_, i) => i + 1);
               matInput
               type="date"
               data-field="anchor"
+              [matTooltip]="controls.anchor"
               [value]="anchor()"
               (input)="anchor.set(value($event))"
             />
@@ -142,6 +163,7 @@ const MONTH_DAYS = Array.from({ length: 28 }, (_, i) => i + 1);
           <mat-checkbox
             [attr.data-depot]="depot.id"
             [checked]="depotIds().includes(depot.id)"
+            [matTooltip]="controls.depot"
             (change)="toggleDepot(depot.id, $event.checked)"
             >{{ depot.name }}</mat-checkbox
           >
@@ -159,12 +181,14 @@ const MONTH_DAYS = Array.from({ length: 28 }, (_, i) => i + 1);
       >
         Abbrechen
       </button>
+      <!-- disabledInteractive: Der Tooltip nennt den Grund, ein Klick tut nichts -->
       <button
         matButton="filled"
         type="button"
         data-action="save"
-        [disabled]="busy() || modules().length === 0 || !at()"
-        [matTooltip]="controls.save"
+        disabledInteractive
+        [disabled]="!!locked()"
+        [matTooltip]="locked() ?? controls.save"
         (click)="save()"
       >
         {{ busy() ? 'Speichert …' : 'Speichern' }}
@@ -182,28 +206,12 @@ const MONTH_DAYS = Array.from({ length: 28 }, (_, i) => i + 1);
       display: flex;
       flex-wrap: wrap;
       gap: var(--va-space-md);
-      align-items: center;
+      align-items: flex-start;
     }
 
-    .native {
-      display: flex;
-      flex-direction: column;
-      gap: var(--va-space-xs);
-    }
-
-    .label,
     legend {
       color: var(--mat-sys-on-surface-variant);
       font: var(--mat-sys-label-large);
-    }
-
-    select {
-      padding: var(--va-space-sm);
-      border: 1px solid var(--mat-sys-outline);
-      border-radius: var(--va-radius-box);
-      background: var(--mat-sys-surface);
-      color: var(--mat-sys-on-surface);
-      font: var(--mat-sys-body-medium);
     }
 
     fieldset {
@@ -251,6 +259,17 @@ export class SubscriptionDialog {
   protected readonly alerts = signal(this.subscription?.alerts ?? false);
   protected readonly busy = signal(false);
   protected readonly notice = signal<Notice | undefined>(undefined);
+
+  /** Warum Speichern gesperrt ist, sonst ``undefined`` (Grund im Tooltip). */
+  protected readonly locked = computed(() => {
+    if (this.busy()) {
+      return REPORT_CONTROLS.saving;
+    }
+    if (this.modules().length === 0) {
+      return REPORT_CONTROLS.noModule;
+    }
+    return this.at() ? undefined : REPORT_CONTROLS.noTime;
+  });
 
   protected readonly body = computed(() => ({
     depot_ids: this.depotIds(),
@@ -301,6 +320,10 @@ export class SubscriptionDialog {
   }
 
   protected async save(): Promise<void> {
+    // disabledInteractive: Der Button bleibt fokussierbar, ein Klick darf dann nichts tun
+    if (this.locked()) {
+      return;
+    }
     this.busy.set(true);
     this.notice.set(undefined);
     const body = this.body();

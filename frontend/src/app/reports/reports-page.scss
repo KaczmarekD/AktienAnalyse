@@ -1,8 +1,24 @@
 // Berichte (D7.6b): nur Einmaliges, der Rest kommt aus den Mustern
 
-app-notice {
-  display: block;
+// F30: Platz für eine Zeile Rückmeldung, auch ohne sie; so verrutscht nichts darunter
+.notice-slot {
   margin-bottom: var(--va-space-md);
+
+  app-notice {
+    display: block;
+  }
+}
+
+.notice--placeholder {
+  visibility: hidden;
+}
+
+[data-no-email] {
+  margin: 0 0 var(--va-space-md);
+
+  a {
+    color: inherit;
+  }
 }
 
 .badges {
@@ -15,6 +31,12 @@ app-notice {
 
 .actions {
   margin-top: var(--va-space-md);
+
+  // F30: Pausieren und Fortsetzen teilen sich einen Platz, so breit wie „Fortsetzen“ mit Icon;
+  // die Reihe bricht dann in beiden Zuständen gleich um. Maß nur dieser Karte.
+  .toggle {
+    min-width: 8.5rem;
+  }
 }
 
 .archive {

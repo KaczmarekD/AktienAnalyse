@@ -21,6 +21,20 @@ export const REPORT_CONTROLS = {
   allDepots: 'Alle eigenen Depots und Beobachtungslisten, auch neue.',
   alerts:
     'Zusätzlich eine Mail bei einem neuen kritischen Hinweis oder einer neuen Ad-hoc-Mitteilung, höchstens eine am Tag.',
+  // Befunde der UI-Sichtung 12/2026: Gründe gesperrter Buttons (F17, F30) und Felder (F04, F15)
+  noEmail: 'Für Berichte braucht dein Konto eine bestätigte Mail-Adresse. Trage sie im Konto ein.',
+  pausedSend: 'Das Abo ist pausiert und verschickt nichts. Erst fortsetzen.',
+  busy: 'Am Abo läuft gerade eine Aktion.',
+  saving: 'Das Abo wird gerade gespeichert.',
+  noModule: 'Wähle mindestens einen Baustein.',
+  noTime: 'Trage eine Uhrzeit ein.',
+  kind: 'Wie oft der Bericht kommt. „Täglich“ heißt Montag bis Freitag, die anderen zählen alle Tage.',
+  weekday: 'An diesem Tag kommt der Bericht, auch am Wochenende.',
+  day: 'Der Tag im Monat (1. bis 28.) oder der letzte Handelstag des Monats (Montag bis Freitag).',
+  at: 'Uhrzeit in der Zeitzone des Abos. Die Mail kommt einige Minuten später.',
+  everyDays: 'Abstand zwischen zwei Berichten in Tagen, Wochenenden mitgezählt.',
+  anchor: 'Der erste Termin; danach alle N Tage.',
+  depot: 'Dieses Depot in den Bericht aufnehmen.',
 } as const;
 
 export const STATUS: Record<ReportSubscription['status'], string> = {
