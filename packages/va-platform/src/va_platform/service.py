@@ -32,6 +32,7 @@ from . import tracing
 from .bus import follow_up
 from .db import create_db_engine
 from .nats import MAX_DELIVER, NatsBus, RpcUnavailable, StreamTampered, answer_request
+from .placeholders import placeholder_error, placeholders
 from .redaction import install_redaction
 from .signing import MIN_KEY_LENGTH, RpcKey
 
@@ -300,6 +301,9 @@ def _main[S: BusSettings](
         return EXIT_CONFIG
     if not settings.nats_url:
         sys.stderr.write(f"Konfigurationsfehler: {name} braucht NATS_URL\n")
+        return EXIT_CONFIG
+    if found := placeholders(settings):  # S12: kein Passwort aus .env.example
+        sys.stderr.write(f"Konfigurationsfehler: {placeholder_error(found)}\n")
         return EXIT_CONFIG
     if check is not None:
         try:

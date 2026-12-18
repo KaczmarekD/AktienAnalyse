@@ -75,6 +75,8 @@ _COMPOSE_INPUTS = (
     "E2E_DEPOT_GATEWAY_IMAGE",
     "FINTS_PRODUCT_ID",
     "BANK_STATE_KEY",
+    "VA_UID",
+    "VA_GID",
 )
 # D1.5: je NATS-Nutzer sein Passwort aus der .env
 NATS_PASSWORDS = {
@@ -274,6 +276,12 @@ class TestLocalWebApi:
         assert api["entrypoint"][:3] == ["python", "-m", "uvicorn"]
         assert "va_web_api.main:create_app" in api["entrypoint"]
 
+    def test_swagger_only_locally(self, local, e2e, nas):
+        """S11: Swagger laedt vom CDN; nur der lokale Stack zeigt es (127.0.0.1:8000)."""
+        assert local["services"]["web-api"]["environment"]["WEB_API_DOCS"] == "true"
+        assert e2e["services"]["web-api"]["environment"]["WEB_API_DOCS"] == "false"
+        assert "WEB_API_DOCS" not in nas["services"]["web-api"]["environment"]
+
     def test_gets_only_its_own_roles(self, local):
         env = local["services"]["web-api"]["environment"]
         # keine Zugangsdaten des Batches: lesen (va_read) und Projektionen (va_web, P4.4), dazu
@@ -424,6 +432,8 @@ class TestNasDefinition:
             "VA_IDENTITY_PASSWORD",  # D1.1
             "VA_PORTFOLIO_PASSWORD",  # D3.1
             "VA_BANK_PASSWORD",  # D9.1
+            "VA_APP_PASSWORD",  # S12: nur fuer die Pruefung auf Platzhalter
+            "VA_READ_PASSWORD",
         ):
             assert variable in env
         for name in (
@@ -927,3 +937,110 @@ class TestServices:
         for name in SERVICES:
             assert name in e2e["services"]  # P5.2: der ganze Stack
         assert "worker" not in e2e["services"]
+
+
+# S01 (UI-Sichtung 12/2026): Container aus unseren Images laufen ohne root und ohne Rechte, ihr
+# Dateisystem ist nur lesbar. Postgres und NATS starten als root und wechseln selbst den Nutzer
+# (gosu) bzw. schreiben in ihr Datenverzeichnis: Sie bekommen nur no-new-privileges.
+HARDENED = (
+    "migrate",
+    "value-analyzer",
+    "market-data",
+    "scoring",
+    "notification",
+    "portfolio",
+    "depot-gateway",
+    "web-api",
+    "frontend",
+)
+# Mit Bind-Mount aus dem Checkout: laufen als dessen Besitzer (VA_UID/VA_GID), sonst als va
+CHECKOUT_USERS = ("value-analyzer", "market-data", "notification")
+NO_NEW_PRIVILEGES = "no-new-privileges:true"
+
+
+class TestHardening:
+    @pytest.fixture(params=["nas", "local", "e2e"])
+    def stack(self, request: pytest.FixtureRequest) -> dict[str, Any]:
+        return request.getfixturevalue(request.param)
+
+    @pytest.mark.parametrize("name", HARDENED)
+    def test_our_containers_run_without_rights_and_read_only(self, stack, name):
+        service = stack["services"][name]
+        assert NO_NEW_PRIVILEGES in service["security_opt"]
+        assert service["cap_drop"] == ["ALL"]
+        assert "cap_add" not in service
+        assert service["read_only"] is True
+        assert "/tmp" in service["tmpfs"]  # Cache von yfinance (XDG_CACHE_HOME), nginx
+
+    @pytest.mark.parametrize("name", ["db", "nats"])
+    def test_database_and_nats_gain_no_privileges(self, stack, name):
+        assert NO_NEW_PRIVILEGES in stack["services"][name]["security_opt"]
+
+    def test_nginx_writes_its_configuration_into_a_tmpfs(self, stack):
+        """envsubst schreibt default.conf beim Start, als nginx (101)."""
+        assert "/etc/nginx/conf.d:uid=101,gid=101" in stack["services"]["frontend"]["tmpfs"]
+
+    @pytest.mark.parametrize("name", HARDENED)
+    def test_only_the_checkout_users_set_a_user(self, nas, name):
+        """Alle anderen laufen als va aus dem Image (USER 10001:10001)."""
+        user = nas["services"][name].get("user")
+        if name in CHECKOUT_USERS:
+            assert user == "10001:10001"
+        else:
+            assert user is None
+
+    def test_the_checkout_owner_comes_from_the_env(self, tmp_path):
+        """Auf der NAS gehoert der Checkout dem Admin, der ihn geklont hat (``id -u``/``id -g``):
+        Nur so koennen Batch und notification in data/ und logs/ schreiben."""
+        env = (ROOT / ".env.example").read_text(encoding="utf-8") + REAL_LOOKING_ENV
+        config = _config(tmp_path, NAS, env=env + "VA_UID=1026\nVA_GID=100\n")
+        for name in CHECKOUT_USERS:
+            assert config["services"][name]["user"] == "1026:100"
+        assert config["services"]["web-api"].get("user") is None
+
+    def test_the_env_example_names_the_checkout_owner(self):
+        lines = (ROOT / ".env.example").read_text(encoding="utf-8").splitlines()
+        assert "VA_UID=" in lines
+        assert "VA_GID=" in lines
+
+
+class TestPlaceholders:
+    """S12 (UI-Sichtung 12/2026): Jeder Platzhalter aus .env.example (``bitte-aendern…``) kommt
+    in einen Container, der ihn beim Start ablehnt (``va_platform.placeholders``). migrate laeuft
+    vor allen anderen und prueft alle Passwoerter der Datenbank."""
+
+    CHECKING = (
+        "migrate",
+        "market-data",
+        "scoring",
+        "notification",
+        "portfolio",
+        "depot-gateway",
+        "web-api",
+    )
+    # Nur der Batch nutzt ihn (Profil run); src.main und src.worker pruefen ihn selbst
+    BATCH_ONLY = frozenset({"NATS_BATCH_PASSWORD"})
+
+    def test_every_placeholder_reaches_a_check(self, tmp_path):
+        lines = []
+        unique: dict[str, str] = {}
+        for line in (ROOT / ".env.example").read_text(encoding="utf-8").splitlines():
+            name, sep, value = line.partition("=")
+            if sep and not name.startswith("#") and value.startswith("bitte-aendern"):
+                value = f"bitte-aendern-{name.lower().replace('_', '-')}"  # je Variable eindeutig
+                unique[name] = value
+            lines.append(f"{name}{sep}{value}")
+        assert len(unique) > 20
+        config = _config(tmp_path, NAS, env="\n".join(lines) + "\n")
+        for name, value in unique.items():
+            if name in self.BATCH_ONLY:
+                continue
+            holders = [
+                service
+                for service in self.CHECKING
+                for given in (config["services"][service].get("environment") or {}).values()
+                if given is not None and (given == value or f":{value}@" in given)
+            ]
+            assert holders, f"{name} erreicht keinen Container, der ihn prueft"
+        assert "VA_APP_PASSWORD" in config["services"]["migrate"]["environment"]
+        assert "VA_READ_PASSWORD" in config["services"]["migrate"]["environment"]

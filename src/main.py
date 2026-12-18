@@ -32,6 +32,7 @@ from va_notification.entrypoints.handlers import notify_failure_without_run
 from va_platform import tracing
 from va_platform.bus import InProcessBus
 from va_platform.nats import NatsBus
+from va_platform.placeholders import placeholder_error, placeholders
 from va_platform.service import config_error, run_failure
 
 from . import __version__
@@ -237,6 +238,9 @@ def run(force_refresh: bool = False, dry_run: bool = False) -> int:
         # Logging ist hier noch nicht initialisiert - direkt auf stderr
         sys.stderr.write("Konfigurationsfehler:\n")
         sys.stderr.write(config_error(e) + "\n")
+        return EXIT_CONFIG
+    if found := placeholders(settings):  # S12: kein Passwort aus .env.example
+        sys.stderr.write(f"Konfigurationsfehler: {placeholder_error(found)}\n")
         return EXIT_CONFIG
 
     setup_logging(settings.logs_dir)

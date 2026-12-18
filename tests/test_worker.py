@@ -156,6 +156,18 @@ class TestMain:
         assert missing.upper() in err
         assert "GEHEIM" not in err
 
+    def test_a_placeholder_password_does_not_start_it(self, settings, monkeypatch, capsys):
+        """S12: Der NATS-Nutzer batch hat alle Rechte; sein Passwort aus .env.example waere im
+        Repo nachzulesen. Exit 2, die Meldung nennt Variable und Nutzer, nie den Wert."""
+        url = "nats://batch:bitte-aendern-nats-batch@nats:4222"
+        nats = settings.model_copy(update={"nats_url": url, **KEYS})
+        monkeypatch.setattr("src.worker.load_settings", lambda: nats)
+        monkeypatch.setattr("src.worker.serve", lambda *args, **kwargs: pytest.fail("gestartet"))
+        assert main() == 2
+        err = capsys.readouterr().err
+        assert "NATS_URL (Nutzer batch)" in err
+        assert "bitte-aendern-nats" not in err
+
     def test_serves_scoring_and_notification_with_their_keys(self, settings, monkeypatch):
         served: dict[str, RpcKey | None] = {}
 

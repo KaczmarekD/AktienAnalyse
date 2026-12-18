@@ -18,11 +18,13 @@ from ..identity.service import Account as AccountRecord
 from ..identity.service import OwnAccount, UnknownUser
 from ..models import Account, NewAccount, PasswordReset
 from .auth import FORBIDDEN, ME_RESPONSES, Identity, SessionAdmin, disconnect, session_admin
+from .deps import path_ids
 
 router = APIRouter(
     prefix="/admin/users",
     tags=["admin"],
-    dependencies=[Depends(session_admin)],
+    # S05: unmoegliche IDs im Pfad sind 404, erst nach der Anmeldung (wie in main.create_app)
+    dependencies=[Depends(session_admin), Depends(path_ids)],
     responses={**ME_RESPONSES, **FORBIDDEN},
 )
 

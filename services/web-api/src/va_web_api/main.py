@@ -34,6 +34,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import logging
+import sys
 from collections.abc import AsyncIterator, Callable
 from contextlib import asynccontextmanager
 from functools import partial
@@ -50,6 +51,7 @@ from va_contracts.events.v1 import ALERT_RAISED, DIGEST_RUN_FAILED, DIGEST_SENT
 from va_platform import tracing
 from va_platform.db import create_db_engine
 from va_platform.nats import PRIVATE_STREAM, STREAM_NAME, NatsBus
+from va_platform.placeholders import placeholder_error, placeholders
 from va_platform.redaction import install_redaction
 from va_platform.signing import MIN_KEY_LENGTH, RpcKey
 
@@ -72,6 +74,7 @@ from .api import (
     scoring,
     securities,
 )
+from .api.deps import path_ids
 from .events import open_event_consumer
 from .identity.service import IdentityService
 from .ports import RemoteUnavailable
@@ -269,6 +272,10 @@ def create_app(
     des Pakets ``va-web-api``.
     """
     settings = settings or WebApiSettings()  # type: ignore[call-arg]
+    if found := placeholders(settings):  # S12: kein Passwort aus .env.example
+        # Ohne Traceback und wie die Dienste mit 2 (va_platform.service.EXIT_CONFIG)
+        sys.stderr.write(f"Konfigurationsfehler: {placeholder_error(found)}\n")
+        raise SystemExit(2)
     run_version = app_version or version("va-web-api")
 
     @asynccontextmanager
@@ -423,7 +430,8 @@ def create_app(
         title="Value-Analyzer web-api",
         version=version("va-web-api"),
         lifespan=lifespan,
-        docs_url="/api/docs",
+        # S11: Swagger (vom CDN) nur lokal, WEB_API_DOCS
+        docs_url="/api/docs" if settings.docs else None,
         redoc_url=None,
         openapi_url=f"{API_PREFIX}/openapi.json",
         # Operation-ID = Name der Funktion: Der generierte Client (P3.5) heisst dann
@@ -443,7 +451,8 @@ def create_app(
         app.include_router(
             module.router,
             prefix=API_PREFIX,
-            dependencies=[Depends(auth.current_user)],
+            # S05: unmoegliche IDs im Pfad sind 404, erst nach der Anmeldung
+            dependencies=[Depends(auth.current_user), Depends(path_ids)],
             responses=auth.UNAUTHORIZED,
         )
     # D3.2: Depots gehoeren einer Person: immer eine echte Sitzung, auch im Uebergang; seit D7.2
@@ -452,7 +461,7 @@ def create_app(
         app.include_router(
             module.router,
             prefix=API_PREFIX,
-            dependencies=[Depends(auth.depot_owner)],
+            dependencies=[Depends(auth.depot_owner), Depends(path_ids)],
             responses=auth.UNAUTHORIZED,
         )
     # P4.5: WebSocket unter /ws, nginx reicht ihn neben /api/ weiter

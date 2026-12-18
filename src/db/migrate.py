@@ -42,6 +42,7 @@ from va_platform.db.ddl import (
     web_grant_statements,
     web_run_grant_statements,
 )
+from va_platform.placeholders import placeholder_error, placeholders
 
 from ..config import DatabaseSettings
 from .backfill import backfill_projections
@@ -168,6 +169,9 @@ def ensure_service_role(url: str, password: str, *, role: str) -> None:
 def main() -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s | %(levelname)-7s | %(message)s")
     settings = DatabaseSettings()
+    if found := placeholders(settings):  # S12: kein Passwort aus .env.example
+        log.error("Konfigurationsfehler: %s", placeholder_error(found))
+        return 1
     secret = settings.database_owner_url or settings.database_url
     if secret is None:
         log.error("Keine Datenbank-URL: DATABASE_OWNER_URL oder DATABASE_URL setzen")

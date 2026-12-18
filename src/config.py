@@ -50,6 +50,10 @@ class DatabaseSettings(_OwnerUrl):
     va_portfolio_password: SecretStr | None = None
     # D9.1: Passwort der Rolle va_bank (Bankverbindungen im Schema bank), ebenso
     va_bank_password: SecretStr | None = None
+    # S12: Die Rollen va_app und va_read legt nur db/init an. migrate bekommt ihre Passwoerter,
+    # um Platzhalter aus .env.example abzulehnen, bevor ein Dienst startet
+    va_app_password: SecretStr | None = None
+    va_read_password: SecretStr | None = None
 
 
 class Settings(MarketDataSettings, ScoringSettings, NotificationSettings, _OwnerUrl):

@@ -53,11 +53,42 @@ class TestDatabaseDown:
         assert response.json() == {"detail": "Datenbank nicht erreichbar"}
 
 
+class TestPlaceholders:
+    """S12 (UI-Sichtung 12/2026): Mit einem Passwort aus .env.example startet das web-api nicht;
+    die Meldung nennt Variable und Nutzer, nie einen Wert."""
+
+    def test_a_placeholder_password_does_not_start(self, capsys):
+        url = "postgresql+psycopg://va_read:bitte-aendern-read@db:5432/value_analyzer"
+        settings = SETTINGS.model_copy(
+            update={"database_url": SecretStr(url), "bank_rpc_key": SecretStr("bitte-aendern")}
+        )
+        with pytest.raises(SystemExit) as stopped:
+            create_app(settings)
+        assert stopped.value.code == 2  # wie die Dienste: Konfigurationsfehler
+        err = capsys.readouterr().err
+        assert "Konfigurationsfehler" in err
+        assert "WEB_API_DATABASE_URL (Nutzer va_read)" in err
+        assert "WEB_API_BANK_RPC_KEY" in err
+        assert "bitte-aendern-read" not in err
+
+
 class TestDocs:
     """Unter /api, damit nginx (P3.6) sie mit /api/* weiterreicht."""
 
-    def test_swagger_ui(self, client):
-        response = client.get("/api/docs")
+    def test_no_swagger_by_default(self, client):
+        """S11 (UI-Sichtung 12/2026): Swagger laedt Skripte und Stile von einem CDN, die CSP von
+        nginx verbietet sie ohnehin. Die API-Beschreibung bleibt erreichbar (NUT-09)."""
+        assert client.get("/api/docs").status_code == 404
+        assert client.get("/api/docs/oauth2-redirect").status_code == 404
+        assert client.get("/api/v1/openapi.json").status_code == 200
+
+    def test_swagger_ui_only_when_switched_on(self, monkeypatch):
+        """Nur lokal (``make api``, WEB_API_DOCS=true), nie in einem der Docker-Stacks."""
+        monkeypatch.setenv("WEB_API_DOCS", "true")
+        settings = WebApiSettings(database_url=SETTINGS.database_url)
+        assert settings.docs is True
+        with TestClient(create_app(settings)) as c:
+            response = c.get("/api/docs")
         assert response.status_code == 200
         assert "swagger" in response.text.lower()
 

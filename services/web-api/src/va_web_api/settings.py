@@ -78,6 +78,9 @@ class WebApiSettings(BaseSettings):
     # D1.2: Jeder Endpunkt verlangt eine Sitzung. False nur als Uebergang, bis es die Login-Seite
     # (D1.4) und HTTPS (D1.5) gibt: Dann gilt ADR-0007, als waere ein Admin angemeldet
     auth_required: bool = True
+    # S11 (UI-Sichtung 12/2026): Swagger unter /api/docs laedt von einem CDN. Nur lokal mit
+    # make api (WEB_API_DOCS=true); die API-Beschreibung (openapi.json) gibt es immer
+    docs: bool = False
     # D8.4: Schluessel der Signaturen an depot-gateway (BANK_RPC_KEY, mindestens 32 Zeichen).
     # Ohne oder zu kurz: keine Dateien in fremdem Format (503), das eigene Format geht weiter
     bank_rpc_key: SecretStr | None = None

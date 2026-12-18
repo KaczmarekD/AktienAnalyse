@@ -76,6 +76,55 @@ class TestDockerfile:
         assert 'exec "$@"' in entrypoint
 
 
+class TestWithoutRoot:
+    """S01 (UI-Sichtung 12/2026): Kein Image laeuft als root. Code und Pakete gehoeren weiter
+    root, der Nutzer va (10001) darf sie nur lesen."""
+
+    USER = "USER 10001:10001"
+
+    @pytest.mark.parametrize("stage", ["base", "service-base"])
+    def test_the_bases_create_the_user(self, stage):
+        text = _stage(stage)
+        assert "groupadd --system --gid 10001 va" in text
+        assert "useradd --system --uid 10001 --gid va" in text
+        # yfinance cacht Zeitzonen und Cookie; das Dateisystem ist sonst nur lesbar (read_only)
+        assert "ENV XDG_CACHE_HOME=/tmp/.cache" in text
+
+    @pytest.mark.parametrize("stage", ["base", *sorted(SERVICES)])
+    def test_every_image_ends_without_root(self, stage):
+        """Das letzte ``USER`` vor dem Einstieg ist va; ``runtime`` erbt es von ``base``."""
+        text = _stage(stage)
+        users = re.findall(r"^USER (\S+)$", text, re.M)
+        assert users, f"{stage}: kein USER"
+        assert users[-1] == "10001:10001"
+        assert text.index(self.USER) < text.index("ENTRYPOINT")
+        # uv sync installiert nach /usr/local und braucht root: erst danach wechseln
+        syncs = [m.start() for m in re.finditer("uv sync --locked", text)]  # ohne Kommentare
+        assert all(text.index(self.USER) > start for start in syncs)
+
+    def test_the_app_image_may_write_only_data_and_logs(self):
+        base = _stage("base")
+        assert "chown va:va /app/data /app/logs" in base
+        assert "chown -R" not in base
+        assert base.index("chown va:va") < base.index("VOLUME")
+        assert "USER" not in _stage("runtime")
+
+    @pytest.mark.parametrize("stage", ["j4125-check", "j4125-check-depot-gateway"])
+    def test_the_j4125_check_runs_as_in_operation(self, stage):
+        """apt braucht root, geprueft wird wieder als va."""
+        text = _stage(stage)
+        assert text.index("USER root") < text.index("apt-get")
+        assert re.findall(r"^USER (\S+)$", text, re.M)[-1] == "10001:10001"
+
+    def test_the_smoke_test_checks_the_finished_images(self):
+        """Die CI startet jedes Image wie Compose: ohne Rechte, Dateisystem nur lesbar."""
+        smoke = (ROOT / "docker" / "service_smoke.sh").read_text(encoding="utf-8")
+        assert "os.getuid() != 0" in smoke
+        assert "--read-only" in smoke
+        assert "--cap-drop ALL" in smoke
+        assert "value-analyzer" in smoke  # auch das App-Image (Batch, migrate)
+
+
 class TestWorkflow:
     @pytest.mark.parametrize("stage", sorted(SERVICES))
     def test_ci_builds_every_service_image(self, stage):

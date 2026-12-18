@@ -26,6 +26,7 @@ from pydantic import ValidationError
 
 from va_notification.entrypoints import service as notification_service
 from va_platform import tracing
+from va_platform.placeholders import placeholder_error, placeholders
 from va_platform.service import config_error, run_service
 from va_platform.signing import MIN_KEY_LENGTH, RpcKey
 from va_scoring.entrypoints import service as scoring_service
@@ -91,6 +92,9 @@ def main() -> int:
         return EXIT_CONFIG
     if not settings.nats_url:
         sys.stderr.write("Konfigurationsfehler: Der Worker braucht NATS_URL\n")
+        return EXIT_CONFIG
+    if found := placeholders(settings):  # S12: kein Passwort aus .env.example
+        sys.stderr.write(f"Konfigurationsfehler: {placeholder_error(found)}\n")
         return EXIT_CONFIG
     try:
         keys(settings)

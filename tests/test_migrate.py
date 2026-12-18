@@ -19,6 +19,34 @@ def no_db_env(monkeypatch, tmp_path):
     monkeypatch.chdir(tmp_path)  # keine .env aus dem Repo
 
 
+class TestPlaceholders:
+    """S12 (UI-Sichtung 12/2026): migrate laeuft vor allen anderen. Steht in der .env noch ein
+    Passwort aus .env.example, endet es vor der Datenbank, und kein Dienst startet."""
+
+    @pytest.mark.parametrize(
+        ("variable", "value", "named"),
+        [
+            (
+                "DATABASE_OWNER_URL",
+                "postgresql://va_owner:bitte-aendern-owner@db/va",
+                "DATABASE_OWNER_URL (Nutzer va_owner)",
+            ),
+            ("VA_WEB_PASSWORD", "bitte-aendern-web", "VA_WEB_PASSWORD"),
+            # Diese beiden legt nur db/init an; migrate bekommt sie fuer die Pruefung
+            ("VA_APP_PASSWORD", "bitte-aendern-app", "VA_APP_PASSWORD"),
+            ("VA_READ_PASSWORD", "bitte-aendern-read", "VA_READ_PASSWORD"),
+        ],
+    )
+    def test_ends_before_the_database(self, no_db_env, monkeypatch, caplog, variable, value, named):
+        monkeypatch.setenv("DATABASE_OWNER_URL", "postgresql://va_owner:3f9c@db/va")
+        monkeypatch.setenv(variable, value)
+        with patch("src.db.migrate.upgrade") as upgrade:
+            assert migrate.main() == 1
+        upgrade.assert_not_called()
+        assert named in caplog.text
+        assert value not in caplog.text
+
+
 class TestMigrateMain:
     def test_owner_url_alone_is_enough(self, no_db_env, monkeypatch):
         monkeypatch.setenv("DATABASE_OWNER_URL", "postgresql://va_owner:pw@db/va")

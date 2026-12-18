@@ -18,6 +18,14 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && echo $TZ > /etc/timezone \
     && rm -rf /var/lib/apt/lists/*
 
+# S01 (UI-Sichtung 12/2026): Die Container laufen ohne root, als va (10001:10001). Code und Pakete
+# bleiben root-eigen und damit nur lesbar. yfinance legt seinen Cache (Zeitzonen, Cookie) unter
+# XDG_CACHE_HOME an: /tmp, in Compose ein tmpfs (read_only)
+RUN groupadd --system --gid 10001 va \
+    && useradd --system --uid 10001 --gid va --no-create-home --home-dir /nonexistent \
+        --shell /usr/sbin/nologin va
+ENV XDG_CACHE_HOME=/tmp/.cache
+
 WORKDIR /app
 
 # Abhaengigkeiten exakt aus uv.lock (ohne Dev-Tools) direkt ins System-Python
@@ -65,10 +73,14 @@ COPY migrations/ ./migrations/
 COPY alembic.ini ./
 COPY data/ ./data/
 COPY entrypoint.sh /entrypoint.sh
-RUN chmod +x /entrypoint.sh
+# S01: Schreiben darf va nur in data/ (Vorschau, Regression) und logs/ (die Verzeichnisse, nicht
+# die Dateien darin); ein Volume uebernimmt den Besitzer
+RUN chmod +x /entrypoint.sh \
+    && mkdir -p /app/logs && chown va:va /app/data /app/logs
 
 VOLUME ["/app/data", "/app/logs"]
 
+USER 10001:10001
 ENTRYPOINT ["/entrypoint.sh"]
 
 # ---------- Images je Service (P5.1, ADR-0004) ----------------------------------
@@ -85,6 +97,13 @@ RUN apt-get update && apt-get install -y --no-install-recommends tzdata ca-certi
     && ln -snf /usr/share/zoneinfo/$TZ /etc/localtime \
     && echo $TZ > /etc/timezone \
     && rm -rf /var/lib/apt/lists/*
+
+# S01: Nutzer va (10001:10001) und Cache unter /tmp wie im App-Image. USER setzt jede Stufe erst
+# nach uv sync, das braucht root
+RUN groupadd --system --gid 10001 va \
+    && useradd --system --uid 10001 --gid va --no-create-home --home-dir /nonexistent \
+        --shell /usr/sbin/nologin va
+ENV XDG_CACHE_HOME=/tmp/.cache
 
 WORKDIR /app
 
@@ -114,6 +133,7 @@ RUN --mount=from=ghcr.io/astral-sh/uv:0.12.21,source=/uv,target=/bin/uv \
         --refresh-package va-contracts --refresh-package va-platform --refresh-package va-market-data
 # Fallback-CSV des Universums (FALLBACK_CSV, Standard data/dax_mdax_fallback.csv)
 COPY data/ ./data/
+USER 10001:10001
 ENTRYPOINT ["python", "-m", "va_market_data"]
 
 FROM service-base AS scoring
@@ -140,6 +160,7 @@ RUN --mount=from=ghcr.io/astral-sh/uv:0.12.21,source=/uv,target=/bin/uv \
     UV_PROJECT_ENVIRONMENT=/usr/local UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy \
     uv sync --locked --inexact --no-dev --package va-scoring --no-editable \
         --refresh-package va-contracts --refresh-package va-platform --refresh-package va-scoring
+USER 10001:10001
 ENTRYPOINT ["python", "-m", "va_scoring"]
 
 FROM service-base AS notification
@@ -166,6 +187,7 @@ RUN --mount=from=ghcr.io/astral-sh/uv:0.12.21,source=/uv,target=/bin/uv \
     UV_PROJECT_ENVIRONMENT=/usr/local UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy \
     uv sync --locked --inexact --no-dev --package va-notification --no-editable \
         --refresh-package va-contracts --refresh-package va-platform --refresh-package va-notification
+USER 10001:10001
 ENTRYPOINT ["python", "-m", "va_notification"]
 
 # D3.1: Depots (ADR-0013); nur Request/Reply und Outbox, keine externen Quellen
@@ -193,6 +215,7 @@ RUN --mount=from=ghcr.io/astral-sh/uv:0.12.21,source=/uv,target=/bin/uv \
     UV_PROJECT_ENVIRONMENT=/usr/local UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy \
     uv sync --locked --inexact --no-dev --package va-portfolio --no-editable \
         --refresh-package va-contracts --refresh-package va-platform --refresh-package va-portfolio
+USER 10001:10001
 ENTRYPOINT ["python", "-m", "va_portfolio"]
 
 FROM service-base AS web-api
@@ -220,6 +243,7 @@ RUN --mount=from=ghcr.io/astral-sh/uv:0.12.21,source=/uv,target=/bin/uv \
     uv sync --locked --inexact --no-dev --package va-web-api --no-editable \
         --refresh-package va-contracts --refresh-package va-platform --refresh-package va-web-api
 # Ohne src: Vorschau und Profile nur ueber NATS (WEB_API_NATS_URL), ab P5.4 Standard
+USER 10001:10001
 ENTRYPOINT ["python", "-m", "uvicorn", "--factory", "va_web_api.main:create_app", "--host", "0.0.0.0", "--port", "8000"]
 
 # D8.3: depot-gateway (ADR-0014), nur Request/Reply mit Signatur. Nicht im App-Image (Gruppe
@@ -249,12 +273,15 @@ RUN --mount=from=ghcr.io/astral-sh/uv:0.12.21,source=/uv,target=/bin/uv \
     UV_PROJECT_ENVIRONMENT=/usr/local UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy \
     uv sync --locked --inexact --no-dev --package va-depot-gateway --no-editable \
         --refresh-package va-contracts --refresh-package va-platform --refresh-package va-depot-gateway
+USER 10001:10001
 ENTRYPOINT ["python", "-m", "va_depot_gateway"]
 
 # ---------- J4125-Pruefung (ADR-0008) ------------------------------------------
 # Dasselbe Image plus QEMU: Python laeuft unter dem CPU-Modell Denverton (Goldmont,
 # SSE4.2, kein AVX - dieselbe Klasse wie der J4125 der NAS). Aufruf: make check-j4125
 FROM base AS j4125-check
+# apt braucht root; geprueft wird wieder als va wie im Betrieb (S01)
+USER root
 RUN apt-get update && apt-get install -y --no-install-recommends qemu-user tini \
     && rm -rf /var/lib/apt/lists/*
 COPY docker/j4125-check/check_imports.py docker/j4125-check/avx2_probe.py /opt/j4125/
@@ -263,16 +290,19 @@ COPY --chmod=0755 docker/j4125-check/run.sh /opt/j4125/run.sh
 # der Kernel dieses Signal verwerfen und QEMU ewig haengen statt mit Exit-Code 132 zu enden.
 # In run.sh: -cpu Denverton,-xsavec - die Emulation (TCG) bildet XSAVEC nicht nach und
 # wuerde sonst bei jedem Start warnen; fuer die AVX-Frage spielt es keine Rolle.
+USER 10001:10001
 ENTRYPOINT ["tini", "--", "/opt/j4125/run.sh"]
 CMD ["/opt/j4125/check_imports.py"]
 
 # D9.2: depot-gateway bringt Pakete mit, die nicht im App-Image stehen (python-fints,
 # cryptography). Sein Image bekommt deshalb dieselbe Pruefung, mit eigenem Skript ohne numpy.
 FROM depot-gateway AS j4125-check-depot-gateway
+USER root
 RUN apt-get update && apt-get install -y --no-install-recommends qemu-user tini \
     && rm -rf /var/lib/apt/lists/*
 COPY docker/j4125-check/check_depot_gateway.py docker/j4125-check/avx2_probe.py /opt/j4125/
 COPY --chmod=0755 docker/j4125-check/run.sh /opt/j4125/run.sh
+USER 10001:10001
 ENTRYPOINT ["tini", "--", "/opt/j4125/run.sh"]
 CMD ["/opt/j4125/check_depot_gateway.py"]
 

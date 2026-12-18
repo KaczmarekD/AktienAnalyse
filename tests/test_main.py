@@ -606,6 +606,18 @@ class TestRunConfigError:
         assert "database_url" in err
         assert "GEHEIM" not in err
 
+    def test_a_placeholder_password_returns_code_2(self, monkeypatch, tmp_path, capsys):
+        """S12: Passwoerter aus .env.example stehen im Repo; der Batch startet damit nicht."""
+        monkeypatch.setenv("SMTP_USER", "test@gmail.com")
+        monkeypatch.setenv("SMTP_PASSWORD", "dummy")
+        monkeypatch.setenv("MAIL_TO", "r@example.com")
+        monkeypatch.setenv("DATABASE_URL", "postgresql+psycopg://va_app:bitte-aendern-app@db/va")
+        monkeypatch.chdir(tmp_path)
+        assert run() == 2
+        err = capsys.readouterr().err
+        assert "DATABASE_URL (Nutzer va_app)" in err
+        assert "bitte-aendern-app" not in err
+
     def test_valid_env_does_not_return_code_2(self, monkeypatch, tmp_path):
         monkeypatch.setenv("SMTP_USER", "test@gmail.com")
         monkeypatch.setenv("SMTP_PASSWORD", "dummy")

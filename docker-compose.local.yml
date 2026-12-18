@@ -141,6 +141,8 @@ services:
       # D1.4: lokal mit Login-Seite, also mit Sitzungspflicht (die NAS folgt mit HTTPS in D1.5).
       # Erstes Konto: make local-admin NAME=<name>
       WEB_API_AUTH_REQUIRED: "true"
+      # S11: Swagger (laedt vom CDN) nur hier, direkt unter 127.0.0.1:8000, nie auf der NAS
+      WEB_API_DOCS: "true"
 
   frontend:
     # nginx mit dem Build aus dem Arbeitsstand (make local-ui). Nur auf Wunsch: Der Node-Build
