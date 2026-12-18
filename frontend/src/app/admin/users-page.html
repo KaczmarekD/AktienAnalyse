@@ -162,8 +162,11 @@
                     matButton
                     type="button"
                     data-action="unlock"
+                    disabledInteractive
                     [disabled]="busy()"
-                    [matTooltip]="controls['users.unlock'](account.username)"
+                    [matTooltip]="
+                      busy() ? controls['users.busy'] : controls['users.unlock'](account.username)
+                    "
                     (click)="unlock(account)"
                   >
                     Sperre aufheben

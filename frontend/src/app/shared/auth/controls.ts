@@ -59,6 +59,7 @@ export const ACCOUNT_CONTROLS = {
   'users.mustChange': 'Das Konto hat sein Einmal-Passwort noch nicht durch ein eigenes ersetzt.',
   'users.locked':
     'Nach 5 falschen Passwörtern kann sich das Konto 15 Minuten lang nicht anmelden, von keinem Gerät. Offene Sitzungen bleiben.',
+  'users.busy': 'Gerade läuft eine Änderung an einem Konto. Gleich geht es wieder.',
   'users.unlock': (name: string) =>
     `Hebt die Sperre von ${name} auf: ${name} kann sich gleich wieder anmelden. Die Adresse, von der die falschen Passwörter kamen, bleibt bis zum Ende der Frist gesperrt.`,
   'users.disable': (name: string) =>
