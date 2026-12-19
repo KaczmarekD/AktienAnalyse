@@ -420,7 +420,8 @@ Spezifikation: [depot/README.md](depot/README.md). Details:
   - [x] D10.2 Streams mit fremden Subjects (`StreamTampered` statt Warnung, auch Aufbewahrung von
         `VA_PRIVATE`, `retention`, `no_ack`; Prüfung nach jedem Wiederverbinden; 2803694, 18.12.2026;
         NAS nichts)
-  - [ ] D10.3 Große Antworten in Teilen (`/me/export` mit vielen Depotständen, bis 16 MiB)
+  - [ ] D10.3 Export seitenweise (`/me/export` in Seiten über die RPCs von portfolio und
+        depot-gateway, ohne feste Grenze; Bus und `nats.conf` bleiben)
 - [ ] NAS (du): mit der Erstinstallation (HTTPS, alle Passwörter der Rollen in der `.env`)
 - [ ] D11 Zweiter Faktor mit YubiKey (WebAuthn) 🔒 (Plan und Pakete D11.1 bis D11.6:
       [zweiter-faktor.md](depot/zweiter-faktor.md#arbeitspakete); Umsetzung seit 18.12.2026)

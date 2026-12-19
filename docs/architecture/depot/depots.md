@@ -62,6 +62,8 @@ Datei-Uploads gehen als JSON (`{"filename", "content_base64"}`), nicht als
 `multipart/form-data`. So bleibt die Regel „schreibende Endpunkte nur mit JSON“ bestehen.
 Seit D3.5 ist eine Datei höchstens 640 KiB groß: Als Base64 bleibt sie unter 1 MB, der Grenze von
 nginx und NATS. Sie hat höchstens 1000 Datenzeilen, gelesene und abgelehnte zusammen.
+Seit D10.3 haben auch die Notizen eines Depotstands zusammen höchstens 640 KiB (UTF-8, als JSON,
+sonst 422), gleich woher er kommt: So passt er immer in eine Antwort.
 
 Das eigene Format (D3.5):
 

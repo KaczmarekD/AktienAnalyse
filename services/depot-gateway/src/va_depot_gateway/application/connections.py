@@ -12,15 +12,18 @@ auf das web-api. Eine fremde oder unbekannte Verbindung ist ``ConnectionNotFound
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from datetime import UTC, datetime
+from functools import partial
 from typing import TYPE_CHECKING, Protocol
+
+from va_platform.paging import walk
 
 from ..domain.connections import (
     MAX_ACTIVE,
     Account,
     Connection,
     ConnectionEnded,
-    ConnectionHistory,
     ConnectionNotFound,
     ConnectionRejected,
     DuplicateConnection,
@@ -28,12 +31,30 @@ from ..domain.connections import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterable
+    from collections.abc import Callable, Iterable, Iterator, Sequence
 
     from va_contracts.bank import SourceInfoV1
+    from va_contracts.export import ExportCursorV1
+
+    from ..domain.connections import Label, StatusChange, SyncLog
 
 UNKNOWN_BANK = "Diese Bank bietet depot-gateway nicht an"
 TOO_MANY = f"Höchstens {MAX_ACTIVE} aktive Bankverbindungen"
+
+
+# D10.3: die Listen einer Verbindung im Datenexport, Reihenfolge wie ``BankConnectionExportV1``
+EXPORT_SECTIONS = ("labels", "statuses", "accounts", "syncs")
+EXPORT_ROWS = 500  # so viele Zeilen liest der Export auf einmal
+type ExportItem = Label | StatusChange | Account | SyncLog
+
+
+@dataclass(frozen=True)
+class ExportRow:
+    """D10.3: eine Zeile des Datenexports; ohne ``item`` nur die Verbindung selbst."""
+
+    connection: Connection
+    at: ExportCursorV1
+    item: ExportItem | None
 
 
 class ConnectionStore(Protocol):
@@ -68,7 +89,12 @@ class ConnectionStore(Protocol):
 
     def accounts(self, connection_id: int) -> list[Account]: ...
 
-    def histories(self, owner_user_id: int) -> list[ConnectionHistory]: ...
+    def export_rows(
+        self, connection_id: int, section: str, *, offset: int, limit: int
+    ) -> Sequence[ExportItem]:
+        """D10.3: hoechstens ``limit`` Zeilen einer Liste des Datenexports (``EXPORT_SECTIONS``)
+        ab der ``offset``-ten, in der Reihenfolge des Anfuegens; leer am Ende."""
+        ...
 
 
 def _now() -> datetime:
@@ -129,8 +155,19 @@ class Connections:
         self._owned(user_id, connection_id)
         return self._store.accounts(connection_id)
 
-    def export(self, user_id: int) -> list[ConnectionHistory]:
-        return self._store.histories(user_id)
+    def export(self, user_id: int, after: ExportCursorV1 | None = None) -> Iterator[ExportRow]:
+        """Alle Verbindungen mit Namen, Status, Konten und Abrufen (NUT-12); seit D10.3 Zeile fuer
+        Zeile, ab der hinter ``after``, gelesen erst beim Durchlaufen. Nur eigene Verbindungen,
+        gleich was ``after`` nennt."""
+        for connection in self._store.connections(user_id):
+            if after is not None and connection.id < after.id:
+                continue
+            read = partial(self._export_rows, connection.id)
+            for at, item in walk(connection.id, EXPORT_SECTIONS, read, after):
+                yield ExportRow(connection, at, item)
+
+    def _export_rows(self, connection_id: int, section: str, offset: int) -> Sequence[ExportItem]:
+        return self._store.export_rows(connection_id, section, offset=offset, limit=EXPORT_ROWS)
 
     def _owned(self, user_id: int, connection_id: int) -> Connection:
         connection = self._store.connection(connection_id)

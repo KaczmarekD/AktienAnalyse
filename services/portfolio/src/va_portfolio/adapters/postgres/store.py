@@ -42,7 +42,6 @@ from ...domain.depots import (
 from ...domain.hints import (
     Ack,
     Hint,
-    SettingsHistory,
     SettingsVersion,
     StoredRun,
     StoredSettings,
@@ -86,7 +85,7 @@ if TYPE_CHECKING:
     from va_contracts import Envelope
     from va_contracts.portfolio import DepotKind, DepotState
 
-    from ...application.depots import CoverageFactory, EventFactory
+    from ...application.depots import CoverageFactory, EventFactory, ExportItem
 
 # Je Depot die juengste Zeile von Name und Status
 _DEPOTS = """
@@ -188,6 +187,23 @@ def _bank_import(row: Any) -> BankImport:
         warnings=tuple(str(w) for w in row.warnings),
         message=row.message,
     )
+
+
+def _ack(row: Any) -> Ack:
+    return Ack(row.key, row.measured, row.severity, row.at, row.analysis_run_id)
+
+
+# D10.3: je Liste des Datenexports Tabelle und Zeile; Depotstaende kommen mit ihren Positionen.
+# Nach ``id``, also in der Reihenfolge des Anfuegens: Beim Blaettern verschiebt sich nichts.
+_EXPORTED: dict[str, tuple[type[Any], Callable[[Any], ExportItem] | None]] = {
+    "versions": (HoldingSnapshot, None),
+    "hint_params": (HintParams, lambda r: SettingsVersion(r.version, r.params, r.created_at)),
+    "targets": (TargetAllocation, lambda r: SettingsVersion(r.version, r.shares, r.created_at)),
+    "acks": (HintAck, _ack),
+    "news_read": (NewsReadMarker, lambda r: ReadMarker(r.read_until, r.at)),
+    "bank_links": (DepotLink, _bank_link),
+    "bank_imports": (BankImportRow, _bank_import),
+}
 
 
 def _lock_user(session: Session, owner_user_id: int) -> None:
@@ -477,7 +493,7 @@ class PostgresDepotStore:
             rows = conn.execute(
                 select(HintAck).where(HintAck.depot_id == depot_id).order_by(HintAck.id)
             ).all()
-        return [Ack(r.key, r.measured, r.severity, r.at, r.analysis_run_id) for r in rows]
+        return [_ack(row) for row in rows]
 
     def acks(self, depot_id: int) -> dict[str, Ack]:
         return {ack.key: ack for ack in self._acks(depot_id)}
@@ -492,28 +508,22 @@ class PostgresDepotStore:
             ).all()
         return {key: int(run_id) for key, run_id in rows}
 
-    def settings_history(self, depot_id: int) -> SettingsHistory:
-        with self._engine.connect() as conn:
-            params = conn.execute(
-                select(HintParams.version, HintParams.params, HintParams.created_at)
-                .where(HintParams.depot_id == depot_id)
-                .order_by(HintParams.version)
-            ).all()
-            targets = conn.execute(
-                select(
-                    TargetAllocation.version, TargetAllocation.shares, TargetAllocation.created_at
-                )
-                .where(TargetAllocation.depot_id == depot_id)
-                .order_by(TargetAllocation.version)
-            ).all()
-        return SettingsHistory(
-            hint_params=[SettingsVersion(r.version, r.params, r.created_at) for r in params],
-            targets=[SettingsVersion(r.version, r.shares, r.created_at) for r in targets],
-            acks=self._acks(depot_id),
-            news_read=self._read_markers(depot_id),
-            bank_links=self._links(depot_id),
-            bank_imports=list(reversed(self.bank_imports(depot_id))),
+    def export_rows(
+        self, depot_id: int, section: str, *, offset: int, limit: int
+    ) -> list[ExportItem]:
+        model, item = _EXPORTED[section]
+        query = (
+            select(model)
+            .where(model.depot_id == depot_id)
+            .order_by(model.id)
+            .offset(offset)
+            .limit(limit)
         )
+        with self._engine.connect() as conn:
+            rows = conn.execute(query).all()
+            if item is None:
+                return list(self._snapshots(conn, rows))
+        return [item(row) for row in rows]
 
     # --- D9.6: Ergebnisse der Abrufe bei der Bank ---
 
@@ -538,13 +548,6 @@ class PostgresDepotStore:
         return [_bank_import(row) for row in rows]
 
     # --- D9.3b: Verknuepfung mit einem Depotkonto ---
-
-    def _links(self, depot_id: int) -> list[BankLink]:
-        with self._engine.connect() as conn:
-            rows = conn.execute(
-                select(DepotLink).where(DepotLink.depot_id == depot_id).order_by(DepotLink.id)
-            ).all()
-        return [_bank_link(row) for row in rows]
 
     def bank_link(self, depot_id: int) -> BankLink | None:
         return self.bank_links([depot_id]).get(depot_id)
@@ -639,15 +642,6 @@ class PostgresDepotStore:
             ).scalar()
 
     # --- D6.4: Marke "gelesen bis" ---
-
-    def _read_markers(self, depot_id: int) -> list[ReadMarker]:
-        with self._engine.connect() as conn:
-            rows = conn.execute(
-                select(NewsReadMarker.read_until, NewsReadMarker.at)
-                .where(NewsReadMarker.depot_id == depot_id)
-                .order_by(NewsReadMarker.id)
-            ).all()
-        return [ReadMarker(r.read_until, r.at) for r in rows]
 
     def read_until(self, depot_id: int, user_id: int) -> datetime | None:
         with self._engine.connect() as conn:

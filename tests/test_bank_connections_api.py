@@ -39,6 +39,7 @@ from va_depot_gateway.domain.connections import MAX_ACTIVE
 from va_depot_gateway.entrypoints.rpc import ConnectionRpc
 from va_platform.service import LocalCaller
 from va_platform.signing import RpcKey
+from va_web_api.export import ExportAborted
 from va_web_api.identity.domain import PasswordHasher
 from va_web_api.identity.memory import MemoryIdentityStore
 from va_web_api.identity.service import IdentityService
@@ -268,7 +269,7 @@ class TestGateway:
                 raise RuntimeError(LOGIN)
 
         class BrokenExport(MemoryConnectionStore):
-            def histories(self, owner_user_id: int):
+            def connections(self, owner_user_id: int):
                 raise RuntimeError(LOGIN)
 
         client = _client(identity, "anna", _gateway(Broken()))
@@ -287,6 +288,31 @@ class TestGateway:
 
 
 class TestExport:
+    def test_in_pages_and_a_later_failure_aborts(self, identity, store, monkeypatch, caplog):
+        """D10.3: Schon der Anfang ist geschickt, also kein 502 mehr: Die Antwort bricht ab."""
+        client = _client(identity, "anna", _gateway(store))
+        try:
+            for n in range(3):
+                _create(client, login=f"{LOGIN}-{n}")
+            whole = client.get("/api/v1/me/export").json()["bank_connections"]
+            assert len(whole) == 3
+            monkeypatch.setattr("va_depot_gateway.entrypoints.rpc.MAX_PAGE_BYTES", 300)
+            assert client.get("/api/v1/me/export").json()["bank_connections"] == whole
+
+            def broken(connection_id: int, section: str, *, offset: int, limit: int):
+                if connection_id == 3:
+                    raise RuntimeError(LOGIN)
+                return read(connection_id, section, offset=offset, limit=limit)
+
+            read = store.export_rows
+            monkeypatch.setattr(store, "export_rows", broken)
+            with pytest.raises(ExportAborted):
+                client.get("/api/v1/me/export")
+            assert "BankFailed" in caplog.text
+            assert LOGIN not in caplog.text
+        finally:
+            client.__exit__(None, None, None)
+
     def test_the_export_contains_the_own_connections(self, anna, ben):
         connection_id = _create(anna)["id"]
         _write(anna, "PUT", f"{CONNECTIONS}/{connection_id}", json={"label": "Neu"})

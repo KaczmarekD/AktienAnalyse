@@ -41,13 +41,11 @@ from typing import TYPE_CHECKING, Literal
 from va_contracts.securities import valid_isin
 
 from .funds import look_through, overlap
-from .news import ReadMarker
 
 if TYPE_CHECKING:
     from va_contracts.portfolio import HintParamsV1
 
     from .analysis import AnalysisInput, DepotAnalysis, Slice
-    from .depots import BankImport, BankLink
     from .news import NewsMention
     from .valuation import PositionValue, Score
 
@@ -674,20 +672,6 @@ class SettingsVersion:
     version: int
     values: Mapping[str, object]
     created_at: datetime
-
-
-@dataclass(frozen=True)
-class SettingsHistory:
-    """D5.3: alle Versionen der Schwellen und Ziele eines Depots und alle Kenntnisnahmen; seit D6.4
-    alle Marken "gelesen bis" der News, seit D9.3b die Verknuepfungen, seit D9.6 die Ergebnisse
-    der Abrufe bei der Bank (fuer den Datenexport)."""
-
-    hint_params: list[SettingsVersion] = field(default_factory=list)
-    targets: list[SettingsVersion] = field(default_factory=list)
-    acks: list[Ack] = field(default_factory=list)
-    news_read: list[ReadMarker] = field(default_factory=list)  # D6.4
-    bank_links: list[BankLink] = field(default_factory=list)  # D9.3b
-    bank_imports: list[BankImport] = field(default_factory=list)  # D9.6, aelteste zuerst
 
 
 def still_acknowledged(hint: Hint, ack: Ack) -> bool:

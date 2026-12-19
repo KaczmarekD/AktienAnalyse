@@ -35,6 +35,7 @@ from ..base import Contract, PositiveId
 from ..digest import DigestDepotV1, DigestMarketV1
 from ..events.v1.payloads import MAX_FETCHED_ACCOUNTS
 from ..events.v1.ranking import ValueTrapReason
+from ..export import ExportCursorV1
 from ..news import NewsKind
 from ..portfolio import (
     MAX_BANK_IMPORTS,
@@ -618,13 +619,23 @@ class HoldingsFileReplyV1(RpcReplyV1):
 
 
 class DepotExportRequestV1(Contract):
-    """D3.2: alle Depots des Nutzers, auch archivierte, mit allen Depotstaenden (NUT-12)."""
+    """D3.2: alle Depots des Nutzers, auch archivierte, mit allen Depotstaenden (NUT-12).
+
+    D10.3 (additiv): ``paged`` verlangt eine Seite, die erste oder die nach ``after``. Ohne
+    ``paged`` kommt alles in einer Antwort: Wer ``next`` nicht kennt, haelt so nie still die erste
+    Seite fuer den ganzen Export."""
 
     user_id: PositiveId
+    paged: bool = False
+    after: ExportCursorV1 | None = None
 
 
 class DepotExportReplyV1(RpcReplyV1):
+    """D10.3 (additiv): ``next`` fuer die naechste Seite, leer auf der letzten. Ein Depot, das
+    nicht auf eine Seite passt, steht auf den folgenden noch einmal, mit den weiteren Zeilen."""
+
     depots: list[DepotExportV1] = Field(default_factory=list)
+    next: ExportCursorV1 | None = None
 
 
 class BankSourcesRequestV1(Contract):
@@ -693,13 +704,19 @@ class BankAccountsReplyV1(RpcReplyV1):
 
 
 class BankExportRequestV1(Contract):
-    """D9.1: alle Verbindungen des Nutzers mit allen Namen, Status und Konten (NUT-12)."""
+    """D9.1: alle Verbindungen des Nutzers mit allen Namen, Status und Konten (NUT-12). Seit
+    D10.3 in Seiten wie ``DepotExportRequestV1``."""
 
     user_id: PositiveId
+    paged: bool = False
+    after: ExportCursorV1 | None = None
 
 
 class BankExportReplyV1(RpcReplyV1):
+    """D10.3 (additiv): ``next`` wie bei ``DepotExportReplyV1``."""
+
     connections: list[BankConnectionExportV1] = Field(default_factory=list)
+    next: ExportCursorV1 | None = None
 
 
 # D9.3a: PIN und TAN. ``SecretStr`` zeigt sich in ``repr`` und ``str`` als ``**********``; nur

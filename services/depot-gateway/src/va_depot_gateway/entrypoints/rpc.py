@@ -16,7 +16,7 @@ from __future__ import annotations
 
 import logging
 import uuid
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from va_contracts.bank import (
     BankAccountV1,
@@ -66,15 +66,16 @@ from va_depot_gateway.domain.connections import (
     TooManySyncs,
 )
 from va_depot_gateway.domain.secrets import Secret
+from va_platform.paging import MAX_PAGE_BYTES, fill_page
 
 if TYPE_CHECKING:
     from collections.abc import Callable, Iterable
 
     from va_contracts.bank import BankSyncV1
     from va_depot_gateway.application.bank_syncs import BankSyncs
-    from va_depot_gateway.application.connections import Connections
+    from va_depot_gateway.application.connections import Connections, ExportRow
     from va_depot_gateway.application.ports import DepotSource
-    from va_depot_gateway.domain.connections import Account, Connection, ConnectionHistory
+    from va_depot_gateway.domain.connections import Account, Connection
 
 log = logging.getLogger(__name__)
 
@@ -191,8 +192,12 @@ class ConnectionRpc:
 
     def export(self, request: BankExportRequestV1) -> BankExportReplyV1:
         try:
-            histories = self._connections.export(request.user_id)
-            return BankExportReplyV1(connections=[_history(h) for h in histories])
+            rows = self._connections.export(request.user_id, request.after)
+            connections, following = fill_page(
+                ((row.at, _exported(row)) for row in rows),
+                max_bytes=MAX_PAGE_BYTES if request.paged else None,
+            )
+            return BankExportReplyV1(connections=connections, next=following)
         except Exception as e:
             return _failed(BankExportReplyV1, "bank.connections.export", e)
 
@@ -240,23 +245,26 @@ def _account(account: Account) -> BankAccountV1:
     )
 
 
-def _history(history: ConnectionHistory) -> BankConnectionExportV1:
-    return BankConnectionExportV1(
-        connection=_connection(history.connection),
-        labels=[BankLabelV1(label=label.label, at=label.at) for label in history.labels],
-        statuses=[BankStatusV1(status=s.status, at=s.at) for s in history.statuses],
-        accounts=[_account(a) for a in history.accounts],
-        syncs=[
-            BankSyncLogV1(
-                sync_id=sync.sync_id,
-                started_at=sync.started_at,
-                events=[
-                    BankSyncEventV1(state=e.state, reason=e.reason, at=e.at) for e in sync.events
-                ],
-            )
-            for sync in history.syncs
-        ],
-    )
+# D10.3: je Liste von ``BankConnectionExportV1`` eine Zeile des Anwendungsfalls als Contract
+_EXPORTED: dict[str, Callable[[Any], Any]] = {
+    "labels": lambda label: BankLabelV1(label=label.label, at=label.at),
+    "statuses": lambda s: BankStatusV1(status=s.status, at=s.at),
+    "accounts": _account,
+    "syncs": lambda sync: BankSyncLogV1(
+        sync_id=sync.sync_id,
+        started_at=sync.started_at,
+        events=[BankSyncEventV1(state=e.state, reason=e.reason, at=e.at) for e in sync.events],
+    ),
+}
+
+
+def _exported(row: ExportRow) -> BankConnectionExportV1:
+    """Eine Zeile des Datenexports: die Verbindung mit hoechstens dieser einen Zeile."""
+    connection = _connection(row.connection)
+    if row.item is None:
+        return BankConnectionExportV1(connection=connection)
+    items = {row.at.section: [_EXPORTED[row.at.section](row.item)]}
+    return BankConnectionExportV1(connection=connection, **items)
 
 
 # --- D9.3a: Abrufe -------------------------------------------------------------------------

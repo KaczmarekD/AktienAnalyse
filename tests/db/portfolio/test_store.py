@@ -19,6 +19,7 @@ from __future__ import annotations
 
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
+from typing import Any
 
 import pytest
 from sqlalchemy import Engine, text
@@ -33,7 +34,7 @@ from va_contracts.events.v1 import (
 )
 from va_platform.db.ddl import SERVICE_ROLES
 from va_portfolio.adapters.postgres.store import PostgresDepotStore
-from va_portfolio.application.depots import DepotService
+from va_portfolio.application.depots import EXPORT_SECTIONS, DepotService
 from va_portfolio.domain.depots import (
     AccountLinked,
     BankLink,
@@ -97,6 +98,15 @@ def _depot(store: PostgresDepotStore, owner: int = ANNA, name: str = "DKB"):
         at=T0,
         changed=lambda depot_id: _event(depot_id, "created", 0),
     )
+
+
+def _exported(store: PostgresDepotStore, depot_id: int, section: str) -> list[Any]:
+    """Eine Liste des Datenexports, in Haeppchen gelesen (D10.3)."""
+    found: list[Any] = []
+    while rows := store.export_rows(depot_id, section, offset=len(found), limit=2):
+        assert len(rows) <= 2
+        found += rows
+    return found
 
 
 class TestDepots:
@@ -163,6 +173,25 @@ class TestSnapshots:
             )
         assert [s.version for s in store.snapshots(depot.id)] == [1, 2, 3]
         assert store.snapshot(depot.id).version == 3  # type: ignore[union-attr]
+
+    def test_the_versions_of_the_export(self, store):
+        """D10.3: dieselben Depotstaende wie im Verlauf, aelteste zuerst, nur die des Depots."""
+        depot, other = _depot(store), _depot(store, name="Zweites")
+        service = DepotService(store, clock=lambda: T0)
+        for version in range(5):
+            lines = [HoldingLine(SAP, Decimal(version + 1)), HoldingLine(BUND, Decimal(100))]
+            service.save(ANNA, depot.id, version, lines, [CashLine(Decimal(5))])
+        service.save(ANNA, other.id, 0, [HoldingLine(APPLE, Decimal(1))], [])
+        assert _exported(store, depot.id, "versions") == store.snapshots(depot.id)
+        assert len(store.snapshots(depot.id)) == 5
+        rows = list(service.export(ANNA))
+        for n, row in enumerate(rows):
+            assert [r.at for r in service.export(ANNA, row.at)] == [r.at for r in rows[n + 1 :]]
+
+    def test_every_section_of_the_export(self, store):
+        depot = _depot(store)
+        for section in EXPORT_SECTIONS:
+            assert store.export_rows(depot.id, section, offset=0, limit=2) == []
 
     def test_a_taken_version_is_a_conflict(self, store, engine):
         depot = _depot(store)
@@ -252,7 +281,7 @@ class TestBankLinks:
         unlinked = self._link(store, depot.id, None, at=T0 + timedelta(minutes=1))
         assert store.bank_link(depot.id) == unlinked
         assert store.linked_depots(ANNA, CONNECTION, ACCOUNT) == []
-        assert store.settings_history(depot.id).bank_links == [linked, unlinked]
+        assert _exported(store, depot.id, "bank_links") == [linked, unlinked]
         assert _count(engine, "depot_link") == 2
         assert len(_outbox(engine, "va.portfolio.depot.changed")) == 3  # created, 2x bank_link
 
@@ -378,7 +407,17 @@ class TestBankImports:
         assert store.bank_imports(depot.id) == [outdated, failed, rejected]
         assert store.bank_imports(depot.id, sync_id=SYNC) == [failed, rejected]
         assert store.bank_imports(depot.id, limit=1) == [outdated]
-        assert store.settings_history(depot.id).bank_imports == [rejected, failed, outdated]
+        # D10.3: im Export in der Reihenfolge des Speicherns, auch ein verspaeteter aelterer Abruf
+        late = bank_import(
+            depot.id,
+            "c3" * 16,
+            fetched_at=T0 - timedelta(minutes=5),
+            created_at=later,
+            outcome="outdated",
+        )
+        assert store.save_bank_import(late) is True
+        assert store.bank_imports(depot.id) == [outdated, failed, rejected, late]
+        assert _exported(store, depot.id, "bank_imports") == [rejected, failed, outdated, late]
         assert store.bank_imports(_depot(store, name="Leer").id) == []
 
     def test_the_database_checks_the_outcome(self, store, engine):
@@ -578,7 +617,7 @@ class TestSettings:
             "HIN-A02:depot": (None, "info", T0, run_id),
         }
         assert store.acks(depot.id + 1) == {}
-        assert [a.measured for a in store.settings_history(depot.id).acks] == [0.2, 0.25, None]
+        assert [a.measured for a in _exported(store, depot.id, "acks")] == [0.2, 0.25, None]
 
     def test_since_new_is_the_latest_run_where_a_hint_appeared(self, store):
         depot = _depot(store)
@@ -595,13 +634,13 @@ class TestSettings:
         store.save_hint_params(depot.id, version=1, params={"a02_cash": 0.2}, by=ANNA, at=T0)
         store.save_hint_params(depot.id, version=2, params={"a02_cash": 0.3}, by=ANNA, at=later)
         store.save_target(depot.id, version=1, shares={"equity": 1.0}, by=ANNA, at=T0)
-        history = store.settings_history(depot.id)
-        assert [(v.version, dict(v.values), v.created_at) for v in history.hint_params] == [
+        params = _exported(store, depot.id, "hint_params")
+        assert [(v.version, dict(v.values), v.created_at) for v in params] == [
             (1, {"a02_cash": 0.2}, T0),
             (2, {"a02_cash": 0.3}, later),
         ]
-        assert [dict(v.values) for v in history.targets] == [{"equity": 1.0}]
-        assert history.acks == []
+        assert [dict(v.values) for v in _exported(store, depot.id, "targets")] == [{"equity": 1.0}]
+        assert _exported(store, depot.id, "acks") == []
 
     def test_the_trigger_settings_is_allowed(self, store):
         depot = _depot(store)

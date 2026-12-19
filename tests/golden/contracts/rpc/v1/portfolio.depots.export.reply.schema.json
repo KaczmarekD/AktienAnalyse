@@ -488,6 +488,35 @@
       "title": "DepotValuationV1",
       "type": "object"
     },
+    "ExportCursorV1": {
+      "description": "Bis hierhin ist der Export geschickt: vom Depot bzw. der Verbindung ``id`` alle Listen vor\n``section`` und deren erste ``offset`` Zeilen. Der Aufrufer reicht ihn unveraendert zurueck;\nder Besitzer prueft ``id`` wie jede andere.",
+      "properties": {
+        "id": {
+          "minimum": 1,
+          "title": "Id",
+          "type": "integer"
+        },
+        "offset": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Offset",
+          "type": "integer"
+        },
+        "section": {
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Section",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "section",
+        "offset"
+      ],
+      "title": "ExportCursorV1",
+      "type": "object"
+    },
     "HintAckV1": {
       "description": "D5.3: ein Hinweis zur Kenntnis genommen, mit Messwert und Schwere in diesem Moment.",
       "properties": {
@@ -1436,6 +1465,7 @@
       "type": "object"
     }
   },
+  "description": "D10.3 (additiv): ``next`` fuer die naechste Seite, leer auf der letzten. Ein Depot, das\nnicht auf eine Seite passt, steht auf den folgenden noch einmal, mit den weiteren Zeilen.",
   "properties": {
     "depots": {
       "items": {
@@ -1448,6 +1478,17 @@
       "anyOf": [
         {
           "$ref": "#/$defs/RpcErrorV1"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "next": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ExportCursorV1"
         },
         {
           "type": "null"

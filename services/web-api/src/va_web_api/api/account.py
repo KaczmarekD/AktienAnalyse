@@ -15,9 +15,9 @@ from typing import TYPE_CHECKING, Annotated, Any
 from urllib.parse import urlsplit
 
 from fastapi import APIRouter, BackgroundTasks, FastAPI, HTTPException, Path, Request, Response
-from fastapi.encoders import jsonable_encoder
-from fastapi.responses import JSONResponse
+from fastapi.responses import StreamingResponse
 
+from ..export import export_stream, json_list, started
 from ..identity.domain import SESSION_KEY_LENGTH
 from ..identity.service import (
     InvalidEmail,
@@ -164,34 +164,41 @@ def publish_identity_outbox(app: FastAPI) -> None:
         **ME_RESPONSES,
     },
 )
-def export_data(request: Request, user: SessionUser, identity: Identity) -> JSONResponse:
+def export_data(request: Request, user: SessionUser, identity: Identity) -> StreamingResponse:
     """Alle eigenen Daten als JSON-Datei (NUT-12), ohne Hashes und Tokens; seit D3.2 mit den
     eigenen Depots aus portfolio (ist portfolio eingerichtet, aber weg: 503, kein halber Export),
     seit D9.1 mit den Bankverbindungen aus depot-gateway (ebenso; ein Fehler dort 502). Ohne
     eingerichteten Dienst (kein Schluessel) fehlen seine Daten, wie bisher die Depots."""
+    # D10.3: Depots und Verbindungen kommen in Seiten und gehen gleich weiter. Die erste Seite
+    # beider steht vor der Antwort fest; faellt spaeter einer aus, bricht sie ab (va_web_api.export)
     now = identity.now()
     directory = getattr(request.app.state, "depots", None)
-    depots = (
-        []
-        if directory is None
-        else [DepotExport.model_validate(d.model_dump()) for d in directory.export(user.id)]
-    )
+    depots = started(() if directory is None else directory.export(user.id))
     bank = getattr(request.app.state, "bank", None)
     try:
-        exported = [] if bank is None else bank.export(user.id)
+        connections = started(() if bank is None else bank.export(user.id))
     except BankFailed as e:
         raise HTTPException(status_code=502, detail=str(e)) from e
-    connections = [BankConnectionExport.model_validate(c.model_dump()) for c in exported]
     data = DataExport(
         exported_at=now,
-        depots=depots,
-        bank_connections=connections,
+        depots=[],  # beide aus ``lists``
+        bank_connections=[],
         second_factor=identity.second_factor_export(user.id),  # D11.2
         **identity.export(user),
     )
+    lists = {
+        "depots": json_list(
+            (DepotExport.model_validate(d.model_dump()) for d in depots), head="depot"
+        ),
+        "bank_connections": json_list(
+            (BankConnectionExport.model_validate(c.model_dump()) for c in connections),
+            head="connection",
+        ),
+    }
     filename = f"va-daten-{user.username}-{now:%Y-%m-%d}.json"
-    return JSONResponse(
-        jsonable_encoder(data),
+    return StreamingResponse(
+        export_stream(data, lists),
+        media_type="application/json",
         headers={"Content-Disposition": f'attachment; filename="{filename}"'},
     )
 

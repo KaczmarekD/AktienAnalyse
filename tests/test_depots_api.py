@@ -36,15 +36,18 @@ from pydantic import SecretStr
 
 from va_contracts import new_envelope
 from va_contracts.events.v1 import DEPOT_CHANGED, DepotChangedV1
+from va_contracts.export import ExportCursorV1
 from va_contracts.rpc.v1 import (
     BANK_FILE_PARSE,
     BANK_SOURCES,
     BankFileParseReplyV1,
     BankSourcesReplyV1,
+    DepotExportReplyV1,
     RpcErrorV1,
 )
 from va_depot_gateway.adapters.files import PortfolioPerformanceCsv
 from va_depot_gateway.entrypoints.rpc import BankRpc
+from va_platform.nats import RpcUnavailable
 from va_platform.service import LocalCaller
 from va_platform.signing import RpcKey
 from va_portfolio.adapters.memory import MemoryDepotStore, MemoryMarketStore
@@ -53,6 +56,7 @@ from va_portfolio.application.market import SecurityCopy
 from va_portfolio.domain.valuation import Quote, Score, SecurityInfo
 from va_portfolio.entrypoints.rpc import handlers
 from va_web_api.events import topics_for
+from va_web_api.export import ExportAborted
 from va_web_api.identity.domain import PasswordHasher
 from va_web_api.identity.memory import MemoryIdentityStore
 from va_web_api.identity.service import IdentityService
@@ -290,6 +294,83 @@ def test_the_export_contains_the_own_depots(anna, ben):
     assert depot["depot"]["name"] == "DKB"
     assert [v["version"] for v in depot["versions"]] == [1]
     assert depot["versions"][0]["lines"][0]["quantity"] == "3"
+
+
+class TestExportInPages:
+    """D10.3: ``/me/export`` holt die Depots in Seiten. Faellt portfolio vor der ersten Seite aus,
+    kommt 503; spaeter bricht die Antwort ab, nie endet sie wie ein fertiger Export."""
+
+    NOTE = "nur fuer Anna"
+
+    def _fill(self, client: TestClient) -> None:
+        for name in ("DKB", "Zweites"):
+            depot_id = _create(client, name)
+            for version in range(4):
+                response = _write(
+                    client,
+                    "PUT",
+                    f"/api/v1/depots/{depot_id}/holdings",
+                    json={"lines": [{"isin": SAP, "quantity": "3", "note": self.NOTE}]},
+                    headers={"If-Match": f'"{version}"'},
+                )
+                assert response.status_code == 200, response.text
+
+    def test_the_same_export_as_in_one_answer(self, anna, monkeypatch):
+        self._fill(anna)
+        whole = anna.get("/api/v1/me/export")
+        assert whole.headers["content-type"] == "application/json"
+        assert 'filename="va-daten-anna-' in whole.headers["content-disposition"]
+        assert [len(d["versions"]) for d in whole.json()["depots"]] == [4, 4]
+        monkeypatch.setattr("va_portfolio.entrypoints.rpc.MAX_PAGE_BYTES", 700)
+        calls = _count_calls(anna)
+        paged = anna.get("/api/v1/me/export").json()
+        assert paged["depots"] == whole.json()["depots"]
+        assert len(calls) > 4
+
+    def test_without_portfolio_503_before_the_answer(self, anna):
+        def unavailable() -> None:
+            return None
+
+        anna.app.state.depots = RemoteDepots(unavailable)
+        assert anna.get("/api/v1/me/export").status_code == 503
+
+    def test_a_later_failure_aborts(self, anna, monkeypatch, caplog):
+        self._fill(anna)
+        monkeypatch.setattr("va_portfolio.entrypoints.rpc.MAX_PAGE_BYTES", 700)
+        _count_calls(anna, fail_after=2)
+        with pytest.raises(ExportAborted):
+            anna.get("/api/v1/me/export")
+        assert "PortfolioUnavailable" in caplog.text
+        assert self.NOTE not in caplog.text
+
+    def test_a_cursor_that_does_not_move_ends(self, anna, monkeypatch):
+        """Ein Fehler in portfolio darf den Export nicht endlos laufen lassen."""
+        self._fill(anna)
+        stuck = DepotExportReplyV1(next=ExportCursorV1(id=1, section="versions", offset=0))
+
+        class Stuck:
+            def call(self, spec: Any, request: Any) -> Any:
+                return stuck
+
+        anna.app.state.depots = RemoteDepots(Stuck)  # type: ignore[arg-type]
+        with pytest.raises(RuntimeError, match="kommt nicht voran"):
+            anna.get("/api/v1/me/export")
+
+
+def _count_calls(client: TestClient, *, fail_after: int | None = None) -> list[str]:
+    """Zaehlt die Anfragen an portfolio; nach ``fail_after`` antwortet es nicht mehr."""
+    directory = client.app.state.depots  # type: ignore[attr-defined]
+    caller, calls = directory._bus(), []
+
+    class Counting:
+        def call(self, spec: Any, request: Any) -> Any:
+            if fail_after is not None and len(calls) >= fail_after:
+                raise RpcUnavailable(spec.name)
+            calls.append(spec.name)
+            return caller.call(spec, request)
+
+    client.app.state.depots = RemoteDepots(Counting)  # type: ignore[attr-defined, arg-type]
+    return calls
 
 
 def test_a_depot_change_goes_to_its_owner_only():

@@ -295,7 +295,7 @@ class DepotExportV1(Contract):
     news_read: list[NewsReadMarkerV1] = Field(default_factory=list)
     # D9.3b (additiv): alle Aenderungen der Verknuepfung mit einem Depotkonto
     bank_links: list[BankLinkEntryV1] = Field(default_factory=list)
-    # D9.6 (additiv): alle Ergebnisse der Abrufe bei der Bank, aelteste zuerst
+    # D9.6 (additiv): alle Ergebnisse der Abrufe bei der Bank, in der Reihenfolge des Speicherns
     bank_imports: list[BankImportV1] = Field(default_factory=list)
 
 

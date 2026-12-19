@@ -13,7 +13,7 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Protocol
 
 if TYPE_CHECKING:
-    from collections.abc import Sequence
+    from collections.abc import Iterator, Sequence
     from datetime import date, datetime
 
     from pydantic import SecretStr
@@ -219,7 +219,10 @@ class DepotDirectory(Protocol):
 
     def history(self, user_id: int, depot_id: int) -> list[HistoryEntryV1]: ...
 
-    def export(self, user_id: int) -> list[DepotExportV1]: ...
+    def export(self, user_id: int) -> Iterator[DepotExportV1]:
+        """D10.3: Stueck fuer Stueck, gelesen erst beim Durchlaufen. Aufeinanderfolgende Stuecke
+        mit demselben Kopf sind ein Depot; ihre Zeilen schliessen aneinander an."""
+        ...
 
     # D3.5: Datei im eigenen Format (portfolio liest und schreibt sie)
     def preview_import(self, user_id: int, depot_id: int, content: bytes) -> ImportPreviewV1: ...
@@ -400,7 +403,10 @@ class BankGateway(Protocol):
 
     def accounts(self, user_id: int, connection_id: int) -> list[BankAccountV1]: ...
 
-    def export(self, user_id: int) -> list[BankConnectionExportV1]: ...
+    def export(self, user_id: int) -> Iterator[BankConnectionExportV1]:
+        """D10.3: Stueck fuer Stueck, gelesen erst beim Durchlaufen. Aufeinanderfolgende Stuecke
+        mit demselben Kopf sind eine Verbindung; ihre Zeilen schliessen aneinander an."""
+        ...
 
     def start_sync(
         self,

@@ -218,6 +218,22 @@ describe('AccountPage', () => {
       expect(revoked).toHaveBeenCalledWith('blob:export');
       saved.mockRestore();
     });
+
+    // D10.3: Der Export kommt gestückelt; fällt ein Dienst mittendrin aus, bricht er ab
+    it('saves nothing when the export breaks off', async () => {
+      const fixture = await render();
+      const created = vi.fn(() => 'blob:export');
+      Object.assign(URL, { createObjectURL: created });
+      button(fixture, 'export').click();
+      await settle(fixture);
+      expectRequest('/api/v1/me/export', 'GET').error(new ProgressEvent('error'), {
+        status: 200,
+        statusText: 'OK',
+      });
+      await settle(fixture);
+      expect(created).not.toHaveBeenCalled();
+      expect(text(fixture)).toContain('Der Export ist gescheitert.');
+    });
   });
 
   describe('password', () => {

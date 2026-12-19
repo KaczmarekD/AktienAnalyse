@@ -32,6 +32,7 @@ from va_contracts.events.v1 import PRICES_COMPLETED, DailyCloseV1, PricesComplet
 from va_contracts.portfolio import HoldingLineV1
 from va_contracts.rpc.v1 import (
     DEPOTS_CREATE,
+    DEPOTS_EXPORT,
     DEPOTS_GET,
     DEPOTS_LIST,
     HOLDINGS_FILE,
@@ -39,6 +40,7 @@ from va_contracts.rpc.v1 import (
     HOLDINGS_IMPORT_PREVIEW,
     HOLDINGS_SAVE,
     DepotCreateRequestV1,
+    DepotExportRequestV1,
     DepotListRequestV1,
     DepotRefRequestV1,
     HoldingsFileRequestV1,
@@ -56,6 +58,8 @@ from va_platform.nats import NatsBus, RpcUnavailable
 from va_platform.service import run_service
 from va_portfolio.entrypoints import service as portfolio
 from va_portfolio.entrypoints.settings import PortfolioSettings
+from va_web_api.export import json_list
+from va_web_api.rpc import RemoteDepots
 
 ANNA = 1
 SAP = "DE0007164600"
@@ -386,6 +390,43 @@ def test_the_largest_file_fits_through_nats(db_url, nats_url):
         exported = client.call(HOLDINGS_FILE, HoldingsGetRequestV1(user_id=ANNA, depot_id=depot.id))
         assert exported.content is not None
         assert len(exported.content.decode("utf-8-sig").splitlines()) == count + 1
+    finally:
+        client.close()
+        stop.set()
+        service.join(timeout=30)
+
+
+def test_an_export_beyond_max_payload_arrives(db_url, nats_url):
+    """D10.3: Jeder Depotstand bleibt, also waechst der Export ohne Grenze. In Seiten kommt er
+    vollstaendig an; in einer Antwort weist ihn der Bus ab (1 MiB)."""
+    isins = [_isin(n) for n in range(400)]
+    stop = threading.Event()
+    service = _portfolio(db_url, nats_url, stop)
+    service.start()
+    client = SignedBus(nats_url, "portfolio", consumers=())
+    client.start()
+    try:
+        _wait_for_portfolio(client)
+        depot = client.call(DEPOTS_CREATE, DepotCreateRequestV1(user_id=ANNA, name="Viel")).depot
+        assert depot is not None
+        for version in range(5):
+            lines = [
+                HoldingLineV1(isin=isin, quantity=Decimal(version + 1), note="n" * 500)
+                for isin in isins
+            ]
+            request = HoldingsSaveRequestV1(
+                user_id=ANNA, depot_id=depot.id, base_version=version, lines=lines
+            )
+            assert client.call(HOLDINGS_SAVE, request).error is None
+        whole = client.call(DEPOTS_EXPORT, DepotExportRequestV1(user_id=ANNA))
+        assert whole.error is not None
+        assert whole.error.code == "internal"
+        body = "".join(json_list(RemoteDepots(lambda: client).export(ANNA), head="depot"))
+        assert len(body) > 1_100_000
+        [exported] = json.loads(body)
+        assert [(v["version"], len(v["lines"])) for v in exported["versions"]] == [
+            (version, 400) for version in range(1, 6)
+        ]
     finally:
         client.close()
         stop.set()

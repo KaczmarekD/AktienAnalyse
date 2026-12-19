@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import threading
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
 from sqlalchemy import Engine, text
@@ -23,7 +24,7 @@ from va_depot_gateway.adapters.postgres.store import (
     PostgresConnectionStore,
     _lock,
 )
-from va_depot_gateway.application.connections import Connections
+from va_depot_gateway.application.connections import EXPORT_SECTIONS, Connections
 from va_depot_gateway.domain.connections import (
     ConnectionEnded,
     ConnectionNotFound,
@@ -113,7 +114,7 @@ class TestConnections:
             with pytest.raises(ConnectionNotFound):
                 call()
         assert service.list(BEN) == []
-        assert service.export(BEN) == []
+        assert list(service.export(BEN)) == []
         assert service.list(ANNA) == [own]
 
     def test_a_login_only_once_while_active(self, bank_engine):
@@ -169,11 +170,18 @@ class TestConnections:
         service.rename(ANNA, connection.id, label="Neu")
         _account(bank_engine, connection.id)
         service.end(ANNA, connection.id)
-        [history] = service.export(ANNA)
-        assert [label.label for label in history.labels] == ["DKB", "Neu"]
-        assert [status.status for status in history.statuses] == ["active", "ended"]
-        assert [(a.masked, a.kind) for a in history.accounts] == [("…4711", "depot")]
-        assert service.accounts(ANNA, connection.id) == list(history.accounts)
+        rows = list(service.export(ANNA))
+        assert {row.connection.id for row in rows} == {connection.id}
+        items: dict[str, list[Any]] = {
+            s: [r.item for r in rows if r.at.section == s and r.item] for s in EXPORT_SECTIONS
+        }
+        assert [label.label for label in items["labels"]] == ["DKB", "Neu"]
+        assert [status.status for status in items["statuses"]] == ["active", "ended"]
+        assert [(a.masked, a.kind) for a in items["accounts"]] == [("…4711", "depot")]
+        assert service.accounts(ANNA, connection.id) == items["accounts"]
+        # D10.3: ab einem Cursor genau der Rest
+        for n, row in enumerate(rows):
+            assert list(service.export(ANNA, row.at)) == rows[n + 1 :]
 
     def test_a_lock_for_any_id(self, bank_engine):
         with session_scope(bank_engine) as session:

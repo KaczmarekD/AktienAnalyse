@@ -182,7 +182,7 @@ Das Löschkommando hat der User mit ADR-0012 am 06.11.2026 angenommen.
 | `PUT /api/v1/me/profile` | Anzeigename (D1.4), Mail mit Bestätigung (D1.6) | angemeldet |
 | `GET /api/v1/me/sessions`, `POST /api/v1/me/sessions/revoke-all` | Sitzungen mit Adresse und `key`, überall abmelden (auch diese) | angemeldet |
 | `POST /api/v1/me/sessions/{key}/revoke` | eine Sitzung beenden, auch diese (S09); fremd oder beendet 404 | angemeldet |
-| `GET /api/v1/me/export` | alle eigenen Daten als JSON (NUT-12), seit D3.2 mit den Depots, seit D9.1 mit den Bankverbindungen | angemeldet |
+| `GET /api/v1/me/export` | alle eigenen Daten als JSON (NUT-12), seit D3.2 mit den Depots, seit D9.1 mit den Bankverbindungen; seit D10.3 ohne feste Grenze (Seiten je Dienst, Antwort gestückelt): fällt ein Dienst mittendrin aus, bricht die Verbindung ab | angemeldet |
 | `GET /api/v1/admin/users`, `POST /api/v1/admin/users` | Nutzer auflisten, mit Einmal-Passwort anlegen | Admin |
 | `POST /api/v1/admin/users/{id}/disable`, `…/enable`, `…/reset-password` | verwalten (nicht am eigenen Konto) | Admin |
 | `POST /api/v1/admin/users/{id}/unlock` | Sperre nach Fehlversuchen aufheben (S04), auch am eigenen Konto; die Liste nennt `locked_until` | Admin |

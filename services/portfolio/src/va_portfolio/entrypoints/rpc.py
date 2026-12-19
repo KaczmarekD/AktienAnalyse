@@ -1,5 +1,6 @@
 """Request/Reply von portfolio (D3.1): Depots lesen und aendern fuer das web-api; seit D3.2
-auch der Datenexport aller eigenen Depots (``portfolio.depots.export``).
+auch der Datenexport aller eigenen Depots (``portfolio.depots.export``), seit D10.3 in Seiten
+(``paged``, ``va_platform.paging``): Er waechst mit jedem Depotstand.
 
 Seit D3.5 Datei im eigenen Format: Abgleich (``holdings.import.preview``), Uebernahme
 (``holdings.import``) und die Positionen als Datei (``holdings.file``). Im Abgleich sind Notizen
@@ -116,6 +117,7 @@ from va_contracts.rpc.v1 import (
     RpcErrorV1,
     SecurityNewsReplyV1,
 )
+from va_platform.paging import MAX_PAGE_BYTES, fill_page
 
 from ..application.depots import ArchivedDepot, DepotNotFound
 from ..application.digest import DigestBuilder, NoDepots
@@ -164,11 +166,12 @@ if TYPE_CHECKING:
         Comparison,
         DepotService,
         DepotSummary,
+        ExportRow,
         HistoryEntry,
         ImportPreview,
     )
     from ..domain.depots import BankImport, Snapshot
-    from ..domain.hints import SettingsHistory, StoredRun, StoredSettings
+    from ..domain.hints import StoredRun, StoredSettings
     from ..domain.news import DepotNews, DepotNewsItem
     from ..domain.valuation import DepotValue, PositionValue, Score
 
@@ -306,48 +309,6 @@ def _settings(settings: StoredSettings) -> DepotSettingsV1:
         hint_params_version=settings.hint_params_version,
         target=TargetAllocationV1.model_validate({"shares": dict(settings.target)}),
         target_version=settings.target_version,
-    )
-
-
-def _export(
-    summary: DepotSummary, snapshots: list[Snapshot], history: SettingsHistory
-) -> DepotExportV1:
-    """Ein Depot im Datenexport: Depotstaende, seit D5.3 Schwellen, Ziele und Kenntnisnahmen, seit
-    D6.4 die Marken "gelesen bis"."""
-    return DepotExportV1(
-        depot=_depot(summary),
-        versions=[_holdings(s) for s in snapshots],
-        hint_params=[
-            HintParamsVersionV1(
-                version=v.version,
-                params=HintParamsV1.model_validate(v.values),
-                created_at=v.created_at,
-            )
-            for v in history.hint_params
-        ],
-        targets=[
-            TargetVersionV1(
-                version=v.version,
-                target=TargetAllocationV1.model_validate({"shares": dict(v.values)}),
-                created_at=v.created_at,
-            )
-            for v in history.targets
-        ],
-        acks=[
-            HintAckV1(key=a.key, measured=a.measured, severity=a.severity, at=a.at)
-            for a in history.acks
-        ],
-        news_read=[NewsReadMarkerV1(read_until=m.read_until, at=m.at) for m in history.news_read],
-        bank_links=[
-            BankLinkEntryV1(
-                connection_id=link.connection_id,
-                account_id=link.account_id,
-                cash_account_id=link.cash_account_id,
-                at=link.at,
-            )
-            for link in history.bank_links
-        ],
-        bank_imports=[_bank_import(item) for item in history.bank_imports],
     )
 
 
@@ -523,6 +484,39 @@ def _holdings(snapshot: Snapshot) -> HoldingsV1:
         cash=[CashLineV1(currency="EUR", amount=c.amount) for c in snapshot.cash],
         as_of=snapshot.as_of,
     )
+
+
+# D10.3: je Liste von ``DepotExportV1`` eine Zeile des Anwendungsfalls als Contract
+_EXPORTED: dict[str, Callable[[Any], Any]] = {
+    "versions": _holdings,
+    "hint_params": lambda v: HintParamsVersionV1(
+        version=v.version,
+        params=HintParamsV1.model_validate(v.values),
+        created_at=v.created_at,
+    ),
+    "targets": lambda v: TargetVersionV1(
+        version=v.version,
+        target=TargetAllocationV1.model_validate({"shares": dict(v.values)}),
+        created_at=v.created_at,
+    ),
+    "acks": lambda a: HintAckV1(key=a.key, measured=a.measured, severity=a.severity, at=a.at),
+    "news_read": lambda m: NewsReadMarkerV1(read_until=m.read_until, at=m.at),
+    "bank_links": lambda link: BankLinkEntryV1(
+        connection_id=link.connection_id,
+        account_id=link.account_id,
+        cash_account_id=link.cash_account_id,
+        at=link.at,
+    ),
+    "bank_imports": _bank_import,
+}
+
+
+def _exported(row: ExportRow) -> DepotExportV1:
+    """Eine Zeile des Datenexports: das Depot mit hoechstens dieser einen Zeile."""
+    depot = _depot(row.summary)
+    if row.item is None:
+        return DepotExportV1(depot=depot)
+    return DepotExportV1(depot=depot, **{row.at.section: [_EXPORTED[row.at.section](row.item)]})
 
 
 def _entry(entry: HistoryEntry) -> HistoryEntryV1:
@@ -785,12 +779,12 @@ def handlers(
         )
 
     def export(request: DepotExportRequestV1) -> DepotExportReplyV1:
-        return DepotExportReplyV1(
-            depots=[
-                _export(summary, snapshots, history)
-                for summary, snapshots, history in service.export(request.user_id)
-            ]
+        rows = service.export(request.user_id, request.after)
+        depots, following = fill_page(
+            ((row.at, _exported(row)) for row in rows),
+            max_bytes=MAX_PAGE_BYTES if request.paged else None,
         )
+        return DepotExportReplyV1(depots=depots, next=following)
 
     def import_preview(request: HoldingsFileRequestV1) -> ImportPreviewReplyV1:
         return _guarded(

@@ -1,6 +1,53 @@
 {
-  "description": "D3.2: alle Depots des Nutzers, auch archivierte, mit allen Depotstaenden (NUT-12).",
+  "$defs": {
+    "ExportCursorV1": {
+      "description": "Bis hierhin ist der Export geschickt: vom Depot bzw. der Verbindung ``id`` alle Listen vor\n``section`` und deren erste ``offset`` Zeilen. Der Aufrufer reicht ihn unveraendert zurueck;\nder Besitzer prueft ``id`` wie jede andere.",
+      "properties": {
+        "id": {
+          "minimum": 1,
+          "title": "Id",
+          "type": "integer"
+        },
+        "offset": {
+          "maximum": 9223372036854775807,
+          "minimum": 0,
+          "title": "Offset",
+          "type": "integer"
+        },
+        "section": {
+          "maxLength": 40,
+          "minLength": 1,
+          "title": "Section",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "section",
+        "offset"
+      ],
+      "title": "ExportCursorV1",
+      "type": "object"
+    }
+  },
+  "description": "D3.2: alle Depots des Nutzers, auch archivierte, mit allen Depotstaenden (NUT-12).\n\nD10.3 (additiv): ``paged`` verlangt eine Seite, die erste oder die nach ``after``. Ohne\n``paged`` kommt alles in einer Antwort: Wer ``next`` nicht kennt, haelt so nie still die erste\nSeite fuer den ganzen Export.",
   "properties": {
+    "after": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/ExportCursorV1"
+        },
+        {
+          "type": "null"
+        }
+      ],
+      "default": null
+    },
+    "paged": {
+      "default": false,
+      "title": "Paged",
+      "type": "boolean"
+    },
     "user_id": {
       "minimum": 1,
       "title": "User Id",

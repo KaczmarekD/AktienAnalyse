@@ -17,7 +17,8 @@ from datetime import UTC, datetime, timedelta
 
 import pytest
 
-from va_contracts.bank import SourceInfoV1
+from va_contracts.bank import BankConnectionExportV1, SourceInfoV1
+from va_contracts.export import ExportCursorV1
 from va_contracts.rpc.v1 import (
     BankConnectionCreateRequestV1,
     BankConnectionRefRequestV1,
@@ -27,7 +28,12 @@ from va_contracts.rpc.v1 import (
 )
 from va_depot_gateway.adapters.files import INFO as PORTFOLIO_PERFORMANCE
 from va_depot_gateway.adapters.memory import MemoryConnectionStore
-from va_depot_gateway.application.connections import TOO_MANY, UNKNOWN_BANK, Connections
+from va_depot_gateway.application.connections import (
+    EXPORT_SECTIONS,
+    TOO_MANY,
+    UNKNOWN_BANK,
+    Connections,
+)
 from va_depot_gateway.domain.connections import (
     MAX_ACTIVE,
     ConnectionEnded,
@@ -35,6 +41,7 @@ from va_depot_gateway.domain.connections import (
     ConnectionRejected,
     DuplicateConnection,
 )
+from va_depot_gateway.entrypoints import rpc as rpc_module
 from va_depot_gateway.entrypoints.rpc import ConnectionRpc
 
 ANNA, BEN = 1, 2
@@ -139,12 +146,19 @@ class TestOwnership:
             connections.end(ANNA, 99)
 
 
+def _exported(connections: Connections) -> BankConnectionExportV1:
+    """Die einzige Verbindung von Anna im Datenexport."""
+    reply = ConnectionRpc(connections).export(BankExportRequestV1(user_id=ANNA))
+    [exported] = reply.connections
+    return exported
+
+
 class TestChange:
     def test_rename_keeps_the_history(self, connections):
         connection = _create(connections)
         renamed = connections.rename(ANNA, connection.id, label="DKB Depot")
         assert renamed.label == "DKB Depot"
-        [history] = connections.export(ANNA)
+        history = _exported(connections)
         assert [label.label for label in history.labels] == ["DKB", "DKB Depot"]
 
     def test_an_ended_connection_stays_ended(self, connections, store):
@@ -158,7 +172,7 @@ class TestChange:
         assert again == ended
         with pytest.raises(ConnectionEnded):
             connections.rename(ANNA, connection.id, label="wieder")
-        [history] = connections.export(ANNA)
+        history = _exported(connections)
         assert [s.status for s in history.statuses] == ["active", "ended"]
         assert [label.label for label in history.labels] == ["DKB"]
 
@@ -175,10 +189,16 @@ class TestRpc:
     def rpc(self, connections) -> ConnectionRpc:
         return ConnectionRpc(connections)
 
-    def _create(self, rpc: ConnectionRpc, user: int = ANNA, source: str = "fake-bank"):
+    def _create(
+        self,
+        rpc: ConnectionRpc,
+        user: int = ANNA,
+        source: str = "fake-bank",
+        login_name: str = LOGIN,
+    ):
         return rpc.create(
             BankConnectionCreateRequestV1(
-                user_id=user, source=source, login_name=LOGIN, label="DKB"
+                user_id=user, source=source, login_name=login_name, label="DKB"
             )
         )
 
@@ -243,6 +263,58 @@ class TestRpc:
         assert [s.status for s in export.statuses] == ["active", "ended"]
         assert [a.masked for a in export.accounts] == ["…4711"]
         assert rpc.export(BankExportRequestV1(user_id=BEN)).connections == []
+
+    def test_the_sections_are_the_lists_of_the_contract(self):
+        """D10.3: Eine neue Liste im Contract ohne Abschnitt fehlte still im Export."""
+        assert ("connection", *EXPORT_SECTIONS) == tuple(BankConnectionExportV1.model_fields)
+
+    @pytest.mark.parametrize("page_bytes", [1, 600, 1500, 1_000_000])
+    def test_the_export_in_pages(self, rpc, store, monkeypatch, page_bytes):
+        """D10.3: Jeder Abruf legt Zeilen an; alle Seiten zusammen sind derselbe Export."""
+        for login in ("anna-1", "anna-2"):
+            created = self._create(rpc, login_name=login).connection
+            assert created is not None
+            for n in range(4):
+                store.add_account(created.id, masked=f"…{4711 + n}", kind="depot", at=T0)
+                sync_id = f"{created.id:016x}{n:016x}"
+                at = T0 + timedelta(hours=n)
+                store.open_sync(
+                    sync_id, connection_id=created.id, user_id=ANNA, at=at, since=at, limit=9
+                )
+                for state in ("started", "done"):
+                    store.record_event(sync_id, state=state, reason=None, at=at)
+        whole = rpc.export(BankExportRequestV1(user_id=ANNA))
+        assert whole.next is None
+        assert [[len(getattr(c, s)) for s in EXPORT_SECTIONS] for c in whole.connections] == [
+            [1, 1, 4, 4]
+        ] * 2
+        assert [len(sync.events) for sync in whole.connections[0].syncs] == [2] * 4
+
+        monkeypatch.setattr(rpc_module, "MAX_PAGE_BYTES", page_bytes)
+        joined: list[dict] = []
+        after, pages = None, 0
+        while True:
+            reply = rpc.export(BankExportRequestV1(user_id=ANNA, paged=True, after=after))
+            assert reply.error is None
+            for part in (c.model_dump() for c in reply.connections):
+                if joined and joined[-1]["connection"]["id"] == part["connection"]["id"]:
+                    for section in EXPORT_SECTIONS:
+                        joined[-1][section] += part[section]
+                else:
+                    joined.append(part)
+            pages += 1
+            after = reply.next
+            if after is None:
+                break
+        assert joined == [c.model_dump() for c in whole.connections]
+        assert (pages == 1) == (page_bytes == 1_000_000)
+
+    def test_a_foreign_cursor_shows_nothing_foreign(self, rpc):
+        created = self._create(rpc).connection
+        assert created is not None
+        after = ExportCursorV1(id=created.id, section="labels", offset=0)
+        reply = rpc.export(BankExportRequestV1(user_id=BEN, paged=True, after=after))
+        assert (reply.error, reply.connections, reply.next) == (None, [], None)
 
     def test_a_failing_store_logs_only_the_type(self, caplog):
         class Broken(MemoryConnectionStore):

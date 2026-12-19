@@ -34,9 +34,10 @@ from __future__ import annotations
 import hashlib
 import json
 import logging
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import asdict, dataclass, field
 from datetime import UTC, date, datetime, time, timedelta
+from functools import partial
 from typing import TYPE_CHECKING, Any, Protocol
 
 from va_contracts import new_envelope
@@ -60,6 +61,7 @@ from va_contracts.portfolio import (
     HintParamsV1,
     TargetAllocationV1,
 )
+from va_platform.paging import walk
 
 from ..domain.analysis import DepotAnalysis, analyze
 from ..domain.candidates import candidates
@@ -111,6 +113,7 @@ if TYPE_CHECKING:
     from decimal import Decimal
 
     from va_contracts import Envelope
+    from va_contracts.export import ExportCursorV1
     from va_contracts.portfolio import (
         BankImportOutcome,
         DepotKind,
@@ -119,8 +122,8 @@ if TYPE_CHECKING:
         SnapshotSource,
     )
 
-    from ..domain.hints import Ack, SettingsHistory, StoredRun, StoredSettings
-    from ..domain.news import NewsMention
+    from ..domain.hints import Ack, SettingsVersion, StoredRun, StoredSettings
+    from ..domain.news import NewsMention, ReadMarker
     from .market import MarketReader
 
 log = logging.getLogger(__name__)
@@ -144,6 +147,22 @@ class DepotNotFound(LookupError):
 
 class ArchivedDepot(Exception):
     """Ein archiviertes Depot aendert sich erst nach dem Wiederherstellen."""
+
+
+# D10.3: die Listen eines Depots im Datenexport, in der Reihenfolge von ``DepotExportV1``
+EXPORT_SECTIONS = (
+    "versions",
+    "hint_params",
+    "targets",
+    "acks",
+    "news_read",
+    "bank_links",
+    "bank_imports",
+)
+# So viele Zeilen liest der Export auf einmal; ein Depotstand hat bis zu 1000 Positionen
+EXPORT_SNAPSHOTS = 25
+EXPORT_ROWS = 500
+type ExportItem = Snapshot | SettingsVersion | Ack | ReadMarker | BankLink | BankImport
 
 
 class DepotStore(Protocol):
@@ -262,8 +281,11 @@ class DepotStore(Protocol):
         """Je Schluessel der juengste Lauf, in dem der Hinweis neu war."""
         ...
 
-    def settings_history(self, depot_id: int) -> SettingsHistory:
-        """Alle Versionen der Schwellen und Ziele, alle Kenntnisnahmen (Datenexport)."""
+    def export_rows(
+        self, depot_id: int, section: str, *, offset: int, limit: int
+    ) -> Sequence[ExportItem]:
+        """D10.3: hoechstens ``limit`` Zeilen einer Liste des Datenexports (``EXPORT_SECTIONS``)
+        ab der ``offset``-ten, in der Reihenfolge des Anfuegens; leer am Ende."""
         ...
 
     def save_run(
@@ -351,6 +373,15 @@ class DepotSummary:
     positions: int
     valuation: DepotValue | None = None  # D3.4: ohne Marktdaten keine
     bank_link: BankLink | None = None  # D9.3b: nur verknuepft, geloest ist leer
+
+
+@dataclass(frozen=True)
+class ExportRow:
+    """D10.3: eine Zeile des Datenexports; ohne ``item`` nur das Depot selbst."""
+
+    summary: DepotSummary
+    at: ExportCursorV1
+    item: ExportItem | None
 
 
 @dataclass(frozen=True)
@@ -621,18 +652,22 @@ class DepotService:
             previous = snap.lines
         return entries[::-1]
 
-    def export(self, user_id: int) -> list[tuple[DepotSummary, list[Snapshot], SettingsHistory]]:
-        """D3.2 (NUT-12): alle Depots des Nutzers, auch archivierte, mit allen Depotstaenden;
-        seit D5.3 mit Schwellen, Zielallokationen und Kenntnisnahmen, seit D6.4 mit den Marken
-        "gelesen bis" der News, seit D9.3b mit allen Zeilen der Verknuepfung."""
-        return [  # ohne Bewertung: der Export enthaelt nur, was der Nutzer erfasst hat
-            (
-                self._summary(depot),
-                self._store.snapshots(depot.id),
-                self._store.settings_history(depot.id),
-            )
-            for depot in self._store.depots(user_id, include_archived=True)
-        ]
+    def export(self, user_id: int, after: ExportCursorV1 | None = None) -> Iterator[ExportRow]:
+        """D3.2 (NUT-12): alle Depots des Nutzers, auch archivierte, mit allen Depotstaenden,
+        Einstellungen, Kenntnisnahmen, Marken "gelesen bis", Verknuepfungen und Ergebnissen der
+        Abrufe (``EXPORT_SECTIONS``). Seit D10.3 Zeile fuer Zeile, ab der hinter ``after``;
+        gelesen wird erst beim Durchlaufen. Nur eigene Depots, gleich was ``after`` nennt."""
+        for depot in self._store.depots(user_id, include_archived=True):
+            if after is not None and depot.id < after.id:
+                continue
+            summary = self._summary(depot)  # ohne Bewertung: nur, was der Nutzer erfasst hat
+            read = partial(self._export_rows, depot.id)
+            for at, item in walk(depot.id, EXPORT_SECTIONS, read, after):
+                yield ExportRow(summary, at, item)
+
+    def _export_rows(self, depot_id: int, section: str, offset: int) -> Sequence[ExportItem]:
+        limit = EXPORT_SNAPSHOTS if section == "versions" else EXPORT_ROWS
+        return self._store.export_rows(depot_id, section, offset=offset, limit=limit)
 
     # --- Depotkonto der Bank (D9.3b) --------------------------------------------------
 

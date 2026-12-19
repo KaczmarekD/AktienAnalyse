@@ -283,7 +283,17 @@ Jeder Service hängt über einen `ReliableBus` am Bus. Er verarbeitet ein Event 
   der Anfrage (sonst aus `WEB_API_ALLOWED_ORIGINS`, wenn dort genau eine steht). Das Event geht über die Outbox im Schema `identity`, ein Takt im
   web-api und der Endpunkt selbst schicken sie los. `POST /auth/confirm-email` (ohne Sitzung,
   Seite `/confirm-email` im UI) bestätigt. `GET /me/export` liefert alle eigenen Zeilen aus
-  `identity` als JSON-Datei, ohne Hashes.
+  `identity` als JSON-Datei, ohne Hashes. Seit D10.3 kommen Depots und Bankverbindungen in Seiten
+  (`paged`, `after`, `next` in `portfolio.depots.export` und `bank.connections.export`,
+  `va_contracts.export.ExportCursorV1`), denn sie wachsen ohne Grenze und eine NATS-Nachricht hat
+  höchstens 1 MiB. `va_platform.paging` (`walk`, `fill_page`, `MAX_PAGE_BYTES`) bildet die Seiten,
+  die Listen stehen in fester Reihenfolge in `EXPORT_SECTIONS` beider Dienste und in
+  `export_rows` ihrer Speicher, immer in der Reihenfolge des Anfügens. `va_web_api.export`
+  schreibt die Antwort gestückelt: die erste Seite beider Dienste vor dem Antworten (sonst 503
+  bzw. 502), bei einem Ausfall danach bricht sie ab (`ExportAborted`, im Log nur der Typ). Eine
+  neue Liste im Export braucht einen Eintrag in `EXPORT_SECTIONS`, in `_EXPORTED` (Speicher und
+  RPC) und das Feld im Contract und im Antwortmodell in derselben Reihenfolge. Eine Zeile wird
+  nie geteilt: portfolio begrenzt deshalb die Notizen eines Depotstands (`MAX_NOTES_BYTES`).
 - Zweiter Faktor (D11, ADR-0015, [zweiter-faktor.md](docs/architecture/depot/zweiter-faktor.md)),
   seit D11.1 Domäne, Tabellen und Prüfung ohne Endpunkte: Regeln in
   `va_web_api.identity.second_factor` (Pflicht je Rolle `WEB_API_SECOND_FACTOR`, zehn Codes

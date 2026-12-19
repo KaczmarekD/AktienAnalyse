@@ -268,8 +268,8 @@ class TestLink:
         world.link(depot)
         world.now += timedelta(minutes=1)
         world.link(depot, None)
-        [(_, _, history)] = world.service.export(ANNA)
-        links = [(link.account_id, link.at) for link in history.bank_links]
+        [exported] = _call(world, DEPOTS_EXPORT, DepotExportRequestV1(user_id=ANNA)).depots
+        links = [(link.account_id, link.at) for link in exported.bank_links]
         assert links == [(ACCOUNT, T0), (None, T0 + timedelta(minutes=1))]
 
 
@@ -595,9 +595,9 @@ class TestImports:
         depot = _linked(world)
         world.fetched(_account(ACCOUNT, rejected=[StatementRejectV1(line=2, reason="kaputt")]))
         world.fetched(_account(ACCOUNT, _holding(SAP, "10")), sync=SYNC_2)
-        [(summary, _, history)] = world.service.export(ANNA)
-        assert summary.depot.id == depot
-        assert [i.outcome for i in history.bank_imports] == ["rejected", "saved"]  # älteste zuerst
+        [exported] = _call(world, DEPOTS_EXPORT, DepotExportRequestV1(user_id=ANNA)).depots
+        assert exported.depot.id == depot
+        assert [i.outcome for i in exported.bank_imports] == ["rejected", "saved"]  # älteste zuerst
 
     def test_over_rpc(self, world):
         depot = _linked(world)

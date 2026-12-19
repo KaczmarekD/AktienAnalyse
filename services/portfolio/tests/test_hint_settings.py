@@ -12,6 +12,7 @@ from __future__ import annotations
 
 from datetime import UTC, date, datetime
 from decimal import Decimal
+from typing import Any
 
 import pytest
 
@@ -128,10 +129,12 @@ class TestAcknowledged:
         service.save_hint_params(ANNA, depot_id, 0, HintParamsV1(a02_cash=0.5))
         service.save_target(ANNA, depot_id, 0, TargetAllocationV1(shares={"equity": 1.0}))
         service.acknowledge(ANNA, depot_id, K01)
-        [(_, _, history)] = service.export(ANNA)
-        assert [(v.version, v.values["a02_cash"]) for v in history.hint_params] == [(1, 0.5)]
-        assert [dict(v.values) for v in history.targets] == [{"equity": 1.0}]
-        assert [a.key for a in history.acks] == [K01]
+        rows: dict[str, Any] = {
+            row.at.section: row.item for row in service.export(ANNA) if row.item
+        }
+        assert (rows["hint_params"].version, rows["hint_params"].values["a02_cash"]) == (1, 0.5)
+        assert dict(rows["targets"].values) == {"equity": 1.0}
+        assert rows["acks"].key == K01
 
     def test_not_in_an_archived_depot(self):
         _, _, service, depot_id = _setup()

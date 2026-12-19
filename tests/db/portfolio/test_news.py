@@ -23,7 +23,7 @@ from va_portfolio.adapters.postgres.market import PostgresMarketStore
 from va_portfolio.adapters.postgres.store import PostgresDepotStore
 from va_portfolio.application.depots import DepotService
 from va_portfolio.domain.depots import HoldingLine
-from va_portfolio.domain.news import NewsMention
+from va_portfolio.domain.news import NewsMention, ReadMarker
 from va_portfolio.domain.valuation import Quote
 
 T0 = datetime(2026, 11, 28, 9, 0, tzinfo=UTC)
@@ -124,8 +124,8 @@ def test_the_marker_per_user_and_depot(portfolio_engine, market):
     store.save_read_marker(depot.id, user_id=ANNA, read_until=later, at=later)
     store.save_read_marker(depot.id, user_id=BEN, read_until=T0 - timedelta(days=1), at=later)
     assert store.read_until(depot.id, ANNA) == later
-    history = store.settings_history(depot.id)
-    assert [(m.read_until, m.at) for m in history.news_read][:2] == [(T0, T0), (later, later)]
+    marks = store.export_rows(depot.id, "news_read", offset=0, limit=2)
+    assert marks == [ReadMarker(T0, T0), ReadMarker(later, later)]
 
 
 def test_adhoc_hint_on_postgres(portfolio_engine, market):

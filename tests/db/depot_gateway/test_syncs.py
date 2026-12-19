@@ -25,6 +25,7 @@ from va_depot_gateway.adapters.postgres.store import PostgresConnectionStore
 from va_depot_gateway.adapters.state import StateCipher
 from va_depot_gateway.application.bank_syncs import BankSyncs
 from va_depot_gateway.application.connections import Connections
+from va_depot_gateway.domain.connections import SyncLog
 from va_depot_gateway.domain.secrets import Secret
 
 T0 = datetime(2026, 12, 6, 9, 0, tzinfo=UTC)
@@ -89,6 +90,34 @@ class TestOpen:
 
 
 class TestEvents:
+    def test_the_export_in_pages(self, bank_engine):
+        """D10.3: Abrufe nach Beginn, jeder mit seinen eigenen Zustaenden, auch ueber Seiten."""
+        store, connection_id = PostgresConnectionStore(bank_engine), _connection(bank_engine)
+        other = Connections(PostgresConnectionStore(bank_engine), [BANK], now=lambda: T0).create(
+            ANNA, source="fake-bank", login_name="anna2", label="Andere"
+        )
+        started = {3: T0, 2: T0 + timedelta(hours=2), 1: T0 + timedelta(hours=4)}
+        for n, at in started.items():  # die ID steigt nicht mit der Zeit
+            assert _open(store, connection_id, n, at=at) == "opened"
+            assert _open(store, other.id, n + 10, at=at) == "opened"
+        minutes = {n: T0 + timedelta(minutes=n) for n in started}
+        for n, at in minutes.items():  # erst alle offen, dann alle zu Ende: verschraenkt
+            store.record_event(_sync_id(n), state="started", reason=None, at=at)
+        for n, at in minutes.items():
+            store.record_event(_sync_id(n), state="failed", reason="auth", at=at)
+        pages = [
+            store.export_rows(connection_id, "syncs", offset=offset, limit=2)
+            for offset in (0, 2, 4)
+        ]
+        assert [len(page) for page in pages] == [2, 1, 0]
+        logs = [log for page in pages for log in page if isinstance(log, SyncLog)]
+        assert [(log.sync_id, log.started_at) for log in logs] == [
+            (_sync_id(n), at) for n, at in started.items()
+        ]
+        assert [[(e.state, e.at) for e in log.events] for log in logs] == [
+            [("started", at), ("failed", at)] for at in minutes.values()
+        ]
+
     def test_only_known_states_and_reasons(self, bank_engine):
         store, connection_id = PostgresConnectionStore(bank_engine), _connection(bank_engine)
         _open(store, connection_id, 1)
@@ -214,8 +243,8 @@ def test_a_sync_with_the_fake_bank_and_the_export(bank_engine):
     [event] = sent
     depots = [a.id for a in store.accounts(connection_id) if a.kind == "depot"]
     assert [a.account_id for a in event.accounts] == depots
-    [history] = store.histories(ANNA)
-    [log] = history.syncs
+    [log] = store.export_rows(connection_id, "syncs", offset=0, limit=10)
+    assert isinstance(log, SyncLog)
     assert log.sync_id == started.sync_id
     assert [e.state for e in log.events] == ["started", "challenge", "done"]
     with bank_engine.connect() as conn:

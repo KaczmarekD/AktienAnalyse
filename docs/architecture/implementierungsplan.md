@@ -4180,7 +4180,7 @@ Pakete, in dieser Reihenfolge. Keins ändert Ranking, CSV oder Samstags-Mail.
     klaren Meldung, und abgelehnte Zeilen zählten nicht zur Grenze von 1000 Zeilen. Offen, schon
     seit D3.2: `/me/export` schickt alle Depotstände in einer Antwort über NATS (1 MB). Viele
     Importe großer Depots können das sprengen, dann antwortet der Export mit 503. Abhilfe später:
-    den Export je Depot holen oder `max_payload` anheben.
+    den Export je Depot holen oder `max_payload` anheben. Gelöst mit D10.3 (Export in Seiten).
 
 **D3.6 Oberfläche „Meine Depots“** (DEP-01 bis 07, 09, 11, 13)
 - **Test:** Startseite nach dem Login mit Kacheln (Name, Wert, Stand); Depot-Detail mit Positionen
@@ -5797,7 +5797,7 @@ Abnahme durch den User)
     und klappt ein neues Ergebnis wieder ein. Offen gelassen: Dieselbe Zustellung mit anderem
     Detail ändert die gespeicherte Zeile nicht (je Depot, Abruf und Ergebnis einmal); Fehler der
     Datenbank nennen ihre Parameter im Log (wie schon bei den Zeilen der Depotstände, Härtung);
-    der Export trägt alle Ergebnisse ohne Teilung (D10.3).
+    der Export trägt alle Ergebnisse ohne Teilung (gelöst mit D10.3).
 - **Review:** `/code-review high`, `/security-review`.
 - **NAS:** nichts Neues (Migration 0044 läuft mit `make up`).
 
@@ -5899,24 +5899,58 @@ Abnahme durch den User)
   - Bleibt: Eine Anfrage, die nats-py beim Abbruch der Verbindung schon im Puffer hatte, geht
     nach dem Wiederverbinden vor der Prüfung hinaus.
 
-**D10.3 Große Antworten in Teilen** (offen aus D3.2 und D7.6)
+**D10.3 Export seitenweise** (offen aus D3.2 und D7.6; am 19.12.2026 neu geschnitten, vorher
+„Große Antworten in Teilen“)
 - **Ausgangslage:** NATS nimmt je Nachricht höchstens `max_payload` (1 MiB). Eine größere Antwort
-  ersetzt der Bus seit D8.3 durch `internal` („Antwort zu groß“). Betroffen sind `/me/export`
-  mit vielen Depotständen (offen seit D3.2; jeder Abruf bei der Bank legt einen an), die Vorschau
-  eines Berichts mit vielen News (D7.6) und ein Depot mit sehr vielen Positionen.
+  ersetzt der Bus seit D8.3 durch `internal` („Antwort zu groß“). Betroffen ist `/me/export`:
+  Jede Änderung und jeder Abruf bei der Bank legt einen Depotstand an, und weil nie etwas
+  gelöscht wird, wächst die Antwort ohne Grenze. Die Antwort von depot-gateway
+  (`bank.connections.export`) wächst mit jedem Abruf ebenso.
+- **Entscheidung (19.12.2026):** Der Export kommt in Seiten über die vorhandenen RPCs. Der erste
+  Entwurf teilte Antworten im Bus (bis 16 MiB, Header `Va-Part`). Verworfen: Jede feste Grenze
+  verschiebt das Problem nur, er bräuchte `allow_responses` mit `max` je Dienst in `nats.conf`,
+  und der ganze Export läge je einmal im Speicher von portfolio und web-api. Bus, `nats.conf`
+  und `max_payload` bleiben, wie sie sind.
+- **Nicht betroffen:** die Vorschau eines Berichts (höchstens 92 Tage, `MAX_DIGEST_BYTES`) und ein
+  einzelnes Depot (höchstens 1000 Positionen). Beide wachsen nicht mit der Zeit und behalten die
+  Grenze mit der Meldung „Antwort zu groß“. Ein einzelner Depotstand geht im Export nie auf zwei
+  Seiten; damit er immer passt, begrenzt portfolio seine Notizen (siehe „Umgesetzt“).
 - **Test:**
-  - `NatsBus.serve` schickt eine Antwort über `max_payload` in Teilen an dieselbe Antwortadresse
-    (Header `Va-Part`, `Va-Parts`), höchstens `MAX_REPLY_BYTES` (16 MiB); darüber `internal` wie
-    bisher.
-  - `NatsBus.call` sammelt die Teile über eine eigene Inbox (`_INBOX.<nutzer>.…`), prüft
-    Reihenfolge und Anzahl und gibt die ganze Antwort zurück. Fehlt ein Teil, kommt
-    `RpcUnavailable` nach dem Timeout.
-  - Signatur, Zeitlimit und `RpcUnavailable` ohne Server bleiben wie bisher.
-  - `nats.conf`: `allow_responses` mit `max` je Dienst (so viele Teile, wie höchstens nötig).
-  - Integrationstest: ein Export über 1 MiB über NATS; `test_nats_permissions.py` mit der echten
-    `nats.conf`.
+  - Contracts additiv: `paged` und `after` in den Anfragen, `next` in den Antworten
+    (`va_contracts.export.ExportCursorV1`: Depot bzw. Verbindung, Liste, Zahl der schon
+    geschickten Zeilen). Ohne `paged` wie bisher alles in einer Antwort: Ein web-api, das `next`
+    nicht kennt, bekommt nie still die erste Seite als ganzen Export.
+  - `va_platform.paging`: `walk` geht in fester Reihenfolge über Depots und Listen und liest
+    häppchenweise, `fill_page` füllt eine Seite bis `MAX_PAGE_BYTES` (900 000 Bytes JSON),
+    mindestens eine Zeile. Alle Seiten zusammen sind der ganze Export, jede Zeile genau einmal.
+  - portfolio und depot-gateway: jede Liste in Seiten (Speicher im Test und Postgres gleich),
+    nur eigene Depots und Verbindungen, auch mit einem fremden `after`.
+  - web-api: `/me/export` schickt die Antwort gestückelt, gleiche Felder wie bisher. Die erste
+    Seite beider Dienste holt es vor dem Antworten: Ist einer weg, bleibt es bei 503 bzw. 502.
+    Fällt er mittendrin aus, bricht die Verbindung ab, die Datei endet nicht als gültiges JSON,
+    und das UI meldet „Der Export ist gescheitert“. Im Log nur der Typ der Ausnahme.
+  - Integrationstest: ein Export über 1 MiB über NATS mit Datenbank.
 - **Review:** `/code-review high`, `/security-review`.
-- **NAS:** `docker compose restart nats` wegen der geänderten `nats.conf`.
+- **Umgesetzt (19.12.2026):** wie im Entwurf, ohne Migration, OpenAPI-Snapshot und TS-Client
+  unverändert. Dazu:
+  - **Listen:** `EXPORT_SECTIONS` in portfolio und depot-gateway nennt die Reihenfolge, ein Test
+    vergleicht sie mit den Feldern des Contracts. Die Speicher lesen je Liste über `export_rows`
+    (statt `settings_history` bzw. `histories`), je 500 Zeilen, Depotstände je 25.
+  - **Blättern über Zähler:** Das geht, weil Zeilen nur dazukommen und ihre Reihenfolge feststeht
+    (Versionen eindeutig, Verknüpfungen und Bankdaten unter einer Sperre).
+  - **Abbruch:** An einem echten uvicorn geprüft: Der Client bekommt einen Verbindungsfehler, im
+    Log steht auch im Traceback nur der Typ der Ausnahme.
+  - **Review (`/code-review high`, `/security-review`):** Das Sicherheitsreview fand nichts.
+    Behoben: Ein Depotstand mit 1000 Positionen und vollen Notizen mit Umlauten ließ sich
+    importieren (die Datei ist cp1252), war als JSON aber größer als 1 MiB und hätte jeden
+    weiteren Export gesprengt; jetzt haben die Notizen eines Depotstands zusammen höchstens
+    640 KiB (`MAX_NOTES_BYTES`, sonst 422). Im Export stehen die Ergebnisse der Abrufe in der
+    Reihenfolge des Speicherns, nicht mehr nach dem Zeitpunkt des Abrufs: Sonst verschöbe ein
+    verspätet zugestellter Abruf die Seiten. Tests ergänzt: Reihenfolge der Antwortmodelle,
+    mehrere Abrufe in Seiten auf Postgres. Offen gelassen: Kenntnisnahmen und Lesemarken haben
+    keine Sperre; speichert derselbe Nutzer zwei davon genau beim Seitenwechsel gleichzeitig,
+    kann eine Zeile doppelt sein oder fehlen.
+- **NAS:** nichts (`make pull`, `make up`).
 
 **Fertig, wenn:** jeder Dienst nur signierte Anfragen des web-api beantwortet, kein Dienst einen
 Stream mit fremden Subjects nutzt und der Export eines Nutzers mit vielen Depotständen

@@ -14,6 +14,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, replace
@@ -40,6 +41,9 @@ if TYPE_CHECKING:
 
 UNITS: tuple[str, ...] = get_args(HoldingUnit)
 CASH_CURRENCIES = ("EUR",)
+# D10.3: Notizen eines Depotstands zusammen, als JSON. Mit 1000 Positionen bleibt er damit unter
+# 1 MiB (NATS); sonst liesse er sich speichern, aber nie wieder lesen oder exportieren.
+MAX_NOTES_BYTES = 640 * 1024
 
 __all__ = [
     "AccountLinked",
@@ -289,6 +293,10 @@ def check_holdings(
             msg = f"{line.isin} steht doppelt im Depot"
             raise DepotError(msg)
         seen.add(line.isin)
+    notes = (json.dumps(line.note, ensure_ascii=False) for line in checked if line.note)
+    if sum(len(note.encode()) for note in notes) > MAX_NOTES_BYTES:
+        msg = "Die Notizen sind zusammen zu lang, bitte kuerzen"
+        raise DepotError(msg)
     cash_lines = tuple(cash)
     if kind == "watchlist" and cash_lines:
         msg = "Eine Beobachtungsliste hat keine Kasse"

@@ -29,6 +29,7 @@ from cryptography.fernet import Fernet
 
 from va_contracts.bank import SourceInfoV1
 from va_contracts.events.v1 import BankSyncProgressedV1, FetchedBalanceV1, HoldingsFetchedV1
+from va_contracts.rpc.v1 import BankExportRequestV1
 from va_depot_gateway.adapters.fake import (
     BALANCE,
     DEPOTS,
@@ -43,6 +44,7 @@ from va_depot_gateway.adapters.fake import (
 from va_depot_gateway.adapters.memory import MemoryConnectionStore
 from va_depot_gateway.adapters.state import StateCipher
 from va_depot_gateway.application.bank_syncs import RATE_LIMIT, RATE_WINDOW, BankSyncs
+from va_depot_gateway.application.connections import Connections
 from va_depot_gateway.application.ports import (
     CashBalance,
     Challenge,
@@ -67,6 +69,7 @@ from va_depot_gateway.domain.connections import (
     TooManySyncs,
 )
 from va_depot_gateway.domain.secrets import Secret
+from va_depot_gateway.entrypoints.rpc import ConnectionRpc
 
 T0 = datetime(2026, 12, 6, 9, 0, tzinfo=UTC)
 ANNA, BEN = 1, 2
@@ -684,7 +687,11 @@ class TestSecrets:
         texts = [caplog.text]
         texts += [event.model_dump_json() for event in world.sent.progress]
         texts += [event.model_dump_json() for event in world.sent.holdings]
-        texts += [repr(h) for h in world.store.histories(ANNA)]
+        exported = ConnectionRpc(Connections(world.store, [])).export(
+            BankExportRequestV1(user_id=ANNA)
+        )
+        assert len(exported.connections) == 4
+        texts += [exported.model_dump_json()]
         texts += [repr(world.syncs), repr(world.store.__dict__)]
         for text in texts:
             for secret in pins:

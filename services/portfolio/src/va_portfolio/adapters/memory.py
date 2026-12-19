@@ -20,7 +20,6 @@ from ..domain.depots import (
 )
 from ..domain.hints import (
     Ack,
-    SettingsHistory,
     SettingsVersion,
     StoredRun,
     StoredSettings,
@@ -37,7 +36,7 @@ if TYPE_CHECKING:
     from va_contracts import Envelope
     from va_contracts.portfolio import DepotKind, DepotState
 
-    from ..application.depots import CoverageFactory, EventFactory
+    from ..application.depots import CoverageFactory, EventFactory, ExportItem
     from ..application.market import FxRate, SecurityCopy
 
 
@@ -309,15 +308,19 @@ class MemoryDepotStore:
                     since[tracked.hint.key] = max(since.get(tracked.hint.key, 0), run.id)
         return since
 
-    def settings_history(self, depot_id: int) -> SettingsHistory:
-        return SettingsHistory(
-            hint_params=list(self.params.get(depot_id, [])),
-            targets=list(self.targets.get(depot_id, [])),
-            acks=[ack for d, ack in self.ack_rows if d == depot_id],
-            news_read=[m for d, _, m in self.read_markers if d == depot_id],
-            bank_links=[link for link in self.links if link.depot_id == depot_id],
-            bank_imports=list(reversed(self.bank_imports(depot_id))),
-        )
+    def export_rows(
+        self, depot_id: int, section: str, *, offset: int, limit: int
+    ) -> list[ExportItem]:
+        rows: dict[str, Sequence[ExportItem]] = {
+            "versions": self.snaps.get(depot_id, []),
+            "hint_params": self.params.get(depot_id, []),
+            "targets": self.targets.get(depot_id, []),
+            "acks": [ack for d, ack in self.ack_rows if d == depot_id],
+            "news_read": [m for d, _, m in self.read_markers if d == depot_id],
+            "bank_links": [link for link in self.links if link.depot_id == depot_id],
+            "bank_imports": [i for i in self.imports if i.depot_id == depot_id],
+        }
+        return list(rows[section][offset : offset + limit])
 
     # --- D9.6: Ergebnisse der Abrufe bei der Bank ---
 

@@ -13,7 +13,6 @@ from typing import TYPE_CHECKING
 from ..domain.connections import (
     Account,
     Connection,
-    ConnectionHistory,
     Label,
     StatusChange,
     SyncEvent,
@@ -27,6 +26,7 @@ if TYPE_CHECKING:
     from va_contracts.bank import AccountKind, SyncState
 
     from ..application.bank_syncs import SyncOpening
+    from ..application.connections import ExportItem
     from ..application.ports import FailReason
 
 
@@ -125,25 +125,22 @@ class MemoryConnectionStore:
         with self._lock:
             return [a for a in self._accounts if a.connection_id == connection_id]
 
-    def histories(self, owner_user_id: int) -> list[ConnectionHistory]:
+    def export_rows(
+        self, connection_id: int, section: str, *, offset: int, limit: int
+    ) -> list[ExportItem]:
         with self._lock:
-            return [
-                ConnectionHistory(
-                    connection=self._current(row),
-                    labels=tuple(row.labels),
-                    statuses=tuple(row.statuses),
-                    accounts=tuple(
-                        a for a in self._accounts if a.connection_id == row.connection.id
-                    ),
-                    syncs=tuple(
-                        SyncLog(sync_id, sync.started_at, tuple(sync.events))
-                        for sync_id, sync in self._syncs.items()
-                        if sync.connection_id == row.connection.id
-                    ),
-                )
-                for _, row in sorted(self._rows.items())
-                if row.connection.owner_user_id == owner_user_id
-            ]
+            row = self._rows[connection_id]
+            rows: dict[str, Sequence[ExportItem]] = {
+                "labels": row.labels,
+                "statuses": row.statuses,
+                "accounts": [a for a in self._accounts if a.connection_id == connection_id],
+                "syncs": [
+                    SyncLog(sync_id, sync.started_at, tuple(sync.events))
+                    for sync_id, sync in self._syncs.items()
+                    if sync.connection_id == connection_id
+                ],
+            }
+            return list(rows[section][offset : offset + limit])
 
     # --- D9.3a: Abrufe -------------------------------------------------------------------
 

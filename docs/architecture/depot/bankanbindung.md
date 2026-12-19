@@ -329,8 +329,8 @@ UI ─ POST /depots/{id}/import (If-Match, dieselbe Datei) ─► … ─ …sta
 - **Export und Löschen:** `/me/export` enthält `bank_connections` mit allen Namen, Status und
   Konten (kein Zustand, keine Kontonummer; ein Fehler dort ist 502, kein halber Export; ohne
   `WEB_API_BANK_RPC_KEY` ist depot-gateway nicht eingerichtet und die Liste leer, wie die Depots
-  ohne portfolio). Das
-  Löschkommando ruft die SQL-Funktion `bank.erase_user` auf: `src.erase_user` darf
+  ohne portfolio). Seit D10.3 kommt er in Seiten (`paged`, `after`, `next`), weil er mit jedem
+  Abruf wächst. Das Löschkommando ruft die SQL-Funktion `bank.erase_user` auf: `src.erase_user` darf
   `va_depot_gateway` nicht importieren. Ausführen darf sie nur der Besitzer der Tabellen.
 - **Konten** (`account`) entstehen erst mit dem Abruf (D9.3). Die Datenbank nimmt nur einen
   HMAC-SHA256 als Schlüssel und höchstens vier Zeichen der Nummer an.

@@ -25,7 +25,6 @@ from va_platform.db import session_scope
 from ...domain.connections import (
     Account,
     Connection,
-    ConnectionHistory,
     Label,
     StatusChange,
     SyncEvent,
@@ -56,6 +55,7 @@ if TYPE_CHECKING:
     from va_contracts.bank import AccountKind, SyncState
 
     from ...application.bank_syncs import SyncOpening
+    from ...application.connections import ExportItem
     from ...application.ports import FailReason
 
 log = logging.getLogger(__name__)
@@ -98,6 +98,31 @@ def _account(row: Any) -> Account:
         kind=row.kind,
         first_seen_at=row.first_seen_at,
     )
+
+
+# D10.3: je Liste des Datenexports Abfrage und Zeile, in der Reihenfolge des Anfuegens (beim
+# Blaettern verschiebt sich nichts); ein Abruf kommt mit seinen Zustaenden
+_EXPORTED: dict[str, tuple[str, Callable[[Any], ExportItem] | None]] = {
+    "labels": (
+        "SELECT label, created_at FROM bank.connection_version"
+        " WHERE connection_id = :id ORDER BY id",
+        lambda row: Label(row.label, row.created_at),
+    ),
+    "statuses": (
+        "SELECT status, at FROM bank.connection_status WHERE connection_id = :id ORDER BY id",
+        lambda row: StatusChange(row.status, row.at),
+    ),
+    "accounts": (
+        "SELECT id, connection_id, masked, kind, first_seen_at FROM bank.account"
+        " WHERE connection_id = :id ORDER BY id",
+        _account,
+    ),
+    "syncs": (
+        "SELECT id, started_at FROM bank.sync_run"
+        " WHERE connection_id = :id ORDER BY started_at, id",
+        None,
+    ),
+}
 
 
 def _lock(session: Session, space: int, key: int) -> None:
@@ -235,75 +260,25 @@ class PostgresConnectionStore:
             )
             return [_account(row) for row in rows]
 
-    def histories(self, owner_user_id: int) -> list[ConnectionHistory]:
+    def export_rows(
+        self, connection_id: int, section: str, *, offset: int, limit: int
+    ) -> list[ExportItem]:
+        query, item = _EXPORTED[section]
+        page = {"id": connection_id, "offset": offset, "limit": limit}
         with self._engine.connect() as conn:
-            connections = [
-                _connection(row)
-                for row in conn.execute(
-                    text(f"{_CONNECTIONS} WHERE c.owner_user_id = :owner ORDER BY c.id"),
-                    {"owner": owner_user_id},
-                )
-            ]
-            ids = [c.id for c in connections]
-            labels: dict[int, list[Label]] = defaultdict(list)
-            for row in conn.execute(
-                text(
-                    "SELECT connection_id, label, created_at FROM bank.connection_version"
-                    " WHERE connection_id = ANY(:ids) ORDER BY id"
-                ),
-                {"ids": ids},
-            ):
-                labels[row.connection_id].append(Label(row.label, row.created_at))
-            statuses: dict[int, list[StatusChange]] = defaultdict(list)
-            for row in conn.execute(
-                text(
-                    "SELECT connection_id, status, at FROM bank.connection_status"
-                    " WHERE connection_id = ANY(:ids) ORDER BY id"
-                ),
-                {"ids": ids},
-            ):
-                statuses[row.connection_id].append(StatusChange(row.status, row.at))
-            accounts: dict[int, list[Account]] = defaultdict(list)
-            for row in conn.execute(
-                text(
-                    "SELECT id, connection_id, masked, kind, first_seen_at FROM bank.account"
-                    " WHERE connection_id = ANY(:ids) ORDER BY id"
-                ),
-                {"ids": ids},
-            ):
-                accounts[row.connection_id].append(_account(row))
+            rows = conn.execute(text(f"{query} LIMIT :limit OFFSET :offset"), page).all()
+            if item is not None:
+                return [item(row) for row in rows]
             events: dict[str, list[SyncEvent]] = defaultdict(list)
-            runs: dict[int, list[tuple[str, datetime]]] = defaultdict(list)
             for row in conn.execute(
                 text(
-                    "SELECT id, connection_id, started_at FROM bank.sync_run"
-                    " WHERE connection_id = ANY(:ids) ORDER BY started_at, id"
+                    "SELECT sync_id, state, reason, at FROM bank.sync_event"
+                    " WHERE sync_id = ANY(:ids) ORDER BY id"
                 ),
-                {"ids": ids},
-            ):
-                runs[row.connection_id].append((row.id, row.started_at))
-            for row in conn.execute(
-                text(
-                    "SELECT e.sync_id, e.state, e.reason, e.at FROM bank.sync_event e"
-                    " JOIN bank.sync_run r ON r.id = e.sync_id"
-                    " WHERE r.connection_id = ANY(:ids) ORDER BY e.id"
-                ),
-                {"ids": ids},
+                {"ids": [row.id for row in rows]},
             ):
                 events[row.sync_id].append(SyncEvent(row.state, row.reason, row.at))
-        return [
-            ConnectionHistory(
-                connection=c,
-                labels=tuple(labels[c.id]),
-                statuses=tuple(statuses[c.id]),
-                accounts=tuple(accounts[c.id]),
-                syncs=tuple(
-                    SyncLog(sync_id, started_at, tuple(events[sync_id]))
-                    for sync_id, started_at in runs[c.id]
-                ),
-            )
-            for c in connections
-        ]
+        return [SyncLog(row.id, row.started_at, tuple(events[row.id])) for row in rows]
 
     # --- D9.3a: Abrufe -------------------------------------------------------------------
 

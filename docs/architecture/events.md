@@ -135,7 +135,7 @@ ein optionales `error` (`no_data`, `unknown_profile`, `unknown_version`, `confli
 | `rpc.va.marketdata.securities.resolve` (D2.1) | ISIN, optional ein Listing → Wertpapier mit Stammdaten (ESMA FIRDS) und Listings; speichert sie (leer: unbekannt, `invalid`: falsche Prüfziffer) |
 | `rpc.va.marketdata.value_history` (F3.2b) | Symbol → Wertlinie und Renditezerlegung aus allen gespeicherten Geschäftsjahren und Kursen (`ValueHistoryV1`, leer: unbekannter Titel); schreibt nichts |
 | `rpc.va.portfolio.depots.list`, `.create`, `.get`, `.update`, `.archive`, `.restore` (D3.1) | Depots eines Nutzers (`user_id` in jeder Anfrage); ein fremdes ist `not_found`, ein archiviertes `archived` |
-| `rpc.va.portfolio.depots.export` (D3.2) | alle eigenen Depots, auch archivierte, mit allen Depotständen (Datenexport, NUT-12) |
+| `rpc.va.portfolio.depots.export` (D3.2) | alle eigenen Depots, auch archivierte, mit allen Depotständen (Datenexport, NUT-12); seit D10.3 mit `paged` in Seiten bis 900 000 Bytes, `next` nennt die letzte Zeile und kommt als `after` zurück (`bank.connections.export` ebenso) |
 | `rpc.va.portfolio.depots.hints` (D5.2) | Hinweise des jüngsten Laufs mit Status und Texten des Katalogs (`DepotHintsV1`); ohne Lauf wird vorher gerechnet |
 | `rpc.va.portfolio.depots.settings`, `.hint_params.save`, `.target.save` (D5.3) | Schwellen und Zielallokation mit Versionen (`DepotSettingsV1`), Speichern auf eine Basisversion (`conflict` mit der neuesten, `archived`) |
 | `rpc.va.portfolio.depots.comparison` (D5.5) | Prüfkandidaten zu einer Aktie des Depots (`DepotComparisonV1`): Titel des Rankings desselben Bewertungslaufs, selber Sektor, höherer Composite, ohne Value-Trap, nicht im Depot; `not_found` ohne die Aktie im Depot |

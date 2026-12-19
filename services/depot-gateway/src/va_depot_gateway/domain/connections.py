@@ -78,18 +78,6 @@ class SyncLog:
     events: tuple[SyncEvent, ...] = ()
 
 
-@dataclass(frozen=True)
-class ConnectionHistory:
-    """Eine Verbindung mit allen Namen, Status und Konten, seit D9.3a mit ihren Abrufen, aelteste
-    zuerst (Datenexport)."""
-
-    connection: Connection
-    labels: tuple[Label, ...]
-    statuses: tuple[StatusChange, ...]
-    accounts: tuple[Account, ...]
-    syncs: tuple[SyncLog, ...] = ()
-
-
 class ConnectionNotFound(LookupError):
     """Keine Verbindung dieses Nutzers; eine fremde sieht genauso aus."""
 

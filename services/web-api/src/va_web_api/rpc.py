@@ -184,7 +184,7 @@ from .ports import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Mapping, Sequence
+    from collections.abc import Callable, Iterator, Mapping, Sequence
     from datetime import datetime
 
     from pydantic import SecretStr
@@ -198,6 +198,7 @@ if TYPE_CHECKING:
         HoldingsStatementV1,
         SourceInfoV1,
     )
+    from va_contracts.export import ExportCursorV1
     from va_contracts.portfolio import (
         BankImportV1,
         CashLineV1,
@@ -220,7 +221,7 @@ if TYPE_CHECKING:
     )
     from va_contracts.profile import ProfileParamsV1
     from va_contracts.reports import ReportModule
-    from va_contracts.rpc.v1 import RpcSpec
+    from va_contracts.rpc.v1 import BankExportReplyV1, DepotExportReplyV1, RpcSpec
     from va_contracts.securities import SecurityHitV1, SecurityV1
     from va_contracts.value_history import ValueHistoryV1
     from va_platform.signing import RpcKey
@@ -304,6 +305,25 @@ def _request[Q: Contract, R: RpcReplyV1](
         return bus.call(spec, request)
     except RpcUnavailable as e:
         raise unavailable(spec.name) from e
+
+
+class _Page(Protocol):
+    @property
+    def next(self) -> ExportCursorV1 | None: ...
+
+
+def _pages[P: _Page](page: Callable[[ExportCursorV1 | None], P]) -> Iterator[P]:
+    """D10.3: alle Seiten des Datenexports nacheinander, jede erst, wenn sie gebraucht wird."""
+    after: ExportCursorV1 | None = None
+    while True:
+        reply = page(after)
+        yield reply
+        if reply.next is None:
+            return
+        if reply.next == after:  # sonst liefe der Export endlos
+            msg = "Der Datenexport kommt nicht voran"
+            raise RuntimeError(msg)
+        after = reply.next
 
 
 # D10.1: Wem eine RPC gehoert, steht vorn in ihrem Namen (``portfolio.depots.list``). Jeder
@@ -530,9 +550,13 @@ class RemoteDepots:
         request = DepotRefRequestV1(user_id=user_id, depot_id=depot_id)
         return list(self._call(HOLDINGS_HISTORY, request).entries)
 
-    def export(self, user_id: int) -> list[DepotExportV1]:
-        request = DepotExportRequestV1(user_id=user_id)
-        return list(self._call(DEPOTS_EXPORT, request).depots)
+    def export(self, user_id: int) -> Iterator[DepotExportV1]:
+        def page(after: ExportCursorV1 | None) -> DepotExportReplyV1:
+            request = DepotExportRequestV1(user_id=user_id, paged=True, after=after)
+            return self._call(DEPOTS_EXPORT, request)
+
+        for reply in _pages(page):
+            yield from reply.depots
 
     def preview_import(self, user_id: int, depot_id: int, content: bytes) -> ImportPreviewV1:
         request = HoldingsFileRequestV1(user_id=user_id, depot_id=depot_id, content=content)
@@ -871,10 +895,15 @@ class RemoteBank:
         _raise_connection_error(reply.error)
         return list(reply.accounts)
 
-    def export(self, user_id: int) -> list[BankConnectionExportV1]:
-        reply = self._call(BANK_CONNECTIONS_EXPORT, BankExportRequestV1(user_id=user_id))
-        _raise_connection_error(reply.error)
-        return list(reply.connections)
+    def export(self, user_id: int) -> Iterator[BankConnectionExportV1]:
+        def page(after: ExportCursorV1 | None) -> BankExportReplyV1:
+            request = BankExportRequestV1(user_id=user_id, paged=True, after=after)
+            reply = self._call(BANK_CONNECTIONS_EXPORT, request)
+            _raise_connection_error(reply.error)
+            return reply
+
+        for reply in _pages(page):
+            yield from reply.connections
 
     # --- D9.3a: Abrufe ------------------------------------------------------------------
     # Die PIN und die TAN reisen als ``SecretStr`` (``repr`` zeigt ``**********``), nur das JSON
