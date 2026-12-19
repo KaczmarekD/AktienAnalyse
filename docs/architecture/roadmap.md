@@ -415,13 +415,14 @@ Spezifikation: [depot/README.md](depot/README.md). Details:
   - [x] D9.6 Grund bei abgelehnten Zeilen eines Bankabrufs (offen aus D9.3b, geschnitten am 17.12.2026, Implementierungsplan: Ergebnis je Abruf in `portfolio.bank_import`, Migration 0044; hilft bei der Abnahme an der DKB; `68c9633`, vom User abgenommen am 17.12.2026; NAS: Migration 0044 läuft mit `make up`, sonst nichts)
     - [x] D9.6a Speichern und abfragen (`GET /depots/{id}/bank-imports`, Export, Löschkommando, Testbank mit `-rejected`)
     - [x] D9.6b Oberfläche (`SyncDialog` und Bereich „Bank“ mit Zeilen und Gründen, E2E)
-- [ ] D10 Härtung 🔒 (geschnitten am 17.12.2026, Implementierungsplan; offen aus D1.5, D3.2 und D7.6)
+- [x] D10 Härtung 🔒 (geschnitten am 17.12.2026, Implementierungsplan; offen aus D1.5, D3.2 und D7.6)
   - [x] D10.1 Signaturen für alle RPCs (je Dienst ein Schlüssel, nur beim Dienst und beim web-api; b90dd59, 17.12.2026; NAS: vier Schlüssel in die `.env`)
   - [x] D10.2 Streams mit fremden Subjects (`StreamTampered` statt Warnung, auch Aufbewahrung von
         `VA_PRIVATE`, `retention`, `no_ack`; Prüfung nach jedem Wiederverbinden; 2803694, 18.12.2026;
         NAS nichts)
-  - [ ] D10.3 Export seitenweise (`/me/export` in Seiten über die RPCs von portfolio und
-        depot-gateway, ohne feste Grenze; Bus und `nats.conf` bleiben)
+  - [x] D10.3 Export seitenweise (`/me/export` in Seiten über die RPCs von portfolio und
+        depot-gateway, ohne feste Grenze; Bus und `nats.conf` bleiben; da54f4f, vom User abgenommen am
+        19.12.2026; ohne Migration, NAS nichts)
 - [ ] NAS (du): mit der Erstinstallation (HTTPS, alle Passwörter der Rollen in der `.env`)
 - [ ] D11 Zweiter Faktor mit YubiKey (WebAuthn) 🔒 (Plan und Pakete D11.1 bis D11.6:
       [zweiter-faktor.md](depot/zweiter-faktor.md#arbeitspakete); Umsetzung seit 18.12.2026)
