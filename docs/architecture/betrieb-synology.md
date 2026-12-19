@@ -245,6 +245,8 @@ das nur `read:packages` darf.
 
 1. Den [Reverse-Proxy von DSM](#https-über-den-reverse-proxy-von-dsm) einrichten und das erste
    Admin-Konto anlegen (`create-user --admin`, siehe [Konten](#konten-abdeckung-und-löschen)).
+   Danach, sobald es die Oberfläche gibt (D11.4), den
+   [zweiten Faktor](#zweiter-faktor-seit-d11) einrichten.
 2. Prüfen:
    - `docker compose ps`: `migrate` „exited (0)“; `db`, `nats`, `market-data`, `scoring`,
      `notification`, `portfolio`, `depot-gateway`, `web-api` und `frontend` laufen. Startet einer
@@ -294,6 +296,9 @@ Datenbank vor dem ersten Zugriff, jeder Dienst seine eigenen, siehe [Störungen]
 | `SMTP_USER`, `SMTP_PASSWORD`, `MAIL_TO` | ja | – | bei Gmail ein App-Passwort; `SMTP_HOST`, `SMTP_PORT`, `SMTP_USE_TLS`, `MAIL_FROM` wie in `.env.example`. Fehlt einer, startet `notification` nicht und nennt das Feld im Log | notification |
 | `UI_SERVER_NAMES`, `UI_ORIGINS` | ja | D1.5 | `<name>` und `https://<name>`, siehe [HTTPS](#https-über-den-reverse-proxy-von-dsm) | frontend, web-api |
 | `UI_LAN_BIND` | nicht setzen | D1.5 | sonst kommen Geräte im LAN am Proxy vorbei | frontend |
+| `UI_RP_ID` | nein | D11.2 | `<name>`, genau der Host aus `UI_ORIGINS`; leer heißt: kein zweiter Faktor. Vor dem ersten Schlüssel festlegen und danach nicht mehr ändern, siehe [Zweiter Faktor](#zweiter-faktor-seit-d11) | web-api |
+| `SECOND_FACTOR` | nein | D11.2 | `optional` (Standard), `admins` oder `all`; `admins` und `all` nur mit `UI_RP_ID`, sonst startet das web-api nicht | web-api |
+| `UI_RP_NAME` | nein | D11.2 | Name im Dialog des Browsers, Standard `Value-Analyzer` | web-api |
 | `FINTS_PRODUCT_ID`, `BANK_STATE_KEY` | nein, nur beide zusammen | D9.2 | Produktnummer der eigenen FinTS-Registrierung; Fernet-Schlüssel, Befehl unten | depot-gateway |
 | `EQS_IMAP_HOST`, `EQS_IMAP_USER`, `EQS_IMAP_PASSWORD`, `EQS_AUTHSERV_ID` | nein, nur alle vier | D6.7 | [Postfach der EQS-Alarme](#postfach-der-eqs-alarme-optional-seit-d67); `EQS_IMAP_PORT`, `EQS_IMAP_FOLDER` bei Bedarf | market-data |
 | `HEALTHCHECK_URL` | nein | – | URL des Checks bei Healthchecks.io | notification |
@@ -400,6 +405,72 @@ nicht wen oder was (Hash der Nutzer-ID, Admin, Zeilen je Tabelle). Backups entha
 Hyper Backup sie nach seiner Aufbewahrungsfrist verwirft. Jeder kann seine Daten vorher unter
 „Konto“ als JSON herunterladen.
 
+### Zweiter Faktor (seit D11)
+
+Ein Konto meldet sich mit Passwort und Sicherheitsschlüssel (YubiKey) an (ADR-0015, Plan:
+[zweiter-faktor.md](depot/zweiter-faktor.md)). Seit D11.2 gibt es die Anmeldung in zwei Schritten
+und die Verwaltung am eigenen Konto als API, seit D11.3 Status und Reset für Admins und im
+Container. Die Oberfläche dafür kommt mit D11.4: Bis dahin `UI_RP_ID` leer lassen, dann ist der
+zweite Faktor aus.
+
+**Änderungen an Konten:** Unter „Nutzer“ fragt seit D11.3 jede Änderung nach dem Passwort des
+Admins und, sobald er einen Schlüssel hat, jedes Mal auch nach dem Schlüssel oder einem
+Wiederherstellungscode. Nach fünf falschen Eingaben in 15 Minuten ist die Verwaltung so lange zu
+(429). Skripte, die Konten über die API anlegen, brauchen `confirmation` im Body. Den zweiten Faktor
+eines anderen Kontos setzt ein Admin nur zurück, wenn er dafür seinen eigenen Schlüssel berührt, ein
+Code genügt nicht. Ein Admin ohne Schlüssel (möglich mit `SECOND_FACTOR=optional`) nimmt dafür das
+Kommando unten. Die Kommandos im Container fragen nichts ab.
+
+**Einrichten:**
+
+1. Voraussetzungen: das UI unter `https://<name>` mit einem Zertifikat, das der Browser ohne
+   Warnung annimmt (siehe [HTTPS](#https-über-den-reverse-proxy-von-dsm)), und je Admin ein
+   YubiKey, besser zwei. Über `http://`, eine IP-Adresse oder einen anderen Namen bietet der
+   Browser den Schlüssel nicht an.
+2. In die `.env`: `UI_RP_ID=<name>` (genau der Host aus `UI_ORIGINS`) und zunächst
+   `SECOND_FACTOR=optional`, dann `make up`. Die Tabellen legt `migrate` schon seit D11.1 an.
+3. Jeder Admin meldet sich an, registriert unter „Konto“ seinen Schlüssel (der erste braucht das
+   Passwort), falls vorhanden den Ersatzschlüssel, erzeugt die zehn Wiederherstellungscodes und
+   lädt sie als CSV herunter. Die Datei getrennt von den Schlüsseln aufbewahren, zusätzlich
+   ausgedruckt.
+4. Probe: abmelden, mit Schlüssel anmelden. Im Container zeigt der Status Pflicht, Schlüssel
+   (Bezeichnung, registriert, zuletzt benutzt) und die übrigen Codes, nichts Geheimes:
+
+   ```bash
+   docker compose exec web-api python -m va_web_api.admin second-factor-status <name>
+   ```
+
+5. Danach `SECOND_FACTOR=admins` und `make up`. Ein Admin ohne Schlüssel kommt nach der Anmeldung
+   nur noch an sein Konto, bis er einen registriert hat. Mit `admins` meldet sich kein Skript mehr
+   als Admin an (API-Schlüssel gibt es nicht).
+
+**Wiederherstellen:**
+
+| Fall | Weg |
+|---|---|
+| Ein Schlüssel verloren, ein zweiter da | Mit dem zweiten anmelden, unter „Konto“ den verlorenen entfernen. |
+| Alle Schlüssel weg, Codes da | Passwort, dann „Wiederherstellungscode verwenden“ (Bindestriche egal). Danach den alten Schlüssel entfernen, einen neuen registrieren, neue Codes erzeugen. |
+| Schlüssel und Codes weg | Ein Admin setzt unter „Nutzer“ den zweiten Faktor zurück (`POST /api/v1/admin/users/{id}/reset-second-factor`), nie am eigenen Konto und nur mit seinem eigenen Schlüssel; ohne Schlüssel das Kommando unten. Hat die Person auch das Passwort vergessen, zusätzlich ein Einmal-Passwort setzen. |
+| Der einzige Admin ist ausgesperrt | Das Kommando unten, auch am eigenen Konto. Wer die NAS verwaltet, ist die letzte Instanz. |
+
+Der Reset widerruft alle Schlüssel und Codes des Kontos und beendet alle seine Sitzungen; das
+Protokoll nennt, wer zurückgesetzt hat. Danach meldet sich das Konto nur mit dem Passwort an, mit
+Pflicht führt es gleich zur Einrichtung eines neuen Schlüssels. Ohne `--yes` passiert nichts
+(Exit 0: zurückgesetzt, 1: Konto unbekannt, 2: nicht bestätigt oder Datenbank nicht eingerichtet):
+
+```bash
+docker compose exec web-api python -m va_web_api.admin reset-second-factor <name> --by <admin> --yes
+```
+
+Einen Reset per Link in einer Mail gibt es bewusst nicht: Das Postfach wäre sonst der schwächste
+Faktor.
+
+**Name des UI ändern:** Jeder Schlüssel gilt nur für die RP-ID, unter der er registriert wurde. Mit
+einem neuen `UI_RP_ID` bietet der Browser keinen alten Schlüssel mehr an. Vorher je Konto mit
+Schlüssel die Codes bereithalten (nach der Umstellung: Passwort, Code, alte Schlüssel entfernen,
+neue registrieren, neue Codes) oder es danach per Kommando zurücksetzen. `UI_RP_ID` nie still
+ändern, etwa mit `UI_ORIGINS`: Das web-api leitet ihn deshalb nicht daraus ab.
+
 ## Update
 
 Nach einem Merge auf `main` baut die CI die Images, prüft sie und schiebt sie nach GHCR. Auf der
@@ -452,6 +523,8 @@ ohne Admin-Konto zuerst `create-user --admin` (oben). Stream und Consumer in `./
 | Batch oder Dry-Run scheitert mit `PermissionError` unter `/app/data` oder `/app/logs` | Die Container laufen ohne root (S01). `VA_UID` und `VA_GID` in der `.env` müssen dem Besitzer des Checkouts entsprechen (`ls -ln`), `logs/` muss vor dem Start existieren (`mkdir -p logs`, sonst `sudo chown` auf den Besitzer). |
 | market-data, scoring, notification oder portfolio startet immer wieder neu | `docker compose logs <dienst>` nennt „RPC_KEY fehlt oder hat weniger als 32 Zeichen“: `<DIENST>_RPC_KEY` in der `.env` setzen (D10.1), dann `make up`. |
 | `depot-gateway` startet immer wieder neu | `docker compose logs depot-gateway` nennt das Feld, nie den Wert: `BANK_RPC_KEY` kürzer als 32 Zeichen, `BANK_STATE_KEY` kein Fernet-Schlüssel oder `FINTS_PRODUCT_ID` mit anderen Zeichen als Buchstaben und Ziffern. Bis dahin meldet das UI bei Dateien in fremdem Format und unter „Banken“ 503, das eigene Dateiformat geht weiter. |
+| Der Browser bietet den YubiKey nicht an, oder die Anmeldung meldet „Diese Adresse unterstützt keinen Sicherheitsschlüssel“ | Das UI über `https://<name>` aufrufen, nicht über die IP-Adresse oder Port 8080; das Zertifikat muss ohne Warnung gelten; `UI_RP_ID` muss genau `<name>` sein. Siehe [Zweiter Faktor](#zweiter-faktor-seit-d11). |
+| `web-api` startet nicht, das Log nennt `WEB_API_SECOND_FACTOR` oder `WEB_API_WEBAUTHN_RP_ID` | Eine Pflicht (`SECOND_FACTOR=admins` oder `all`) braucht `UI_RP_ID`, und `UI_ORIGINS` muss eine Origin mit genau diesem Host enthalten (MFA-09). Werte angleichen, dann `make up`. |
 | Unter „Banken“ lässt sich keine Verbindung anlegen | depot-gateway bietet keine Bank an: `FINTS_PRODUCT_ID` oder `BANK_STATE_KEY` fehlt (D9.5b). |
 | Keine Mail und kein Ping am Samstag | Healthchecks.io meldet den fehlenden Ping. `docker compose logs web-api` zeigt, ob der Run angelegt wurde. |
 | Ein Dienst startet immer wieder neu, das Log nennt „Stream … weicht in … ab und wird nicht genutzt“ | Ein Stream hat einen anderen Aufbau als vorgegeben (`StreamTampered`, D7.4 und D10.2). Siehe [Stream weicht ab](#stream-weicht-ab). |
@@ -502,6 +575,8 @@ Die Datenbank in `./pgdata` ist die einzige Quelle der Wahrheit, gelöscht wird 
   - Eine Hyper-Backup-Aufgabe für den Projektordner anlegen, mit `backups/`, `data/` und der
     `.env`. Das Ziel verschlüsseln, denn die `.env` enthält die Passwörter.
 - **Vor jedem Update** zusätzlich `make db-backup` (siehe [Update](#update)).
+- **Zweiter Faktor (D11):** nichts Neues. Die Datenbank enthält nur die öffentlichen Schlüssel und
+  die Hashes der Codes; eine Wiederherstellung bringt die Schlüssel mit.
 - **`./natsdata`** braucht kein Backup. Der Stream hält Zustellungen 30 Tage, die Fachdaten liegen
   in Postgres.
 

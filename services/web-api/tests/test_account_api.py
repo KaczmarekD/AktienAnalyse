@@ -32,6 +32,9 @@ LAN = SETTINGS.model_copy(update={"auth_required": False})
 PASSWORD = "Kiefer-Wolke-Rhein-42"
 NEW_PASSWORD = "Ahorn-Nebel-Mosel-17"
 ONE_TIME = "Birke-Regen-Elbe-2026"
+# MFA-16: Jede Aenderung in der Nutzerverwaltung traegt die Bestaetigung des Admins; hier ohne
+# Schluessel, also nur das Passwort (mit Schluessel: test_second_factor_api.py)
+CONFIRMED = {"confirmation": {"password": PASSWORD}}
 COOKIE = "__Host-va_session"
 
 
@@ -454,8 +457,10 @@ class TestAdmin:
             "must_change_password",
             "created_at",
             "locked_until",
+            "second_factor",  # D11.3: nur Zahlen; hier ohne Speicher des zweiten Faktors leer
         }
         assert users[0]["locked_until"] is None
+        assert users[0]["second_factor"] is None
 
     def test_create_a_user_with_a_one_time_password(self, client, second):
         self._admin(client)
@@ -467,6 +472,7 @@ class TestAdmin:
                 "display_name": "Lena",
                 "email": "lena@example.com",
                 "one_time_password": ONE_TIME,
+                **CONFIRMED,
             },
         )
         assert response.status_code == 201
@@ -479,7 +485,8 @@ class TestAdmin:
     def test_an_existing_name_is_a_conflict(self, client):
         self._admin(client)
         response = client.post(
-            "/api/v1/admin/users", json={"username": "anna", "one_time_password": ONE_TIME}
+            "/api/v1/admin/users",
+            json={"username": "anna", "one_time_password": ONE_TIME, **CONFIRMED},
         )
         assert response.status_code == 409
 
@@ -493,7 +500,7 @@ class TestAdmin:
     )
     def test_invalid_input_is_rejected(self, client, body):
         self._admin(client)
-        assert client.post("/api/v1/admin/users", json=body).status_code == 400
+        assert client.post("/api/v1/admin/users", json={**body, **CONFIRMED}).status_code == 400
 
     def test_disable_ends_the_sessions_and_enable_needs_a_new_login(
         self, client, second, store, closed
@@ -501,11 +508,11 @@ class TestAdmin:
         self._admin(client)
         _login(second)
         anna = _id(store, "anna")
-        assert client.post(f"/api/v1/admin/users/{anna}/disable", json={}).status_code == 204
+        assert client.post(f"/api/v1/admin/users/{anna}/disable", json=CONFIRMED).status_code == 204
         assert second.get("/api/v1/me").status_code == 401
         assert len(closed.sessions) == 1
         assert _login(second) == 401
-        assert client.post(f"/api/v1/admin/users/{anna}/enable", json={}).status_code == 204
+        assert client.post(f"/api/v1/admin/users/{anna}/enable", json=CONFIRMED).status_code == 204
         # Die alte Sitzung bleibt widerrufen, eine neue Anmeldung geht
         assert second.get("/api/v1/me").status_code == 401
         assert _login(second) == 204
@@ -515,7 +522,8 @@ class TestAdmin:
         _login(second)
         anna = _id(store, "anna")
         response = client.post(
-            f"/api/v1/admin/users/{anna}/reset-password", json={"one_time_password": ONE_TIME}
+            f"/api/v1/admin/users/{anna}/reset-password",
+            json={"one_time_password": ONE_TIME, **CONFIRMED},
         )
         assert response.status_code == 204
         assert second.get("/api/v1/me").status_code == 401
@@ -528,17 +536,15 @@ class TestAdmin:
         """So bleibt immer ein Admin uebrig, der sich anmelden kann."""
         self._admin(client)
         dennis = _id(store, "dennis")
-        response = client.post(
-            f"/api/v1/admin/users/{dennis}/{action}", json={"one_time_password": ONE_TIME}
-        )
+        body = {"one_time_password": ONE_TIME} if action == "reset-password" else {}
+        response = client.post(f"/api/v1/admin/users/{dennis}/{action}", json={**body, **CONFIRMED})
         assert response.status_code == 409
 
     @pytest.mark.parametrize("action", ["disable", "enable", "reset-password"])
     def test_unknown_user(self, client, action):
         self._admin(client)
-        response = client.post(
-            f"/api/v1/admin/users/4711/{action}", json={"one_time_password": ONE_TIME}
-        )
+        body = {"one_time_password": ONE_TIME} if action == "reset-password" else {}
+        response = client.post(f"/api/v1/admin/users/4711/{action}", json={**body, **CONFIRMED})
         assert response.status_code == 404
 
     def test_a_user_is_not_an_admin(self, client):
@@ -562,7 +568,7 @@ class TestAdmin:
         self._lock_anna(stranger)
         assert _login(second) == 429  # richtiges Passwort, andere Adresse
         anna = _id(store, "anna")
-        assert client.post(f"/api/v1/admin/users/{anna}/unlock", json={}).status_code == 204
+        assert client.post(f"/api/v1/admin/users/{anna}/unlock", json=CONFIRMED).status_code == 204
         users = client.get("/api/v1/admin/users").json()
         assert all(u["locked_until"] is None for u in users)
         assert _login(second) == 204
@@ -572,7 +578,7 @@ class TestAdmin:
         """Aufgehoben wird nur das Konto: Von der ratenden Adresse bleibt es 15 Minuten zu."""
         self._admin(client)
         self._lock_anna(stranger)
-        client.post(f"/api/v1/admin/users/{_id(store, 'anna')}/unlock", json={})
+        client.post(f"/api/v1/admin/users/{_id(store, 'anna')}/unlock", json=CONFIRMED)
         assert _login(stranger) == 429
 
     def test_unlock_works_on_the_own_account(self, client, stranger, store):
@@ -581,11 +587,13 @@ class TestAdmin:
         for _ in range(5):
             _login(stranger, username="dennis", password="Falsch-Falsch-Falsch-1")
         dennis = _id(store, "dennis")
-        assert client.post(f"/api/v1/admin/users/{dennis}/unlock", json={}).status_code == 204
+        assert (
+            client.post(f"/api/v1/admin/users/{dennis}/unlock", json=CONFIRMED).status_code == 204
+        )
 
     def test_unlock_an_unknown_account(self, client):
         self._admin(client)
-        assert client.post("/api/v1/admin/users/4711/unlock", json={}).status_code == 404
+        assert client.post("/api/v1/admin/users/4711/unlock", json=CONFIRMED).status_code == 404
 
     def test_a_lock_is_logged_without_name_and_address(self, stranger, store, caplog):
         with caplog.at_level("WARNING", logger="va_web_api.identity.service"):
@@ -601,7 +609,7 @@ class TestAdmin:
         self._admin(client)
         self._lock_anna(stranger)
         with caplog.at_level("INFO", logger="va_web_api.identity.service"):
-            client.post(f"/api/v1/admin/users/{_id(store, 'anna')}/unlock", json={})
+            client.post(f"/api/v1/admin/users/{_id(store, 'anna')}/unlock", json=CONFIRMED)
         [record] = [r for r in caplog.records if "aufgehoben" in r.getMessage()]
         message = record.getMessage()
         assert f"Konto {_id(store, 'anna')}" in message

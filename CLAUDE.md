@@ -318,6 +318,20 @@ Jeder Service hängt über einen `ReliableBus` am Bus. Er verarbeitet ein Event 
   weiterer aktiv ist. `GET /me/sessions` nennt `method`, `/me/export` `second_factor`.
   `va_platform.redaction` schwärzt Codes in Logs. In Compose `UI_RP_ID` und `SECOND_FACTOR`
   (lokal und im E2E-Stack `localhost`).
+  Seit D11.3 nennt `GET /admin/users` je Konto den Stand (`AccountSecondFactor`, nur Zahlen,
+  `second_factor_summary`), `POST /admin/users/{id}/reset-second-factor` setzt zurück (nie am
+  eigenen Konto, beendet die Sitzungen, nur mit eigenem Schlüssel des Admins). Jede Änderung unter
+  `/admin/users` verlangt jedes Mal Passwort und zweiten Faktor des Admins (MFA-16,
+  `confirmation` im Body, `_confirmed` in `api/admin.py`, `confirm_change`): sonst 428, das Fenster
+  der frischen Bestätigung zählt nicht, ohne eigenen Schlüssel genügt das Passwort. Der Reset
+  verlangt den eigenen Schlüssel (sonst 409, kein Code) und seine eigene Frage
+  (`…/reset-second-factor/options`, `reset_options`, Bindung aus Sitzung, Zweck und Zielkonto).
+  Gesperrt (429) wird nur nach Fehlversuchen aus Sitzungen
+  (`count_session_failures`, `login_event` ohne IP). Im UI der `ChangeDialog`
+  (`admin/change-dialog.ts`) und `shared/auth/webauthn.ts` (`SECURITY_KEY`). Im Container
+  `python -m va_web_api.admin second-factor-status <name>` und
+  `reset-second-factor <name> --by <admin> --yes` (auch am eigenen Konto, ohne fido2; Runbook
+  „Zweiter Faktor“).
 - Ohne NATS (`make api` aus der `.venv`) startet es über `src.web:create_app`. Diese Composition
   Root rechnet Vorschau und Profil-Befehle mit dem Code von scoring im selben Prozess
   (`LocalCaller`, Rolle `va_profiles`), denn `va_web_api` darf `va_scoring` nicht importieren.

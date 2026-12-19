@@ -57,6 +57,11 @@ App Yubico Authenticator.
 - **Wiederherstellung:** Wiederherstellungscode, Admin im UI (nicht am eigenen Konto) und ein
   Kommando im Container (`python -m va_web_api.admin reset-second-factor`). Wer Zugang zur NAS hat,
   bleibt die letzte Instanz (wie bei NUT-03).
+- **Änderungen an Konten nur mit Bestätigung** (19.12.2026): Jede Änderung in der Nutzerverwaltung
+  verlangt jedes Mal Passwort und zweiten Faktor des Admins, nicht nur innerhalb eines Zeitfensters.
+  Eine übernommene Admin-Sitzung allein ändert damit kein Konto. Den zweiten Faktor anderer setzt nur
+  zurück, wer dafür den eigenen Schlüssel berührt. Die Challenge ist an das Zielkonto gebunden, ein
+  Wiederherstellungscode genügt nicht. Ohne eigenen Schlüssel bleibt das Kommando im Container.
 - **Alles nur anfügen:** Schlüssel, Bezeichnungen, Widerrufe, Nutzungen, Codes und ein
   Prüfprotokoll als eigene Tabellen im Schema `identity`, jede mit Löschschutz. Das Löschkommando
   (ADR-0012) und der Datenexport umfassen sie.

@@ -3,6 +3,21 @@
 import * as z from 'zod';
 
 /**
+ * AccountSecondFactor
+ *
+ * Der zweite Faktor eines Kontos in der Nutzerverwaltung (D11.3, MFA-08): nur Zahlen, keine
+ * Schluessel. Zuruecksetzen mit ``POST …/reset-second-factor``.
+ */
+export const zAccountSecondFactor = z.object({
+  available: z.boolean(),
+  keys: z.int(),
+  last_used_at: z.iso.datetime({ offset: true }).nullable(),
+  must_enroll: z.boolean(),
+  recovery_codes_left: z.int(),
+  required: z.boolean(),
+});
+
+/**
  * Account
  *
  * Ein Konto in der Nutzerverwaltung.
@@ -16,6 +31,7 @@ export const zAccount = z.object({
   locked_until: z.iso.datetime({ offset: true }).nullish(),
   must_change_password: z.boolean(),
   role: z.enum(['admin', 'user']),
+  second_factor: zAccountSecondFactor.nullish(),
   username: z.string(),
 });
 
@@ -117,6 +133,31 @@ export const zAuthenticationResponseJson = z.object({
     .regex(/^[A-Za-z0-9_-]*$/),
   response: zAuthenticatorAssertionResponseJson,
   type: z.literal('public-key'),
+});
+
+/**
+ * AdminConfirmation
+ *
+ * Passwort und zweiter Faktor des angemeldeten Admins fuer genau eine Aenderung (MFA-16). Den
+ * Schluessel fragt ``POST /me/second-factor/confirm/options``; statt seiner Antwort geht ein
+ * Wiederherstellungscode. Ohne eigenen Schluessel genuegt das Passwort. Das Zuruecksetzen des
+ * zweiten Faktors nimmt nur den Schluessel mit der Frage aus ``reset-second-factor/options``.
+ */
+export const zAdminConfirmation = z.object({
+  challenge_id: z.int().nullish(),
+  credential: zAuthenticationResponseJson.nullish(),
+  password: z.string().min(1).max(1024),
+  recovery_code: z.string().min(1).max(64).nullish(),
+});
+
+/**
+ * AccountChange
+ *
+ * Eine Aenderung in der Nutzerverwaltung. ``confirmation`` ist im Schema freiwillig (die API
+ * aendert sich nur additiv), ohne sie antwortet der Server mit 428.
+ */
+export const zAccountChange = z.object({
+  confirmation: zAdminConfirmation.nullish(),
 });
 
 /**
@@ -1003,6 +1044,7 @@ export const zMonthlyCloseV1 = z.object({
  * Neues Konto mit Einmal-Passwort, das der Nutzer bei der ersten Anmeldung ersetzt.
  */
 export const zNewAccount = z.object({
+  confirmation: zAdminConfirmation.nullish(),
   display_name: z.string().max(100).nullish(),
   email: z.string().max(254).nullish(),
   one_time_password: z.string().min(1).max(1024),
@@ -1086,6 +1128,7 @@ export const zPasswordChange = z.object({
  * Neues Einmal-Passwort; alle Sitzungen des Kontos enden.
  */
 export const zPasswordReset = z.object({
+  confirmation: zAdminConfirmation.nullish(),
   one_time_password: z.string().min(1).max(1024),
 });
 
@@ -2247,6 +2290,8 @@ export const zCreateUserBody = zNewAccount;
  */
 export const zCreateUserResponse = zAccount;
 
+export const zDisableUserBody = zAccountChange;
+
 export const zDisableUserPath = z.object({
   user_id: z.int(),
 });
@@ -2255,6 +2300,8 @@ export const zDisableUserPath = z.object({
  * Successful Response
  */
 export const zDisableUserResponse = z.void();
+
+export const zEnableUserBody = zAccountChange;
 
 export const zEnableUserPath = z.object({
   user_id: z.int(),
@@ -2275,6 +2322,28 @@ export const zResetPasswordPath = z.object({
  * Successful Response
  */
 export const zResetPasswordResponse = z.void();
+
+export const zResetSecondFactorBody = zAccountChange;
+
+export const zResetSecondFactorPath = z.object({
+  user_id: z.int(),
+});
+
+/**
+ * Successful Response
+ */
+export const zResetSecondFactorResponse = z.void();
+
+export const zResetSecondFactorOptionsPath = z.object({
+  user_id: z.int(),
+});
+
+/**
+ * Successful Response
+ */
+export const zResetSecondFactorOptionsResponse = zAuthenticationChallenge;
+
+export const zUnlockUserBody = zAccountChange;
 
 export const zUnlockUserPath = z.object({
   user_id: z.int(),

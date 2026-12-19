@@ -207,6 +207,10 @@ class MemoryIdentityStore:
         )
         return Failures(by_user=by_user, by_ip=by_ip)
 
+    def count_session_failures(self, *, username: str, since: datetime, now: datetime) -> int:
+        own = [e for e in self._events if e.at <= now and e.username == username]
+        return sum(e.ip is None for e in self._failures(own, since=since, unlock=True))
+
     def failure_times(self, *, username: str, since: datetime, now: datetime) -> list[datetime]:
         own = [e for e in self._events if e.at <= now and e.username == username]
         return [e.at for e in self._failures(own, since=since, unlock=True)]

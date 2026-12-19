@@ -178,6 +178,15 @@ def session_hash(request: Request, settings: WebApiSettings) -> str | None:
     return token_hash(token) if token else None
 
 
+def _current_session(request: Request, settings: Settings) -> str:
+    found = session_hash(request, settings)
+    if found is None:  # session_user hat das Cookie schon geprueft
+        raise HTTPException(status_code=401, detail="Nicht angemeldet")
+    return found
+
+
+# Hash der Sitzung dieser Anfrage; nur neben ``session_user`` oder ``session_admin``
+Session = Annotated[str, Depends(_current_session)]
 SessionUser = Annotated[User, Depends(session_user)]
 CurrentUser = Annotated[User, Depends(current_user)]
 Admin = Annotated[User, Depends(require_admin)]

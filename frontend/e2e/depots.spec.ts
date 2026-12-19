@@ -47,7 +47,13 @@ async function secondUser(
   const oneTime = 'Einmal-Kiefer-Wolke-Rhein-42';
   const password = 'Zweiter-Nutzer-Birke-Main-77';
   const created = await admin.post('/api/v1/admin/users', {
-    data: { username, one_time_password: oneTime, role: 'user' },
+    data: {
+      username,
+      one_time_password: oneTime,
+      role: 'user',
+      // MFA-16: Der Admin des E2E-Stacks hat keinen Schlüssel, sein Passwort genügt
+      confirmation: { password: process.env['E2E_PASSWORD'] },
+    },
   });
   expect(created.status(), 'Konto anlegen').toBe(201);
   const other = await newContext();

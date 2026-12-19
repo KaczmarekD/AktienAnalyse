@@ -86,6 +86,7 @@ class TestNoCors:
 # anlegen, Einmal-Passwort setzen). Keine Antwort enthaelt eins.
 # D1.6: dazu das Token aus dem Bestaetigungslink
 PASSWORD_REQUESTS = {
+    "AdminConfirmation",  # MFA-16: das eigene Passwort bei jeder Aenderung an Konten
     "LoginRequest",
     "PasswordChange",
     "NewAccount",

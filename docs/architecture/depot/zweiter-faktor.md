@@ -156,6 +156,7 @@ Name) erfüllt der Betrieb seit D1.5 ohnehin. Begründung und verworfene Alterna
 | MFA-13 | Soll | Mit dem ersten Schlüssel, beim Entfernen eines Schlüssels und beim Reset enden alle anderen Sitzungen des Kontos. |
 | MFA-14 | Kann | Anmeldung ohne Passwort mit Passkey (auffindbarer Schlüssel mit PIN). Eigenes ADR. |
 | MFA-15 | Kann | TOTP als weiterer Faktor. Nicht geplant (siehe Optionen). |
+| MFA-16 | Muss | Jede Änderung in der Nutzerverwaltung (anlegen, deaktivieren, aktivieren, Sperre aufheben, Einmal-Passwort, Reset des zweiten Faktors) verlangt jedes Mal das Passwort und den zweiten Faktor des Admins. Die frische Bestätigung aus MFA-05 zählt dafür nicht. Den zweiten Faktor anderer setzt nur zurück, wer dafür seinen eigenen Schlüssel berührt: eigene Challenge je Zielkonto, kein Code (entschieden 19.12.2026). |
 
 ## Abläufe
 
@@ -220,6 +221,43 @@ prüft die Antwort oder einen Code und schreibt `session_verification`. Sie gilt
 Passwort nicht. Eine falsche Antwort zählt als Fehlversuch des Kontos (nicht der IP) und ergibt 400,
 nicht 401: Das UI liest 401 als abgelaufene Sitzung.
 
+### Bestätigung in der Nutzerverwaltung
+
+Für jede Änderung unter `/admin/users` (MFA-16, seit D11.3). Anders als oben gibt es kein Fenster:
+Passwort und zweiter Faktor fahren in der Änderung selbst mit und gelten nur für sie.
+
+1. Das UI fragt in einem Dialog nach dem Passwort des Admins. Hat er einen Schlüssel, holt es
+   `POST /me/second-factor/confirm/options` und lässt den Browser den Schlüssel abfragen; statt
+   dessen geht ein Wiederherstellungscode.
+2. Die Änderung trägt `confirmation` mit `password` und `challenge_id` samt `credential` oder
+   `recovery_code`. Der Server prüft zuerst sie, dann ändert er. Die Challenge ist danach
+   verbraucht, `session_verification` schreibt er nicht.
+3. Fehlt etwas oder stimmt es nicht, ist die Antwort 428 mit dem Grund, und nichts passiert. Der
+   Dialog bleibt offen. 400 und 409 heißen wie bisher, dass die Änderung selbst nicht geht.
+
+- **Admin ohne eigenen Schlüssel:** Das Passwort genügt, denn einen zweiten Faktor hat er nicht.
+  Das betrifft `optional` und Installationen ohne RP-ID; mit Pflicht kommt er gar nicht bis hierher
+  (403, MFA-03). Ausnahme ist der Reset des zweiten Faktors.
+- **Reset des zweiten Faktors:** Er hat seine eigene Frage an den Schlüssel,
+  `POST /admin/users/{id}/reset-second-factor/options`. Zweck und Zielkonto stecken mit der Sitzung
+  in der Bindung der Challenge (`binding_hash`): Eine Berührung für etwas anderes setzt kein Konto
+  zurück, die Antwort für ein Konto gilt für kein zweites und für keine andere Änderung. `purpose`
+  bleibt `confirm`, deshalb braucht es keine Migration. Ein Wiederherstellungscode genügt nicht
+  (428, er bleibt unbenutzt). **Entscheidung:** Ein Admin ohne eigenen Schlüssel, etwa mit
+  `SECOND_FACTOR=optional`, setzt per API niemanden zurück (409), ohne RP-ID niemand (503). Dann
+  bleibt das Kommando im Container: Sonst genügte zum Abschalten des zweiten Faktors eines anderen
+  Kontos ein Passwort.
+- **Sperre:** Ein falsches Passwort, ein falscher Schlüssel oder Code zählt als Fehlversuch des
+  Kontos. Gesperrt (429) ist die Nutzerverwaltung aber erst nach fünf Fehlversuchen aus Sitzungen
+  (`login_event` ohne IP). Fehlversuche an der Anmeldung zählen hier nicht: Sonst nähme jeder, der
+  den Namen des Admins kennt, ihm mit fünf falschen Passwörtern auch die offene Verwaltung (S04).
+- **Kommandos im Container** fragen nichts ab. Wer dort hinkommt, verwaltet die NAS.
+- **Grenze (offen, Sicherheitsreview 19.12.2026):** Für das eigene Konto gilt weiter das Fenster aus
+  MFA-05. Wer Sitzung und Passwort eines Admins hat, legt in den zehn Minuten nach dessen Anmeldung
+  oder Bestätigung neue Codes oder einen eigenen Schlüssel an und bestätigt damit Änderungen hier
+  (den Reset nur mit einem Schlüssel). Ohne das Passwort geht es nicht. Schließen ließe es sich, wenn auch neue Codes, weitere Schlüssel
+  und das Entfernen jedes Mal Passwort und zweiten Faktor verlangen. Das entscheidet der User.
+
 ### Entfernen, umbenennen, Codes
 
 - **Umbenennen:** neue Zeile in `webauthn_credential_label`, ohne Bestätigung.
@@ -270,7 +308,7 @@ nicht 401: Das UI liest 401 als abgelaufene Sitzung.
 |---|---|
 | Ein Schlüssel verloren, ein zweiter da | Mit dem zweiten anmelden, den verlorenen entfernen. |
 | Alle Schlüssel weg, Codes da | Passwort, dann „Wiederherstellungscode verwenden“. Die Sitzung gilt als bestätigt (Methode `recovery_code`); das UI führt zu „Schlüssel entfernen, neuen registrieren, neue Codes“. |
-| Schlüssel und Codes weg | Ein Admin setzt im UI zurück (nicht am eigenen Konto). Hat die Person auch das Passwort vergessen, setzt er zusätzlich ein Einmal-Passwort. |
+| Schlüssel und Codes weg | Ein Admin setzt im UI zurück (nicht am eigenen Konto, nur mit seinem eigenen Schlüssel, sonst per Kommando). Hat die Person auch das Passwort vergessen, setzt er zusätzlich ein Einmal-Passwort. |
 | Der einzige Admin ist ausgesperrt | Kommando im Container: `docker compose exec web-api python -m va_web_api.admin reset-second-factor <name> --by <name> --yes`. Wer die NAS verwaltet, ist die letzte Instanz (NUT-03). |
 
 Kein Reset per Link in einer Mail: Das Postfach wäre sonst der schwächste Faktor.
@@ -352,8 +390,10 @@ an den dann aktuellen Kopf).
 | `PUT /api/v1/me/second-factor/keys/{key_id}` | umbenennen | angemeldet |
 | `POST /api/v1/me/second-factor/keys/{key_id}/revoke` | entfernen (frische Bestätigung; der letzte nur ohne Pflicht, sonst 409) | angemeldet |
 | `POST /api/v1/me/second-factor/recovery-codes` | neuen Satz speichern (frische Bestätigung, nur mit aktivem Schlüssel) | angemeldet |
-| `GET /api/v1/admin/users` | zusätzlich je Konto `second_factor`: Pflicht, Anzahl Schlüssel, Codes übrig, zuletzt benutzt | Admin |
-| `POST /api/v1/admin/users/{id}/reset-second-factor` | Reset (nicht am eigenen Konto, sonst 409 wie beim Einmal-Passwort) | Admin |
+| `GET /api/v1/admin/users` | zusätzlich je Konto `second_factor`: verfügbar (RP-ID), Pflicht, Einrichtung nötig, Anzahl Schlüssel, Codes übrig, zuletzt benutzt; leer, wenn das web-api den zweiten Faktor nicht kennt | Admin |
+| `POST /api/v1/admin/users/{id}/reset-second-factor` | Reset, 204 (nicht am eigenen Konto, sonst 409 wie beim Einmal-Passwort; unbekannt 404); nur mit eigenem Schlüssel des Admins (409) und dessen Antwort auf die Frage für dieses Konto (sonst 428), ohne RP-ID 503 | Admin, mit `confirmation` |
+| `POST /api/v1/admin/users/{id}/reset-second-factor/options` | Frage an den Schlüssel für genau diesen Reset (`challenge_id`, `public_key`), ändert nichts; eigenes Konto oder kein Schlüssel 409, unbekannt 404, zu viele 429, ohne RP-ID 503 | Admin |
+| `POST /api/v1/admin/users`, `…/{id}/disable`, `…/enable`, `…/unlock`, `…/reset-password` | wie bisher, dazu `confirmation` (MFA-16): ohne oder falsch 428, nach fünf Fehlversuchen in Sitzungen 429 | Admin, mit `confirmation` |
 
 - Fremder Schlüssel: 404. Keine RP-ID: 503 an allen neuen Endpunkten und beim Anmelden eines Kontos
   mit Schlüssel; nur `GET /me/second-factor` antwortet 200 mit `available: false`, damit das UI den
@@ -387,6 +427,8 @@ an den dann aktuellen Kopf).
   mit einer Erklärung.
 - **Nutzer** (`/admin/users`): Spalte „Zweiter Faktor“ (aus, Pflicht nicht eingerichtet, Anzahl
   Schlüssel und Codes), Aktion „Zweiten Faktor zurücksetzen“ mit Rückfrage, nicht am eigenen Konto.
+  Schon mit D11.3: Jede Änderung geht durch einen Dialog, der Passwort und zweiten Faktor abfragt
+  ([Ablauf](#bestätigung-in-der-nutzerverwaltung)).
 - `AuthStore` und Guards: `must_enroll_second_factor` behandelt wie `must_change_password` (Ziel
   `/account`, kein WebSocket).
 - Texte in `shared/auth/controls.ts`, Begriffe im Glossar („Sicherheitsschlüssel“, „Zweiter
@@ -533,7 +575,8 @@ wie immer ([Implementierungsplan](../implementierungsplan.md#der-zyklus-test--im
         Migration 0050)
   - [x] D11.2 Anmeldung in zwei Schritten, Schlüssel und Codes verwalten (API) 🔒 (298f429,
         18.12.2026)
-  - [ ] D11.3 Admin: Status und Reset im UI und per Kommando, Runbook 🔒
+  - [ ] D11.3 Admin: Status und Reset per API und Kommando, jede Änderung an Konten mit Passwort
+        und zweitem Faktor (API und UI), Runbook 🔒
   - [ ] D11.4 Oberfläche: zweiter Schritt, Konto, Nutzerverwaltung, E2E mit virtuellem Schlüssel
   - [ ] D11.5 Sicherheitsmeldungen per Mail (Soll, MFA-12)
   - [ ] D11.6 Abnahme mit echtem YubiKey (du, NAS oder lokal)
@@ -576,18 +619,36 @@ wie immer ([Implementierungsplan](../implementierungsplan.md#der-zyklus-test--im
 - **NAS:** `.env` um `UI_RP_ID` und `SECOND_FACTOR` ergänzen, sobald der zweite Faktor genutzt
   werden soll.
 
-**D11.3 Admin und Kommandos 🔒** (MFA-07, 08)
+**D11.3 Admin und Kommandos 🔒** (MFA-07, 08, 16)
 - **Test:** `GET /admin/users` mit Status, Reset (nicht am eigenen Konto, Sitzungen enden,
   Protokoll mit Admin), Kommandos `second-factor-status` und `reset-second-factor`.
 - **Implementierung:** `api/admin.py`, `va_web_api.admin`, Runbook (siehe
   [Rollout](#rollout-auf-der-nas)).
+  Umgesetzt: `SecondFactorFlows.second_factor_summary` (je Konto zwei Abfragen, es sind wenige
+  Konten), `Account.second_factor` im Service und als `AccountSecondFactor` in der API, der
+  Endpunkt in `api/admin.py` (trennt die WebSockets der beendeten Sitzungen) und die Kommandos in
+  `va_web_api.admin` (ohne Prüfer, also ohne fido2; Bezeichnungen nur mit druckbaren Zeichen,
+  `--by` darf nicht leer sein). Tests in `services/web-api/tests/test_second_factor_api.py`
+  (`TestAdmin`) und `tests/db/web_api/test_identity_cli.py`; Runbook unter
+  [Zweiter Faktor](../betrieb-synology.md#zweiter-faktor-seit-d11). Abweichungen vom Entwurf:
+  Der Stand nennt zusätzlich, ob der zweite Faktor verfügbar ist und ob das Konto ihn einrichten
+  muss; „zuletzt benutzt“ ist die jüngste Anmeldung oder Bestätigung mit einem aktiven Schlüssel.
+  Das Kommando braucht nur den Speicher, nicht die RP-ID (etwa nach einer geänderten RP-ID).
+  Nach der ersten Abnahme-Runde kam MFA-16 dazu (User, 19.12.2026):
+  `SecondFactorFlows.confirm_change`, `AdminConfirmation` in den Bodies der Nutzerverwaltung (im
+  Schema freiwillig, weil sich die API nur additiv ändert), `_confirmed` als erster Schritt jedes
+  schreibenden Endpunkts in `api/admin.py` (`test_authz.py` prüft alle), keine Migration. Im UI der
+  `ChangeDialog` (`admin/change-dialog.ts`) und aus D11.4 vorgezogen `shared/auth/webauthn.ts` mit
+  der Abfrage des Schlüssels. Mit der Abnahme am selben Tag kam die eigene Frage für den Reset
+  dazu (`SecondFactorFlows.reset_options`, `_reset_binding`, Tests `TestResetConfirmation`).
 - **Review:** `/code-review high`, `/security-review`.
 
 **D11.4 Oberfläche und E2E**
 - **Test:** Unit-Tests im Frontend, Playwright mit virtuellem Schlüssel, leere Konsole,
   Start-Bundle unter 500 kB.
-- **Implementierung:** `shared/auth/webauthn.ts`, `shared/auth/recovery-codes.ts` (CSV),
-  Anmeldeseite, Konto, Nutzerverwaltung,
+- **Implementierung:** `shared/auth/webauthn.ts` (Registrieren, die Abfrage gibt es seit D11.3),
+  `shared/auth/recovery-codes.ts` (CSV), Anmeldeseite, Konto, Nutzerverwaltung (für den Reset holt
+  der `ChangeDialog` die Frage aus `reset-second-factor/options` und bietet keinen Code an),
   `AuthStore` und Guards, Glossar, `frontend/e2e/second-factor.spec.ts` gegen `localhost`.
 - **Review:** `/code-review high`.
 
@@ -611,7 +672,9 @@ steht.
 
 Alle neun am 17.12.2026 entschieden: Pflicht für Admins, ein Schlüssel genügt, sonst die
 Empfehlungen. Sie stehen so in ADR-0015 und in den Abschnitten oben. Am 18.12.2026 dazu: Die zehn
-Codes bekommt der Nutzer als CSV-Datei zum Speichern ([Codes](#entfernen-umbenennen-codes)).
+Codes bekommt der Nutzer als CSV-Datei zum Speichern ([Codes](#entfernen-umbenennen-codes)). Am
+19.12.2026: Jede Änderung in der Nutzerverwaltung verlangt jedes Mal Passwort und zweiten Faktor des
+Admins ([MFA-16](#bestätigung-in-der-nutzerverwaltung)).
 
 | Nr. | Frage | Entscheidung |
 |---|---|---|

@@ -766,3 +766,466 @@ class TestExport:
         for secret in ("credential_id", "public_key", "code_hash", "challenge"):
             assert secret not in flat
         assert "YubiKey blau" in flat
+
+
+def _accounts(client) -> dict[str, dict]:
+    response = client.get("/api/v1/admin/users")
+    assert response.status_code == 200, response.text
+    return {account["username"]: account for account in response.json()}
+
+
+ONE_TIME = "Einmal-Wolke-Rhein-42"
+CHANGES = ("create", "disable", "enable", "unlock", "reset-password", "reset-second-factor")
+
+
+def _change(client, name: str, user_id: int, confirmation: dict | None):
+    """Eine Aenderung in der Nutzerverwaltung, mit oder ohne Bestaetigung (MFA-16)."""
+    body: dict = {} if confirmation is None else {"confirmation": confirmation}
+    if name in ("create", "reset-password"):
+        body["one_time_password"] = ONE_TIME
+    if name == "create":
+        body["username"] = "lena"
+    path = "" if name == "create" else f"/{user_id}/{name}"
+    return client.post(f"/api/v1/admin/users{path}", json=body, headers=H)
+
+
+def _reset_options(client, user_id: int):
+    return client.post(
+        f"/api/v1/admin/users/{user_id}/reset-second-factor/options", json={}, headers=H
+    )
+
+
+def _signed(client, key, *, password: str = PASSWORD, reset_of: int | None = None) -> dict:
+    """Passwort und eine frische Antwort des Schluessels, fuer genau eine Aenderung. Der Reset hat
+    seine eigene Frage, gebunden an das Konto ``reset_of``."""
+    options = (
+        client.post("/api/v1/me/second-factor/confirm/options", json={}, headers=H)
+        if reset_of is None
+        else _reset_options(client, reset_of)
+    )
+    assert options.status_code == 200, options.text
+    body = options.json()
+    return {
+        "password": password,
+        "challenge_id": body["challenge_id"],
+        "credential": key.get(body["public_key"]),
+    }
+
+
+def _signed_for(client, key, change: str, user_id: int, *, password: str = PASSWORD) -> dict:
+    reset_of = user_id if change == "reset-second-factor" else None
+    return _signed(client, key, password=password, reset_of=reset_of)
+
+
+def _reset(client, user_id: int, key: SoftAuthenticator):
+    return _change(client, "reset-second-factor", user_id, _signed(client, key, reset_of=user_id))
+
+
+class TestAdmin:
+    """D11.3 (MFA-07, MFA-08): Admins sehen den Stand je Konto und setzen zurueck."""
+
+    @pytest.fixture
+    def anna_key(self, clients):
+        """anna mit einem Schluessel und zehn Codes, in eigener Sitzung."""
+        anna = clients()
+        assert _login(anna, "anna").status_code == 204
+        key = _key()
+        assert _register(anna, key).status_code == 201
+        assert _set_codes(anna, _codes()).status_code == 204
+        return anna, key
+
+    @pytest.fixture
+    def admin(self, client) -> TestClient:
+        assert _login(client).status_code == 204
+        return client
+
+    @pytest.fixture
+    def dennis_key(self, admin) -> SoftAuthenticator:
+        """dennis mit einem Schluessel: Nur so setzt er andere zurueck."""
+        key = _key()
+        assert _register(admin, key).status_code == 201
+        return key
+
+    def test_the_list_shows_the_state_per_account(self, admin, anna_key):
+        accounts = _accounts(admin)
+        assert accounts["anna"]["second_factor"] == {
+            "available": True,
+            "required": False,
+            "must_enroll": False,
+            "keys": 1,
+            "recovery_codes_left": 10,
+            "last_used_at": None,
+        }
+        assert accounts["dennis"]["second_factor"]["keys"] == 0
+        assert accounts["dennis"]["second_factor"]["recovery_codes_left"] == 0
+
+    def test_last_used_follows_the_login(self, admin, anna_key, clients, clock):
+        _anna, key = anna_key
+        clock.now += timedelta(hours=1)
+        assert _with_key(clients(), key, username="anna").status_code == 204
+        used = _accounts(admin)["anna"]["second_factor"]["last_used_at"]
+        assert datetime.fromisoformat(used) == clock.now
+
+    def test_a_new_account_shows_the_state_too(self, admin):
+        response = _change(admin, "create", 0, {"password": PASSWORD})
+        assert response.status_code == 201, response.text
+        state = response.json()["second_factor"]
+        assert (state["keys"], state["recovery_codes_left"]) == (0, 0)
+
+    def test_the_duty_shows_per_role(self, clock, clients):
+        store = MemoryIdentityStore()
+        service = _service(store, MemorySecondFactorStore(store), clock, mode="admins")
+        service.create_user("dennis", PASSWORD, role="admin")
+        service.create_user("lena", PASSWORD, role="admin")
+        service.create_user("anna", PASSWORD)
+        client = clients(service)
+        _login(client)
+        assert _register(client, _key()).status_code == 201
+        accounts = _accounts(client)
+        assert accounts["dennis"]["second_factor"]["must_enroll"] is False
+        assert accounts["lena"]["second_factor"]["required"] is True
+        assert accounts["lena"]["second_factor"]["must_enroll"] is True
+        assert accounts["anna"]["second_factor"]["required"] is False
+
+    def test_reset_ends_keys_codes_and_sessions(self, admin, dennis_key, anna_key, clients, second):
+        anna, _key_before = anna_key
+        anna_id = _accounts(admin)["anna"]["id"]
+        assert _reset(admin, anna_id, dennis_key).status_code == 204
+        assert anna.get("/api/v1/me").status_code == 401
+        state = _accounts(admin)["anna"]["second_factor"]
+        assert (state["keys"], state["recovery_codes_left"]) == (0, 0)
+        fresh = clients()
+        assert _login(fresh, "anna").status_code == 204  # wieder nur mit Passwort
+        event = second.events(anna_id)[0]
+        dennis_id = _accounts(admin)["dennis"]["id"]
+        assert (event.action, event.via, event.actor_user_id) == ("reset", "admin", dennis_id)
+        assert admin.get("/api/v1/me").status_code == 200  # die eigene Sitzung bleibt
+
+    def test_reset_closes_the_websockets(self, admin, dennis_key, anna_key):
+        closed: list[str] = []
+        admin.app.state.broadcaster = type(  # type: ignore[attr-defined]
+            "Spy", (), {"close_session": lambda _self, session: closed.append(session)}
+        )()
+        anna_id = _accounts(admin)["anna"]["id"]
+        assert _reset(admin, anna_id, dennis_key).status_code == 204
+        assert len(closed) == 1
+
+    def test_not_on_the_own_account(self, admin, dennis_key):
+        dennis_id = _accounts(admin)["dennis"]["id"]
+        response = _reset_options(admin, dennis_id)
+        assert response.status_code == 409
+        assert "eigene Konto" in response.json()["detail"]
+        # Auch mit einer Antwort auf eine andere Frage nicht
+        answer = _change(admin, "reset-second-factor", dennis_id, _signed(admin, dennis_key))
+        assert answer.status_code == 428
+        assert _accounts(admin)["dennis"]["second_factor"]["keys"] == 1
+
+    def test_an_unknown_account(self, admin, dennis_key):
+        assert _reset_options(admin, 4711).status_code == 404
+
+    def test_an_account_without_key_is_fine(self, admin, dennis_key):
+        anna_id = _accounts(admin)["anna"]["id"]
+        assert _reset(admin, anna_id, dennis_key).status_code == 204
+
+    def test_without_rp_id_the_list_says_off_and_reset_is_only_the_command(self, clock, clients):
+        """Ohne RP-ID kann der Admin sich nicht bestaetigen: Es bleibt das Kommando."""
+        store = MemoryIdentityStore()
+        service = _service(store, MemorySecondFactorStore(store), clock, verifier=None)
+        service.create_user("dennis", PASSWORD, role="admin")
+        service.create_user("anna", PASSWORD)
+        client = clients(service)
+        _login(client)
+        accounts = _accounts(client)
+        assert accounts["anna"]["second_factor"]["available"] is False
+        anna_id = accounts["anna"]["id"]
+        assert _reset_options(client, anna_id).status_code == 503
+        response = _change(client, "reset-second-factor", anna_id, {"password": PASSWORD})
+        assert response.status_code == 503
+        service.reset_second_factor(None, anna_id, by="dennis")  # das Kommando geht weiter
+
+    def test_without_store_no_state_and_503(self, clock, clients):
+        store = MemoryIdentityStore()
+        service = IdentityService(store, hasher=PasswordHasher(n=2**10), clock=clock)
+        service.create_user("dennis", PASSWORD, role="admin")
+        service.create_user("anna", PASSWORD)
+        client = clients(service)
+        _login(client)
+        accounts = _accounts(client)
+        assert accounts["anna"]["second_factor"] is None
+        response = _change(
+            client, "reset-second-factor", accounts["anna"]["id"], {"password": PASSWORD}
+        )
+        assert response.status_code == 503
+
+
+class TestAdminConfirmation:
+    """MFA-16 (19.12.2026): Jede Aenderung in der Nutzerverwaltung verlangt jedes Mal Passwort und
+    zweiten Faktor des Admins; eine fruehere Bestaetigung zaehlt nicht."""
+
+    @pytest.fixture
+    def admin(self, client) -> TestClient:
+        assert _login(client).status_code == 204
+        return client
+
+    @pytest.fixture
+    def key(self, admin) -> SoftAuthenticator:
+        key = _key()
+        assert _register(admin, key).status_code == 201
+        return key
+
+    @pytest.fixture
+    def anna_id(self, store, identity) -> int:
+        return store.find_user("anna").id
+
+    @staticmethod
+    def _untouched(store, anna_id: int) -> bool:
+        anna = store.get_user(anna_id)
+        return (
+            store.find_user("lena") is None
+            and anna.active
+            and not anna.must_change
+            and "unlocked" not in _reasons(store)
+        )
+
+    @pytest.mark.parametrize("change", CHANGES)
+    def test_nothing_happens_without_confirmation(self, admin, key, anna_id, store, change):
+        before = len(_reasons(store))
+        response = _change(admin, change, anna_id, None)
+        assert response.status_code == 428
+        assert "Passwort" in response.json()["detail"]
+        assert self._untouched(store, anna_id)
+        assert len(_reasons(store)) == before  # kein Fehlversuch
+
+    @pytest.mark.parametrize("change", CHANGES)
+    def test_the_password_alone_is_not_enough_with_a_key(self, admin, key, anna_id, store, change):
+        """Auch nicht kurz nach dem Registrieren oder Bestaetigen: Das Fenster von MFA-05 gilt
+        hier nicht."""
+        assert admin.get("/api/v1/me/second-factor").json()["confirmed_until"] is not None
+        before = len(_reasons(store))
+        response = _change(admin, change, anna_id, {"password": PASSWORD})
+        assert response.status_code == 428
+        assert self._untouched(store, anna_id)
+        assert len(_reasons(store)) == before
+
+    @pytest.mark.parametrize("change", CHANGES)
+    def test_password_and_key(self, admin, key, anna_id, change):
+        response = _change(admin, change, anna_id, _signed_for(admin, key, change, anna_id))
+        assert response.status_code == (201 if change == "create" else 204), response.text
+
+    @pytest.mark.parametrize("change", CHANGES)
+    def test_a_wrong_password_with_the_right_key(self, admin, key, anna_id, store, change):
+        wrong = "Falsch-Falsch-Falsch-1"
+        confirmation = _signed_for(admin, key, change, anna_id, password=wrong)
+        response = _change(admin, change, anna_id, confirmation)
+        assert response.status_code == 428
+        assert "Passwort" in response.json()["detail"]
+        assert self._untouched(store, anna_id)
+        assert _reasons(store)[-1] == "wrong_password"
+
+    @pytest.mark.parametrize("change", [c for c in CHANGES if c != "reset-second-factor"])
+    def test_without_own_key_the_password_is_enough(self, admin, anna_id, change):
+        """Ohne eigenen Schluessel gibt es keinen zweiten Faktor; mit Pflicht kommt ein solcher
+        Admin gar nicht erst hierher (403)."""
+        response = _change(admin, change, anna_id, {"password": PASSWORD})
+        assert response.status_code == (201 if change == "create" else 204), response.text
+
+    def test_only_an_admin_with_a_key_resets_the_second_factor(self, admin, anna_id, second):
+        """Ohne eigenen Schluessel bleibt nur das Kommando im Container."""
+        options = _reset_options(admin, anna_id)
+        assert options.status_code == 409
+        assert "eigenen" in options.json()["detail"]
+        response = _change(admin, "reset-second-factor", anna_id, {"password": PASSWORD})
+        assert response.status_code == 409
+        assert "eigenen" in response.json()["detail"]
+        assert second.events(anna_id) == []
+
+    def test_a_recovery_code_works_once(self, admin, key, anna_id, store):
+        codes = _codes()
+        assert _set_codes(admin, codes).status_code == 204
+        confirmation = {"password": PASSWORD, "recovery_code": codes[0]}
+        assert _change(admin, "disable", anna_id, confirmation).status_code == 204
+        assert admin.get("/api/v1/me/second-factor").json()["recovery_codes_left"] == 9
+        assert _change(admin, "enable", anna_id, confirmation).status_code == 428
+        assert not store.get_user(anna_id).active
+        assert _reasons(store)[-1] == "wrong_recovery_code"
+
+    def test_an_answer_is_good_for_one_change(self, admin, key, anna_id, store):
+        confirmation = _signed(admin, key)
+        assert _change(admin, "disable", anna_id, confirmation).status_code == 204
+        assert _change(admin, "enable", anna_id, confirmation).status_code == 428
+        assert not store.get_user(anna_id).active
+
+    def test_an_answer_from_another_session_does_not_count(
+        self, admin, key, anna_id, clients, store
+    ):
+        other = clients()
+        assert _with_key(other, key).status_code == 204
+        assert _change(other, "disable", anna_id, _signed(admin, key)).status_code == 428
+        assert store.get_user(anna_id).active
+
+    def test_the_key_of_someone_else_does_not_count(self, admin, key, anna_id, store):
+        confirmation = _signed(admin, _key())
+        assert _change(admin, "disable", anna_id, confirmation).status_code == 428
+        assert store.get_user(anna_id).active
+        assert _reasons(store)[-1] == "wrong_second_factor"
+
+    def test_an_old_question_does_not_count(self, admin, key, anna_id, clock, store):
+        confirmation = _signed(admin, key)
+        clock.now += timedelta(minutes=6)
+        assert _change(admin, "disable", anna_id, confirmation).status_code == 428
+        assert store.get_user(anna_id).active
+
+    def test_a_change_opens_no_window_for_the_own_keys(self, admin, key, anna_id, clock):
+        clock.now += timedelta(minutes=11)  # die Bestaetigung vom Registrieren ist vorbei
+        assert _change(admin, "disable", anna_id, _signed(admin, key)).status_code == 204
+        assert admin.get("/api/v1/me/second-factor").json()["confirmed_until"] is None
+
+    def test_five_wrong_answers_lock_the_changes(self, admin, key, anna_id, store):
+        wrong = {"password": "Falsch-Falsch-Falsch-1", "recovery_code": "AAAA-AAAA-AAAA-AAAA"}
+        for _ in range(5):
+            assert _change(admin, "disable", anna_id, wrong).status_code == 428
+        response = _change(admin, "disable", anna_id, _signed(admin, key))
+        assert response.status_code == 429
+        assert int(response.headers["Retry-After"]) > 0
+        assert store.get_user(anna_id).active
+
+    def test_a_stranger_cannot_lock_the_user_management(self, admin, key, clients, store):
+        """S04: Wer den Namen des Admins kennt, sperrt seine Anmeldung, aber nicht die Verwaltung
+        in seiner offenen Sitzung; dort hebt er die Sperre auf, auch am eigenen Konto."""
+        stranger = clients()
+        for _ in range(5):
+            assert _login(stranger, password="Falsch-Falsch-Falsch-1").status_code == 401
+        assert _login(stranger).status_code == 429
+        dennis = store.find_user("dennis").id
+        assert _change(admin, "unlock", dennis, _signed(admin, key)).status_code == 204
+        assert _reasons(store)[-1] == "unlocked"
+
+    def test_unlocking_needs_a_free_confirmation_count(self, admin, key, store):
+        """Wer in der Sitzung selbst fuenfmal falsch lag, hebt seine Sperre nicht selbst auf."""
+        dennis = store.find_user("dennis").id
+        for _ in range(5):
+            _change(admin, "unlock", dennis, {"password": "x", "recovery_code": "AAAA"})
+        assert _change(admin, "unlock", dennis, _signed(admin, key)).status_code == 429
+
+    def test_without_rp_id_an_admin_with_key_changes_nothing(
+        self, admin, key, anna_id, identity, monkeypatch
+    ):
+        """MFA-09: nie ohne zweiten Faktor weiter."""
+        monkeypatch.setattr(identity, "_verifier", None)
+        response = _change(admin, "disable", anna_id, {"password": PASSWORD})
+        assert response.status_code == 503
+
+    @pytest.mark.parametrize(
+        "confirmation",
+        [
+            {"password": PASSWORD, "recovery_code": "AAAA", "credential": {"id": "AAAA"}},
+            {"password": PASSWORD, "credential": {"id": "AAAA"}},
+            {"password": ""},
+            {"recovery_code": "Geheim-Code"},
+        ],
+    )
+    def test_an_impossible_confirmation_echoes_nothing(self, admin, anna_id, confirmation):
+        response = _change(admin, "disable", anna_id, confirmation)
+        assert response.status_code == 422
+        assert PASSWORD not in response.text
+        assert "Geheim" not in response.text
+
+    def test_nothing_secret_in_the_log(self, admin, key, anna_id, caplog):
+        codes = _codes()
+        _set_codes(admin, codes)
+        with caplog.at_level(logging.DEBUG):
+            _change(admin, "disable", anna_id, {"password": PASSWORD, "recovery_code": codes[0]})
+            _change(admin, "enable", anna_id, {"password": "Falsch-1", "recovery_code": codes[1]})
+        for secret in (PASSWORD, "Falsch-1", codes[0], codes[1]):
+            assert secret not in caplog.text
+
+
+class TestResetConfirmation:
+    """Der Reset eines anderen Kontos (MFA-07, MFA-16): nur mit dem eigenen Schluessel, ueber eine
+    eigene Frage, die an das Zielkonto gebunden ist."""
+
+    @pytest.fixture
+    def admin(self, client) -> TestClient:
+        assert _login(client).status_code == 204
+        return client
+
+    @pytest.fixture
+    def key(self, admin) -> SoftAuthenticator:
+        key = _key()
+        assert _register(admin, key).status_code == 201
+        return key
+
+    @pytest.fixture
+    def anna_id(self, clients, store) -> int:
+        anna = clients()
+        assert _login(anna, "anna").status_code == 204
+        assert _register(anna, _key()).status_code == 201
+        return store.find_user("anna").id
+
+    @pytest.fixture
+    def lena_id(self, identity, store) -> int:
+        identity.create_user("lena", PASSWORD)
+        return store.find_user("lena").id
+
+    def test_the_general_question_does_not_count(self, admin, key, anna_id, second):
+        """Eine Beruehrung fuer etwas anderes setzt kein Konto zurueck."""
+        response = _change(admin, "reset-second-factor", anna_id, _signed(admin, key))
+        assert response.status_code == 428
+        assert len(second.keys(anna_id)) == 1
+
+    def test_the_answer_counts_only_for_this_account(self, admin, key, anna_id, lena_id, second):
+        confirmation = _signed(admin, key, reset_of=lena_id)
+        response = _change(admin, "reset-second-factor", anna_id, confirmation)
+        assert response.status_code == 428
+        assert len(second.keys(anna_id)) == 1
+        # Die Frage ist dadurch nicht verbraucht: Sie gilt weiter fuer lena
+        assert _change(admin, "reset-second-factor", lena_id, confirmation).status_code == 204
+
+    def test_the_answer_counts_for_nothing_else(self, admin, key, anna_id, store):
+        confirmation = _signed(admin, key, reset_of=anna_id)
+        assert _change(admin, "disable", anna_id, confirmation).status_code == 428
+        assert store.get_user(anna_id).active
+        fresh = admin.post(
+            "/api/v1/me/second-factor/confirm",
+            json={k: confirmation[k] for k in ("challenge_id", "credential")},
+            headers=H,
+        )
+        assert fresh.status_code == 400
+
+    def test_the_answer_counts_once(self, admin, key, anna_id, second):
+        confirmation = _signed(admin, key, reset_of=anna_id)
+        assert _change(admin, "reset-second-factor", anna_id, confirmation).status_code == 204
+        assert _change(admin, "reset-second-factor", anna_id, confirmation).status_code == 428
+        assert [e.action for e in second.events(anna_id)].count("reset") == 1
+
+    def test_another_session_does_not_count(self, admin, key, anna_id, clients, second):
+        other = clients()
+        assert _with_key(other, key).status_code == 204
+        confirmation = _signed(admin, key, reset_of=anna_id)
+        assert _change(other, "reset-second-factor", anna_id, confirmation).status_code == 428
+        assert len(second.keys(anna_id)) == 1
+
+    def test_an_old_question_does_not_count(self, admin, key, anna_id, clock, second):
+        confirmation = _signed(admin, key, reset_of=anna_id)
+        clock.now += timedelta(minutes=6)
+        response = _change(admin, "reset-second-factor", anna_id, confirmation)
+        assert response.status_code == 428
+        assert len(second.keys(anna_id)) == 1
+
+    def test_a_recovery_code_is_not_enough(self, admin, key, anna_id, second, store):
+        """Nur der Schluessel; der Code bleibt unbenutzt und zaehlt nicht als Fehlversuch."""
+        codes = _codes()
+        assert _set_codes(admin, codes).status_code == 204
+        before = len(_reasons(store))
+        confirmation = {"password": PASSWORD, "recovery_code": codes[0]}
+        response = _change(admin, "reset-second-factor", anna_id, confirmation)
+        assert response.status_code == 428
+        assert "Sicherheitsschlüssel" in response.json()["detail"]
+        assert len(second.keys(anna_id)) == 1
+        assert admin.get("/api/v1/me/second-factor").json()["recovery_codes_left"] == 10
+        assert len(_reasons(store)) == before
+
+    def test_the_questions_share_the_limit(self, admin, key, anna_id):
+        statuses = [_reset_options(admin, anna_id).status_code for _ in range(21)]
+        assert statuses[0] == 200
+        assert statuses[-1] == 429

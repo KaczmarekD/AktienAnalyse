@@ -71,6 +71,16 @@
             "title": "Role",
             "type": "string"
           },
+          "second_factor": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AccountSecondFactor"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "username": {
             "title": "Username",
             "type": "string"
@@ -87,6 +97,72 @@
           "created_at"
         ],
         "title": "Account",
+        "type": "object"
+      },
+      "AccountChange": {
+        "additionalProperties": false,
+        "description": "Eine Aenderung in der Nutzerverwaltung. ``confirmation`` ist im Schema freiwillig (die API\naendert sich nur additiv), ohne sie antwortet der Server mit 428.",
+        "properties": {
+          "confirmation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminConfirmation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "title": "AccountChange",
+        "type": "object"
+      },
+      "AccountSecondFactor": {
+        "additionalProperties": false,
+        "description": "Der zweite Faktor eines Kontos in der Nutzerverwaltung (D11.3, MFA-08): nur Zahlen, keine\nSchluessel. Zuruecksetzen mit ``POST …/reset-second-factor``.",
+        "properties": {
+          "available": {
+            "title": "Available",
+            "type": "boolean"
+          },
+          "keys": {
+            "title": "Keys",
+            "type": "integer"
+          },
+          "last_used_at": {
+            "anyOf": [
+              {
+                "format": "date-time",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Last Used At"
+          },
+          "must_enroll": {
+            "title": "Must Enroll",
+            "type": "boolean"
+          },
+          "recovery_codes_left": {
+            "title": "Recovery Codes Left",
+            "type": "integer"
+          },
+          "required": {
+            "title": "Required",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "available",
+          "required",
+          "must_enroll",
+          "keys",
+          "recovery_codes_left",
+          "last_used_at"
+        ],
+        "title": "AccountSecondFactor",
         "type": "object"
       },
       "ActivateProfileVersion": {
@@ -145,6 +221,57 @@
           "version"
         ],
         "title": "ActiveProfileRef",
+        "type": "object"
+      },
+      "AdminConfirmation": {
+        "additionalProperties": false,
+        "description": "Passwort und zweiter Faktor des angemeldeten Admins fuer genau eine Aenderung (MFA-16). Den\nSchluessel fragt ``POST /me/second-factor/confirm/options``; statt seiner Antwort geht ein\nWiederherstellungscode. Ohne eigenen Schluessel genuegt das Passwort. Das Zuruecksetzen des\nzweiten Faktors nimmt nur den Schluessel mit der Frage aus ``reset-second-factor/options``.",
+        "properties": {
+          "challenge_id": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Challenge Id"
+          },
+          "credential": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AuthenticationResponseJSON"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "password": {
+            "maxLength": 1024,
+            "minLength": 1,
+            "title": "Password",
+            "type": "string"
+          },
+          "recovery_code": {
+            "anyOf": [
+              {
+                "maxLength": 64,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Recovery Code"
+          }
+        },
+        "required": [
+          "password"
+        ],
+        "title": "AdminConfirmation",
         "type": "object"
       },
       "Allocation": {
@@ -4391,6 +4518,16 @@
         "additionalProperties": false,
         "description": "Neues Konto mit Einmal-Passwort, das der Nutzer bei der ersten Anmeldung ersetzt.",
         "properties": {
+          "confirmation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminConfirmation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "display_name": {
             "anyOf": [
               {
@@ -4630,6 +4767,16 @@
         "additionalProperties": false,
         "description": "Neues Einmal-Passwort; alle Sitzungen des Kontos enden.",
         "properties": {
+          "confirmation": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/AdminConfirmation"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "one_time_password": {
             "maxLength": 1024,
             "minLength": 1,
@@ -8777,8 +8924,14 @@
             },
             "description": "Validation Error"
           },
+          "428": {
+            "description": "Passwort oder zweiter Faktor des Admins fehlt oder stimmt nicht"
+          },
+          "429": {
+            "description": "Zu viele Fehlversuche in den Sitzungen des Admins"
+          },
           "503": {
-            "description": "Anmeldung nicht eingerichtet (ohne Identitaets-Datenbank)"
+            "description": "Zweiter Faktor nicht eingerichtet"
           }
         },
         "summary": "Create User",
@@ -8802,6 +8955,15 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountChange"
+              }
+            }
+          }
+        },
         "responses": {
           "204": {
             "description": "Successful Response"
@@ -8828,8 +8990,14 @@
             },
             "description": "Validation Error"
           },
+          "428": {
+            "description": "Passwort oder zweiter Faktor des Admins fehlt oder stimmt nicht"
+          },
+          "429": {
+            "description": "Zu viele Fehlversuche in den Sitzungen des Admins"
+          },
           "503": {
-            "description": "Anmeldung nicht eingerichtet (ohne Identitaets-Datenbank)"
+            "description": "Zweiter Faktor nicht eingerichtet"
           }
         },
         "summary": "Disable User",
@@ -8853,6 +9021,15 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountChange"
+              }
+            }
+          }
+        },
         "responses": {
           "204": {
             "description": "Successful Response"
@@ -8879,8 +9056,14 @@
             },
             "description": "Validation Error"
           },
+          "428": {
+            "description": "Passwort oder zweiter Faktor des Admins fehlt oder stimmt nicht"
+          },
+          "429": {
+            "description": "Zu viele Fehlversuche in den Sitzungen des Admins"
+          },
           "503": {
-            "description": "Anmeldung nicht eingerichtet (ohne Identitaets-Datenbank)"
+            "description": "Zweiter Faktor nicht eingerichtet"
           }
         },
         "summary": "Enable User",
@@ -8943,11 +9126,144 @@
             },
             "description": "Validation Error"
           },
+          "428": {
+            "description": "Passwort oder zweiter Faktor des Admins fehlt oder stimmt nicht"
+          },
+          "429": {
+            "description": "Zu viele Fehlversuche in den Sitzungen des Admins"
+          },
           "503": {
-            "description": "Anmeldung nicht eingerichtet (ohne Identitaets-Datenbank)"
+            "description": "Zweiter Faktor nicht eingerichtet"
           }
         },
         "summary": "Reset Password",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/users/{user_id}/reset-second-factor": {
+      "post": {
+        "description": "Widerruft alle Schluessel und Wiederherstellungscodes des Kontos (MFA-07); alle seine\nSitzungen enden, danach meldet es sich nur mit dem Passwort an. Das Protokoll nennt den Admin.\nNie am eigenen Konto und nur mit dem eigenen Schluessel auf die Frage von\n``reset-second-factor/options`` (MFA-16); ohne Schluessel oder RP-ID bleibt das Kommando im\nContainer.",
+        "operationId": "reset_second_factor",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountChange"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nicht angemeldet"
+          },
+          "403": {
+            "description": "Nur fuer Admins"
+          },
+          "404": {
+            "description": "Konto unbekannt"
+          },
+          "409": {
+            "description": "Nicht am eigenen Konto, oder der Admin hat keinen Schluessel"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "428": {
+            "description": "Passwort oder zweiter Faktor des Admins fehlt oder stimmt nicht"
+          },
+          "429": {
+            "description": "Zu viele Fehlversuche in den Sitzungen des Admins"
+          },
+          "503": {
+            "description": "Zweiter Faktor nicht eingerichtet"
+          }
+        },
+        "summary": "Reset Second Factor",
+        "tags": [
+          "admin"
+        ]
+      }
+    },
+    "/api/v1/admin/users/{user_id}/reset-second-factor/options": {
+      "post": {
+        "description": "Frage an den Schluessel des Admins fuer das Zuruecksetzen genau dieses Kontos; aendert\nnichts. Die Antwort gehoert in ``confirmation`` von ``reset-second-factor``.",
+        "operationId": "reset_second_factor_options",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "user_id",
+            "required": true,
+            "schema": {
+              "title": "User Id",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuthenticationChallenge"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "description": "Nicht angemeldet"
+          },
+          "403": {
+            "description": "Nur fuer Admins"
+          },
+          "404": {
+            "description": "Konto unbekannt"
+          },
+          "409": {
+            "description": "Nicht am eigenen Konto, oder der Admin hat keinen Schluessel"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "429": {
+            "description": "Zu viele Anfragen"
+          },
+          "503": {
+            "description": "Zweiter Faktor nicht eingerichtet"
+          }
+        },
+        "summary": "Reset Second Factor Options",
         "tags": [
           "admin"
         ]
@@ -8968,6 +9284,15 @@
             }
           }
         ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AccountChange"
+              }
+            }
+          }
+        },
         "responses": {
           "204": {
             "description": "Successful Response"
@@ -8991,8 +9316,14 @@
             },
             "description": "Validation Error"
           },
+          "428": {
+            "description": "Passwort oder zweiter Faktor des Admins fehlt oder stimmt nicht"
+          },
+          "429": {
+            "description": "Zu viele Fehlversuche in den Sitzungen des Admins"
+          },
           "503": {
-            "description": "Anmeldung nicht eingerichtet (ohne Identitaets-Datenbank)"
+            "description": "Zweiter Faktor nicht eingerichtet"
           }
         },
         "summary": "Unlock User",

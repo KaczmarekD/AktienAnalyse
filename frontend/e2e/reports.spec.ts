@@ -57,7 +57,14 @@ async function userWithMail(admin: APIRequestContext, api: APIRequestContext, em
   const oneTime = 'Einmal-Kiefer-Wolke-Rhein-42';
   const password = 'Berichte-Nutzer-Birke-Main-77';
   const created = await admin.post('/api/v1/admin/users', {
-    data: { username, one_time_password: oneTime, role: 'user', email },
+    data: {
+      username,
+      one_time_password: oneTime,
+      role: 'user',
+      email,
+      // MFA-16: Der Admin des E2E-Stacks hat keinen Schlüssel, sein Passwort genügt
+      confirmation: { password: process.env['E2E_PASSWORD'] },
+    },
   });
   expect(created.status(), 'Konto anlegen').toBe(201);
   expect(

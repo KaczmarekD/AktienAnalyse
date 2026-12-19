@@ -119,6 +119,11 @@ class IdentityStore(Protocol):
         seit dem letzten Erfolg von dort."""
         ...
 
+    def count_session_failures(self, *, username: str, since: datetime, now: datetime) -> int:
+        """Davon je Konto nur die aus einer Sitzung (MFA-16): Passwort oder zweiter Faktor am
+        eigenen Konto und in der Nutzerverwaltung. Sie stehen ohne IP, Anmeldungen mit."""
+        ...
+
     def failure_times(self, *, username: str, since: datetime, now: datetime) -> list[datetime]:
         """Die Zeitpunkte der Fehlversuche je Konto, die ``count_failures`` zaehlt (S04)."""
         ...

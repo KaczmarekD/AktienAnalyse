@@ -227,6 +227,39 @@ class TestFailures:
             username="dennis", since=T0 + timedelta(minutes=4), now=T0 + timedelta(minutes=5)
         ) == [T0 + timedelta(minutes=4)]
 
+    def test_session_failures_count_without_the_login_attempts(self, store):
+        """MFA-16: Fehlversuche aus einer Sitzung stehen ohne IP; Anmeldeversuche Fremder sperren
+        die Nutzerverwaltung nicht. Erfolg und Aufheben zaehlen wie bei der Anmeldung."""
+        rows = [
+            (0, None, "wrong_password"),  # vor dem Aufheben
+            (1, None, "unlocked"),
+            (2, "10.0.0.66", "wrong_password"),
+            (3, None, "wrong_password"),
+            (4, None, "wrong_second_factor"),
+            (5, None, "wrong_recovery_code"),
+            (6, None, "locked"),
+        ]
+        for minute, ip, reason in rows:
+            store.record_login(
+                username="dennis",
+                user_id=1,
+                ip=ip,
+                ok=False,
+                reason=reason,
+                at=T0 + timedelta(minutes=minute),
+            )
+        store.record_login(
+            username="anna", user_id=2, ip=None, ok=False, reason="wrong_password", at=T0
+        )
+        now = T0 + timedelta(minutes=7)
+        assert store.count_session_failures(username="dennis", since=T0, now=now) == 3
+        later = T0 + timedelta(minutes=4)
+        assert store.count_session_failures(username="dennis", since=later, now=now) == 2
+        store.record_login(
+            username="dennis", user_id=1, ip="10.0.0.1", ok=True, reason="ok", at=now
+        )
+        assert store.count_session_failures(username="dennis", since=T0, now=now) == 0
+
     def test_rejections_during_a_lock_do_not_count(self, store):
         store.record_login(
             username="dennis", user_id=None, ip="10.0.0.1", ok=False, reason="locked", at=T0

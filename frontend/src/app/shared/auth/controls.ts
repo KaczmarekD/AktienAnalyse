@@ -59,7 +59,6 @@ export const ACCOUNT_CONTROLS = {
   'users.mustChange': 'Das Konto hat sein Einmal-Passwort noch nicht durch ein eigenes ersetzt.',
   'users.locked':
     'Nach 5 falschen Passwörtern kann sich das Konto 15 Minuten lang nicht anmelden, von keinem Gerät. Offene Sitzungen bleiben.',
-  'users.busy': 'Gerade läuft eine Änderung an einem Konto. Gleich geht es wieder.',
   'users.unlock': (name: string) =>
     `Hebt die Sperre von ${name} auf: ${name} kann sich gleich wieder anmelden. Die Adresse, von der die falschen Passwörter kamen, bleibt bis zum Ende der Frist gesperrt.`,
   'users.disable': (name: string) =>
@@ -69,9 +68,18 @@ export const ACCOUNT_CONTROLS = {
     `Setzt ein neues Einmal-Passwort für ${name}. Alle Sitzungen von ${name} enden.`,
   'users.own': 'Das eigene Konto änderst du unter „Konto“.',
   'users.copy': 'Kopiert das Einmal-Passwort in die Zwischenablage.',
+  'change.unknown': 'Erst muss feststehen, ob dein Konto einen Sicherheitsschlüssel hat.',
+  'change.empty': 'Erst dein Passwort eingeben.',
+  'change.emptyCode': 'Erst dein Passwort und einen Wiederherstellungscode eingeben.',
+  'change.useKey': 'Bestätigt mit dem Sicherheitsschlüssel statt mit einem Code.',
+  'change.useCode':
+    'Bestätigt mit einem Wiederherstellungscode statt mit dem Schlüssel. Der Code ist danach verbraucht.',
   'confirm.cancel': 'Schließt die Frage, ohne etwas zu ändern.',
   'confirm.account': 'Zu deinem Konto mit der neuen Mail-Adresse.',
   'confirm.login': 'Zur Anmeldung.',
   'confirm.disable': (name: string) => `Deaktiviert ${name} jetzt.`,
+  'confirm.enable': (name: string) => `Aktiviert ${name} jetzt.`,
+  'confirm.unlock': (name: string) => `Hebt die Sperre von ${name} jetzt auf.`,
+  'confirm.create': (name: string) => `Legt ${name} jetzt an.`,
   'confirm.reset': (name: string) => `Setzt das neue Einmal-Passwort für ${name} jetzt.`,
 } satisfies Record<string, AccountText>;

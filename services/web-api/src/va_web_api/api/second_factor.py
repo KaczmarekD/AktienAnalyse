@@ -51,10 +51,9 @@ from .auth import (
     MUST_CHANGE,
     SECOND_FACTOR_UNAVAILABLE,
     Identity,
+    Session,
     SessionUser,
-    Settings,
     disconnect,
-    session_hash,
     session_user,
 )
 from .deps import path_ids
@@ -86,20 +85,12 @@ CONFIRMED: dict[int | str, dict[str, Any]] = {
 }
 
 
-def _session(request: Request, settings: Settings) -> str:
-    found = session_hash(request, settings)
-    if found is None:  # session_user hat das Cookie schon geprueft
-        raise HTTPException(status_code=401, detail="Nicht angemeldet")
-    return found
-
-
 def _ready(user: SessionUser) -> User:
     if user.must_change_password:
         raise HTTPException(status_code=403, detail=MUST_CHANGE)
     return user
 
 
-Session = Annotated[str, Depends(_session)]
 Owner = Annotated[User, Depends(_ready)]
 
 

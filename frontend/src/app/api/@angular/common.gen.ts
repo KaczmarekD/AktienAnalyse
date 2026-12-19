@@ -145,6 +145,10 @@ import type {
   ReplaceRecoveryCodesResponse,
   ResetPasswordData,
   ResetPasswordResponse,
+  ResetSecondFactorData,
+  ResetSecondFactorOptionsData,
+  ResetSecondFactorOptionsResponse,
+  ResetSecondFactorResponse,
   RestoreDepotData,
   RestoreDepotResponse,
   ResumeReportSubscriptionData,
@@ -259,6 +263,41 @@ export const resetPasswordRequest = <ThrowOnError extends boolean = false>(
     responseStyle: 'data',
     method: 'POST',
     url: '/api/v1/admin/users/{user_id}/reset-password',
+    ...options,
+  });
+
+/**
+ * Reset Second Factor
+ *
+ * Widerruft alle Schluessel und Wiederherstellungscodes des Kontos (MFA-07); alle seine
+ * Sitzungen enden, danach meldet es sich nur mit dem Passwort an. Das Protokoll nennt den Admin.
+ * Nie am eigenen Konto und nur mit dem eigenen Schluessel auf die Frage von
+ * ``reset-second-factor/options`` (MFA-16); ohne Schluessel oder RP-ID bleibt das Kommando im
+ * Container.
+ */
+export const resetSecondFactorRequest = <ThrowOnError extends boolean = false>(
+  options: Options<ResetSecondFactorData, ThrowOnError>,
+): HttpRequest<ResetSecondFactorResponse> =>
+  (options?.client ?? client).requestOptions<ResetSecondFactorResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'POST',
+    url: '/api/v1/admin/users/{user_id}/reset-second-factor',
+    ...options,
+  });
+
+/**
+ * Reset Second Factor Options
+ *
+ * Frage an den Schluessel des Admins fuer das Zuruecksetzen genau dieses Kontos; aendert
+ * nichts. Die Antwort gehoert in ``confirmation`` von ``reset-second-factor``.
+ */
+export const resetSecondFactorOptionsRequest = <ThrowOnError extends boolean = false>(
+  options: Options<ResetSecondFactorOptionsData, ThrowOnError>,
+): HttpRequest<ResetSecondFactorOptionsResponse> =>
+  (options?.client ?? client).requestOptions<ResetSecondFactorOptionsResponse, ThrowOnError>({
+    responseStyle: 'data',
+    method: 'POST',
+    url: '/api/v1/admin/users/{user_id}/reset-second-factor/options',
     ...options,
   });
 
@@ -1633,6 +1672,37 @@ export const resetPasswordResource = <ThrowOnError extends boolean = false>(
   httpResource<ResetPasswordResponse>(() => {
     const opts = options ? options() : undefined;
     return opts ? resetPasswordRequest(opts) : undefined;
+  });
+
+/**
+ * Reset Second Factor
+ *
+ * Widerruft alle Schluessel und Wiederherstellungscodes des Kontos (MFA-07); alle seine
+ * Sitzungen enden, danach meldet es sich nur mit dem Passwort an. Das Protokoll nennt den Admin.
+ * Nie am eigenen Konto und nur mit dem eigenen Schluessel auf die Frage von
+ * ``reset-second-factor/options`` (MFA-16); ohne Schluessel oder RP-ID bleibt das Kommando im
+ * Container.
+ */
+export const resetSecondFactorResource = <ThrowOnError extends boolean = false>(
+  options: () => Options<ResetSecondFactorData, ThrowOnError> | undefined,
+) =>
+  httpResource<ResetSecondFactorResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? resetSecondFactorRequest(opts) : undefined;
+  });
+
+/**
+ * Reset Second Factor Options
+ *
+ * Frage an den Schluessel des Admins fuer das Zuruecksetzen genau dieses Kontos; aendert
+ * nichts. Die Antwort gehoert in ``confirmation`` von ``reset-second-factor``.
+ */
+export const resetSecondFactorOptionsResource = <ThrowOnError extends boolean = false>(
+  options: () => Options<ResetSecondFactorOptionsData, ThrowOnError> | undefined,
+) =>
+  httpResource<ResetSecondFactorOptionsResponse>(() => {
+    const opts = options ? options() : undefined;
+    return opts ? resetSecondFactorOptionsRequest(opts) : undefined;
   });
 
 /**

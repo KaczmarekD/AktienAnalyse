@@ -216,6 +216,12 @@ import type {
   ResetPasswordData,
   ResetPasswordErrors,
   ResetPasswordResponses,
+  ResetSecondFactorData,
+  ResetSecondFactorErrors,
+  ResetSecondFactorOptionsData,
+  ResetSecondFactorOptionsErrors,
+  ResetSecondFactorOptionsResponses,
+  ResetSecondFactorResponses,
   RestoreDepotData,
   RestoreDepotErrors,
   RestoreDepotResponses,
@@ -323,8 +329,10 @@ import {
   zDepotNewsPath,
   zDepotNewsQuery,
   zDepotNewsResponse,
+  zDisableUserBody,
   zDisableUserPath,
   zDisableUserResponse,
+  zEnableUserBody,
   zEnableUserPath,
   zEnableUserResponse,
   zEndConnectionPath,
@@ -418,6 +426,11 @@ import {
   zResetPasswordBody,
   zResetPasswordPath,
   zResetPasswordResponse,
+  zResetSecondFactorBody,
+  zResetSecondFactorOptionsPath,
+  zResetSecondFactorOptionsResponse,
+  zResetSecondFactorPath,
+  zResetSecondFactorResponse,
   zRestoreDepotPath,
   zRestoreDepotResponse,
   zResumeReportSubscriptionPath,
@@ -459,6 +472,7 @@ import {
   zStartSyncBody,
   zStartSyncPath,
   zStartSyncResponse,
+  zUnlockUserBody,
   zUnlockUserPath,
   zUnlockUserResponse,
   zUpdateDepotBody,
@@ -550,7 +564,7 @@ export const disableUser = <ThrowOnError extends boolean = false>(
     requestValidator: async (data) =>
       await z
         .object({
-          body: z.never().optional(),
+          body: zDisableUserBody.optional(),
           path: zDisableUserPath,
           query: z.never().optional(),
         })
@@ -558,6 +572,10 @@ export const disableUser = <ThrowOnError extends boolean = false>(
     responseValidator: async (data) => await zDisableUserResponse.parseAsync(data),
     url: '/api/v1/admin/users/{user_id}/disable',
     ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
   });
 
 /**
@@ -572,7 +590,7 @@ export const enableUser = <ThrowOnError extends boolean = false>(
     requestValidator: async (data) =>
       await z
         .object({
-          body: z.never().optional(),
+          body: zEnableUserBody.optional(),
           path: zEnableUserPath,
           query: z.never().optional(),
         })
@@ -580,6 +598,10 @@ export const enableUser = <ThrowOnError extends boolean = false>(
     responseValidator: async (data) => await zEnableUserResponse.parseAsync(data),
     url: '/api/v1/admin/users/{user_id}/enable',
     ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
   });
 
 /**
@@ -609,6 +631,67 @@ export const resetPassword = <ThrowOnError extends boolean = false>(
   });
 
 /**
+ * Reset Second Factor
+ *
+ * Widerruft alle Schluessel und Wiederherstellungscodes des Kontos (MFA-07); alle seine
+ * Sitzungen enden, danach meldet es sich nur mit dem Passwort an. Das Protokoll nennt den Admin.
+ * Nie am eigenen Konto und nur mit dem eigenen Schluessel auf die Frage von
+ * ``reset-second-factor/options`` (MFA-16); ohne Schluessel oder RP-ID bleibt das Kommando im
+ * Container.
+ */
+export const resetSecondFactor = <ThrowOnError extends boolean = false>(
+  options: Options<ResetSecondFactorData, ThrowOnError>,
+): RequestResult<ResetSecondFactorResponses, ResetSecondFactorErrors, ThrowOnError> =>
+  (options.client ?? client).post<
+    ResetSecondFactorResponses,
+    ResetSecondFactorErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: zResetSecondFactorBody.optional(),
+          path: zResetSecondFactorPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zResetSecondFactorResponse.parseAsync(data),
+    url: '/api/v1/admin/users/{user_id}/reset-second-factor',
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
+  });
+
+/**
+ * Reset Second Factor Options
+ *
+ * Frage an den Schluessel des Admins fuer das Zuruecksetzen genau dieses Kontos; aendert
+ * nichts. Die Antwort gehoert in ``confirmation`` von ``reset-second-factor``.
+ */
+export const resetSecondFactorOptions = <ThrowOnError extends boolean = false>(
+  options: Options<ResetSecondFactorOptionsData, ThrowOnError>,
+): RequestResult<ResetSecondFactorOptionsResponses, ResetSecondFactorOptionsErrors, ThrowOnError> =>
+  (options.client ?? client).post<
+    ResetSecondFactorOptionsResponses,
+    ResetSecondFactorOptionsErrors,
+    ThrowOnError
+  >({
+    requestValidator: async (data) =>
+      await z
+        .object({
+          body: z.never().optional(),
+          path: zResetSecondFactorOptionsPath,
+          query: z.never().optional(),
+        })
+        .parseAsync(data),
+    responseValidator: async (data) => await zResetSecondFactorOptionsResponse.parseAsync(data),
+    url: '/api/v1/admin/users/{user_id}/reset-second-factor/options',
+    ...options,
+  });
+
+/**
  * Unlock User
  *
  * Hebt die Sperre nach Fehlversuchen auf (S04), auch am eigenen Konto; die Sitzungen
@@ -621,7 +704,7 @@ export const unlockUser = <ThrowOnError extends boolean = false>(
     requestValidator: async (data) =>
       await z
         .object({
-          body: z.never().optional(),
+          body: zUnlockUserBody.optional(),
           path: zUnlockUserPath,
           query: z.never().optional(),
         })
@@ -629,6 +712,10 @@ export const unlockUser = <ThrowOnError extends boolean = false>(
     responseValidator: async (data) => await zUnlockUserResponse.parseAsync(data),
     url: '/api/v1/admin/users/{user_id}/unlock',
     ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...options.headers,
+    },
   });
 
 /**

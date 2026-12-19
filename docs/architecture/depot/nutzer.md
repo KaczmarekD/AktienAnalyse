@@ -76,6 +76,10 @@ Hub trennt die WebSocket-Verbindungen dieser Sitzung. Eine einzelne Sitzung been
 Fehlversuche des Kontos zählen ab dort neu wie nach einer erfolgreichen Anmeldung. Die Zählung je
 IP-Adresse ignoriert die Zeile.
 
+**Änderungen an Konten bestätigen (seit D11.3):** Jede schreibende Anfrage unter `/admin/users`
+trägt Passwort und zweiten Faktor des Admins, sonst antwortet der Server mit 428 und ändert nichts
+([zweiter-faktor.md](zweiter-faktor.md#bestätigung-in-der-nutzerverwaltung)).
+
 **Mail-Adresse bestätigen (NUT-10):** Das web-api legt ein Token an (24 h gültig, nur der Hash
 wird gespeichert) und meldet `priv.va.identity.email_confirmation.requested`. notification
 verschickt die Mail an die neue Adresse.

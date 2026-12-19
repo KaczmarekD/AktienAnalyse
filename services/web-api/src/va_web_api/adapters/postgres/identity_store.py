@@ -31,7 +31,7 @@ from .identity_models import (
 )
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Sequence
     from datetime import datetime
 
     from sqlalchemy import Engine, Row
@@ -92,7 +92,7 @@ SELECT
 
 _FAILURE_TIMES = f"""
 WITH last_user_ok AS ({_LAST_USER_OK})
-SELECT e.at FROM identity.login_event e, last_user_ok l
+SELECT e.at, e.ip FROM identity.login_event e, last_user_ok l
 WHERE e.username = :username AND NOT e.ok AND e.reason = ANY(:reasons)
   AND e.id > l.id AND e.at >= :since AND e.at <= :now
 ORDER BY e.id
@@ -359,9 +359,16 @@ class PostgresIdentityStore:
             ).one()
         return Failures(by_user=int(row.by_user), by_ip=int(row.by_ip))
 
+    def count_session_failures(self, *, username: str, since: datetime, now: datetime) -> int:
+        rows = self._user_failures(username=username, since=since, now=now)
+        return sum(row.ip is None for row in rows)
+
     def failure_times(self, *, username: str, since: datetime, now: datetime) -> list[datetime]:
+        return [row.at for row in self._user_failures(username=username, since=since, now=now)]
+
+    def _user_failures(self, *, username: str, since: datetime, now: datetime) -> Sequence[Any]:
         with self._engine.connect() as conn:
-            rows = conn.execute(
+            return conn.execute(
                 text(_FAILURE_TIMES),
                 {
                     "username": username,
@@ -371,7 +378,6 @@ class PostgresIdentityStore:
                     "unlocked": UNLOCKED,
                 },
             ).all()
-        return [row.at for row in rows]
 
     def create_session(
         self,

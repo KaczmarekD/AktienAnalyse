@@ -53,6 +53,8 @@ ADMIN_ONLY = {
     ("POST", "/api/v1/admin/users/{user_id}/enable"),
     ("POST", "/api/v1/admin/users/{user_id}/reset-password"),
     ("POST", "/api/v1/admin/users/{user_id}/unlock"),  # S04
+    ("POST", "/api/v1/admin/users/{user_id}/reset-second-factor"),  # D11.3
+    ("POST", "/api/v1/admin/users/{user_id}/reset-second-factor/options"),
 }
 # D1.4: auch im Uebergang nur mit echter Sitzung; mit Einmal-Passwort erlaubt (ausser /admin)
 OWN_ACCOUNT = "/api/v1/me"
@@ -170,6 +172,25 @@ def test_a_user_may_not_change_the_system(client, method, path):
     _login(client, "anna")
     response = client.request(method, _concrete(path), json={}, headers={"Origin": ORIGIN})
     assert response.status_code == 403
+
+
+@pytest.mark.parametrize(
+    "path", sorted(path for method, path in ADMIN_ONLY if method != "GET" and ADMIN in path)
+)
+def test_every_change_to_an_account_asks_for_a_confirmation(client, path):
+    """MFA-16: Passwort und zweiter Faktor des Admins bei jeder Aenderung; ein neuer Endpunkt der
+    Nutzerverwaltung faellt hier auf, wenn er sie vergisst."""
+    _login(client, "dennis")
+    one_time = {"one_time_password": "Einmal-Wolke-Rhein-42"}
+    body = {
+        "/api/v1/admin/users": {"username": "lena", **one_time},
+        "/api/v1/admin/users/{user_id}/reset-password": one_time,
+    }.get(path, {})
+    response = client.post(_concrete(path), json=body, headers={"Origin": ORIGIN})
+    # Dieser Aufbau kennt keinen zweiten Faktor: Ohne ihn setzt niemand einen zurueck, und die
+    # Frage dafuer (``/options``, aendert nichts) gibt es auch nicht
+    expected = 503 if "/reset-second-factor" in path else 428
+    assert response.status_code == expected, (path, response.text)
 
 
 def test_an_admin_may_start_a_run(client, runs):

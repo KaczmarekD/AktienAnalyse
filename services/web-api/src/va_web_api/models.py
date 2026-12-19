@@ -433,6 +433,18 @@ class SessionInfo(_Model):
     method: Literal["password", "webauthn", "recovery_code"] | None = None
 
 
+class AccountSecondFactor(_Model):
+    """Der zweite Faktor eines Kontos in der Nutzerverwaltung (D11.3, MFA-08): nur Zahlen, keine
+    Schluessel. Zuruecksetzen mit ``POST …/reset-second-factor``."""
+
+    available: bool  # RP-ID gesetzt, sonst ist der zweite Faktor aus
+    required: bool  # Pflicht fuer die Rolle des Kontos
+    must_enroll: bool  # Pflicht und noch kein Schluessel
+    keys: int  # aktive Schluessel
+    recovery_codes_left: int
+    last_used_at: datetime | None  # juengste Anmeldung oder Bestaetigung mit einem Schluessel
+
+
 class Account(_Model):
     """Ein Konto in der Nutzerverwaltung."""
 
@@ -446,22 +458,8 @@ class Account(_Model):
     created_at: datetime | None
     # S04: nach zu vielen Fehlversuchen gesperrt bis; aufheben mit ``POST …/unlock``
     locked_until: datetime | None = None
-
-
-class NewAccount(_Model):
-    """Neues Konto mit Einmal-Passwort, das der Nutzer bei der ersten Anmeldung ersetzt."""
-
-    username: str = Field(min_length=1, max_length=64)
-    role: Literal["admin", "user"] = "user"
-    display_name: str | None = Field(default=None, max_length=100)
-    email: str | None = Field(default=None, max_length=254)
-    one_time_password: str = Field(min_length=1, max_length=PASSWORD_MAX)
-
-
-class PasswordReset(_Model):
-    """Neues Einmal-Passwort; alle Sitzungen des Kontos enden."""
-
-    one_time_password: str = Field(min_length=1, max_length=PASSWORD_MAX)
+    # D11.3: Stand des zweiten Faktors; leer, wenn das web-api ihn nicht kennt
+    second_factor: AccountSecondFactor | None = None
 
 
 # D2.1: Wertpapiere ueber die ISIN (docs/architecture/depot/wertpapiere.md)
@@ -1419,6 +1417,51 @@ class SecondFactorConfirm(SecondFactorAnswer):
             msg = "challenge_id fehlt"
             raise ValueError(msg)
         return self
+
+
+class AdminConfirmation(_Model):
+    """Passwort und zweiter Faktor des angemeldeten Admins fuer genau eine Aenderung (MFA-16). Den
+    Schluessel fragt ``POST /me/second-factor/confirm/options``; statt seiner Antwort geht ein
+    Wiederherstellungscode. Ohne eigenen Schluessel genuegt das Passwort. Das Zuruecksetzen des
+    zweiten Faktors nimmt nur den Schluessel mit der Frage aus ``reset-second-factor/options``."""
+
+    password: str = Field(min_length=1, max_length=PASSWORD_MAX)
+    challenge_id: int | None = None
+    credential: AuthenticationResponseJSON | None = None
+    recovery_code: str | None = Field(default=None, min_length=1, max_length=64)
+
+    @model_validator(mode="after")
+    def _one_second_factor(self) -> AdminConfirmation:
+        if self.credential is not None and self.recovery_code is not None:
+            msg = "Hoechstens eins: credential oder recovery_code"
+            raise ValueError(msg)
+        if self.credential is not None and self.challenge_id is None:
+            msg = "challenge_id fehlt"
+            raise ValueError(msg)
+        return self
+
+
+class AccountChange(_Model):
+    """Eine Aenderung in der Nutzerverwaltung. ``confirmation`` ist im Schema freiwillig (die API
+    aendert sich nur additiv), ohne sie antwortet der Server mit 428."""
+
+    confirmation: AdminConfirmation | None = None
+
+
+class NewAccount(AccountChange):
+    """Neues Konto mit Einmal-Passwort, das der Nutzer bei der ersten Anmeldung ersetzt."""
+
+    username: str = Field(min_length=1, max_length=64)
+    role: Literal["admin", "user"] = "user"
+    display_name: str | None = Field(default=None, max_length=100)
+    email: str | None = Field(default=None, max_length=254)
+    one_time_password: str = Field(min_length=1, max_length=PASSWORD_MAX)
+
+
+class PasswordReset(AccountChange):
+    """Neues Einmal-Passwort; alle Sitzungen des Kontos enden."""
+
+    one_time_password: str = Field(min_length=1, max_length=PASSWORD_MAX)
 
 
 class SecondFactorConfirmation(_Model):

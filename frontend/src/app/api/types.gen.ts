@@ -42,10 +42,54 @@ export type Account = {
    * Role
    */
   role: 'admin' | 'user';
+  second_factor?: AccountSecondFactor | null;
   /**
    * Username
    */
   username: string;
+};
+
+/**
+ * AccountChange
+ *
+ * Eine Aenderung in der Nutzerverwaltung. ``confirmation`` ist im Schema freiwillig (die API
+ * aendert sich nur additiv), ohne sie antwortet der Server mit 428.
+ */
+export type AccountChange = {
+  confirmation?: AdminConfirmation | null;
+};
+
+/**
+ * AccountSecondFactor
+ *
+ * Der zweite Faktor eines Kontos in der Nutzerverwaltung (D11.3, MFA-08): nur Zahlen, keine
+ * Schluessel. Zuruecksetzen mit ``POST …/reset-second-factor``.
+ */
+export type AccountSecondFactor = {
+  /**
+   * Available
+   */
+  available: boolean;
+  /**
+   * Keys
+   */
+  keys: number;
+  /**
+   * Last Used At
+   */
+  last_used_at: string | null;
+  /**
+   * Must Enroll
+   */
+  must_enroll: boolean;
+  /**
+   * Recovery Codes Left
+   */
+  recovery_codes_left: number;
+  /**
+   * Required
+   */
+  required: boolean;
 };
 
 /**
@@ -88,6 +132,30 @@ export type ActiveProfileRef = {
    * Version
    */
   version: number;
+};
+
+/**
+ * AdminConfirmation
+ *
+ * Passwort und zweiter Faktor des angemeldeten Admins fuer genau eine Aenderung (MFA-16). Den
+ * Schluessel fragt ``POST /me/second-factor/confirm/options``; statt seiner Antwort geht ein
+ * Wiederherstellungscode. Ohne eigenen Schluessel genuegt das Passwort. Das Zuruecksetzen des
+ * zweiten Faktors nimmt nur den Schluessel mit der Frage aus ``reset-second-factor/options``.
+ */
+export type AdminConfirmation = {
+  /**
+   * Challenge Id
+   */
+  challenge_id?: number | null;
+  credential?: AuthenticationResponseJson | null;
+  /**
+   * Password
+   */
+  password: string;
+  /**
+   * Recovery Code
+   */
+  recovery_code?: string | null;
 };
 
 /**
@@ -2419,6 +2487,7 @@ export type MonthlyCloseV1 = {
  * Neues Konto mit Einmal-Passwort, das der Nutzer bei der ersten Anmeldung ersetzt.
  */
 export type NewAccount = {
+  confirmation?: AdminConfirmation | null;
   /**
    * Display Name
    */
@@ -2566,6 +2635,7 @@ export type PasswordChange = {
  * Neues Einmal-Passwort; alle Sitzungen des Kontos enden.
  */
 export type PasswordReset = {
+  confirmation?: AdminConfirmation | null;
   /**
    * One Time Password
    */
@@ -4713,7 +4783,15 @@ export type CreateUserErrors = {
    */
   422: HttpValidationError;
   /**
-   * Anmeldung nicht eingerichtet (ohne Identitaets-Datenbank)
+   * Passwort oder zweiter Faktor des Admins fehlt oder stimmt nicht
+   */
+  428: unknown;
+  /**
+   * Zu viele Fehlversuche in den Sitzungen des Admins
+   */
+  429: unknown;
+  /**
+   * Zweiter Faktor nicht eingerichtet
    */
   503: unknown;
 };
@@ -4730,7 +4808,7 @@ export type CreateUserResponses = {
 export type CreateUserResponse = CreateUserResponses[keyof CreateUserResponses];
 
 export type DisableUserData = {
-  body?: never;
+  body?: AccountChange;
   path: {
     /**
      * User Id
@@ -4763,7 +4841,15 @@ export type DisableUserErrors = {
    */
   422: HttpValidationError;
   /**
-   * Anmeldung nicht eingerichtet (ohne Identitaets-Datenbank)
+   * Passwort oder zweiter Faktor des Admins fehlt oder stimmt nicht
+   */
+  428: unknown;
+  /**
+   * Zu viele Fehlversuche in den Sitzungen des Admins
+   */
+  429: unknown;
+  /**
+   * Zweiter Faktor nicht eingerichtet
    */
   503: unknown;
 };
@@ -4780,7 +4866,7 @@ export type DisableUserResponses = {
 export type DisableUserResponse = DisableUserResponses[keyof DisableUserResponses];
 
 export type EnableUserData = {
-  body?: never;
+  body?: AccountChange;
   path: {
     /**
      * User Id
@@ -4813,7 +4899,15 @@ export type EnableUserErrors = {
    */
   422: HttpValidationError;
   /**
-   * Anmeldung nicht eingerichtet (ohne Identitaets-Datenbank)
+   * Passwort oder zweiter Faktor des Admins fehlt oder stimmt nicht
+   */
+  428: unknown;
+  /**
+   * Zu viele Fehlversuche in den Sitzungen des Admins
+   */
+  429: unknown;
+  /**
+   * Zweiter Faktor nicht eingerichtet
    */
   503: unknown;
 };
@@ -4867,7 +4961,15 @@ export type ResetPasswordErrors = {
    */
   422: HttpValidationError;
   /**
-   * Anmeldung nicht eingerichtet (ohne Identitaets-Datenbank)
+   * Passwort oder zweiter Faktor des Admins fehlt oder stimmt nicht
+   */
+  428: unknown;
+  /**
+   * Zu viele Fehlversuche in den Sitzungen des Admins
+   */
+  429: unknown;
+  /**
+   * Zweiter Faktor nicht eingerichtet
    */
   503: unknown;
 };
@@ -4883,8 +4985,123 @@ export type ResetPasswordResponses = {
 
 export type ResetPasswordResponse = ResetPasswordResponses[keyof ResetPasswordResponses];
 
-export type UnlockUserData = {
+export type ResetSecondFactorData = {
+  body?: AccountChange;
+  path: {
+    /**
+     * User Id
+     */
+    user_id: number;
+  };
+  query?: never;
+  url: '/api/v1/admin/users/{user_id}/reset-second-factor';
+};
+
+export type ResetSecondFactorErrors = {
+  /**
+   * Nicht angemeldet
+   */
+  401: unknown;
+  /**
+   * Nur fuer Admins
+   */
+  403: unknown;
+  /**
+   * Konto unbekannt
+   */
+  404: unknown;
+  /**
+   * Nicht am eigenen Konto, oder der Admin hat keinen Schluessel
+   */
+  409: unknown;
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+  /**
+   * Passwort oder zweiter Faktor des Admins fehlt oder stimmt nicht
+   */
+  428: unknown;
+  /**
+   * Zu viele Fehlversuche in den Sitzungen des Admins
+   */
+  429: unknown;
+  /**
+   * Zweiter Faktor nicht eingerichtet
+   */
+  503: unknown;
+};
+
+export type ResetSecondFactorError = ResetSecondFactorErrors[keyof ResetSecondFactorErrors];
+
+export type ResetSecondFactorResponses = {
+  /**
+   * Successful Response
+   */
+  204: void;
+};
+
+export type ResetSecondFactorResponse =
+  ResetSecondFactorResponses[keyof ResetSecondFactorResponses];
+
+export type ResetSecondFactorOptionsData = {
   body?: never;
+  path: {
+    /**
+     * User Id
+     */
+    user_id: number;
+  };
+  query?: never;
+  url: '/api/v1/admin/users/{user_id}/reset-second-factor/options';
+};
+
+export type ResetSecondFactorOptionsErrors = {
+  /**
+   * Nicht angemeldet
+   */
+  401: unknown;
+  /**
+   * Nur fuer Admins
+   */
+  403: unknown;
+  /**
+   * Konto unbekannt
+   */
+  404: unknown;
+  /**
+   * Nicht am eigenen Konto, oder der Admin hat keinen Schluessel
+   */
+  409: unknown;
+  /**
+   * Validation Error
+   */
+  422: HttpValidationError;
+  /**
+   * Zu viele Anfragen
+   */
+  429: unknown;
+  /**
+   * Zweiter Faktor nicht eingerichtet
+   */
+  503: unknown;
+};
+
+export type ResetSecondFactorOptionsError =
+  ResetSecondFactorOptionsErrors[keyof ResetSecondFactorOptionsErrors];
+
+export type ResetSecondFactorOptionsResponses = {
+  /**
+   * Successful Response
+   */
+  200: AuthenticationChallenge;
+};
+
+export type ResetSecondFactorOptionsResponse =
+  ResetSecondFactorOptionsResponses[keyof ResetSecondFactorOptionsResponses];
+
+export type UnlockUserData = {
+  body?: AccountChange;
   path: {
     /**
      * User Id
@@ -4913,7 +5130,15 @@ export type UnlockUserErrors = {
    */
   422: HttpValidationError;
   /**
-   * Anmeldung nicht eingerichtet (ohne Identitaets-Datenbank)
+   * Passwort oder zweiter Faktor des Admins fehlt oder stimmt nicht
+   */
+  428: unknown;
+  /**
+   * Zu viele Fehlversuche in den Sitzungen des Admins
+   */
+  429: unknown;
+  /**
+   * Zweiter Faktor nicht eingerichtet
    */
   503: unknown;
 };

@@ -27,6 +27,18 @@ der einzige Admin ausgesperrt hat (im UI geht das unter „Nutzer“), im Contai
     docker compose exec web-api python -m va_web_api.admin unlock-user dennis
 
 Exit-Code: 0 aufgehoben, 1 Konto unbekannt, 2 nicht eingerichtet.
+
+Seit D11.3 zeigt ``second-factor-status`` den zweiten Faktor eines Kontos (Pflicht, Schluessel mit
+Bezeichnung und Daten, Codes uebrig, nichts Geheimes), und ``reset-second-factor`` setzt ihn zurueck
+wie ein Admin im UI, auch am eigenen Konto: der Weg, wenn sich der einzige Admin ausgesperrt hat
+(MFA-07). Beides im Container des web-api::
+
+    docker compose exec web-api python -m va_web_api.admin second-factor-status dennis
+    docker compose exec web-api python -m va_web_api.admin reset-second-factor dennis \
+        --by dennis --yes
+
+Ohne ``--yes`` setzt es nichts zurueck. Exit-Code wie ``erase-user``: 0 erledigt, 1 Konto
+unbekannt, 2 nicht bestaetigt oder nicht eingerichtet.
 """
 
 from __future__ import annotations
@@ -37,7 +49,7 @@ import os
 import sys
 from collections.abc import Sequence
 from datetime import UTC, datetime
-from typing import TextIO
+from typing import TYPE_CHECKING, TextIO
 
 from pydantic import ValidationError
 
@@ -45,9 +57,13 @@ from va_platform.db import create_db_engine
 
 from .adapters.postgres.identity_erasure import UnknownAccount, erase_user
 from .adapters.postgres.identity_store import PostgresIdentityStore
+from .adapters.postgres.second_factor_store import PostgresSecondFactorStore
 from .identity.ports import UserExists
 from .identity.service import IdentityService, WeakPassword
 from .settings import WebApiSettings
+
+if TYPE_CHECKING:
+    from sqlalchemy.engine import Engine
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -71,6 +87,17 @@ def _parser() -> argparse.ArgumentParser:
     )
     unlock = commands.add_parser("unlock-user", help="Sperre nach Fehlversuchen aufheben (S04)")
     unlock.add_argument("username")
+    status = commands.add_parser(
+        "second-factor-status", help="zweiter Faktor eines Kontos: Pflicht, Schluessel, Codes"
+    )
+    status.add_argument("username")
+    reset = commands.add_parser(
+        "reset-second-factor",
+        help="alle Schluessel und Codes eines Kontos widerrufen, seine Sitzungen beenden (MFA-07)",
+    )
+    reset.add_argument("username")
+    reset.add_argument("--by", required=True, help="wer zuruecksetzt (fuer das Protokoll)")
+    reset.add_argument("--yes", action="store_true", help="bestaetigt den Reset")
     return parser
 
 
@@ -83,13 +110,20 @@ def _password(from_stdin: bool, stdin: TextIO) -> str | None:
     return first
 
 
-def _identity_url() -> str | None:
+def _settings() -> WebApiSettings | None:
+    """Die Einstellungen mit Datenbank fuer ``identity``, sonst ``None``."""
     try:
         settings = WebApiSettings()  # type: ignore[call-arg]
     except ValidationError:
         return None
-    url = settings.identity_database_url
-    return None if url is None else url.get_secret_value()
+    return None if settings.identity_database_url is None else settings
+
+
+def _identity_url() -> str | None:
+    settings = _settings()
+    if settings is None or settings.identity_database_url is None:
+        return None
+    return settings.identity_database_url.get_secret_value()
 
 
 def main(argv: Sequence[str] | None = None, *, stdin: TextIO = sys.stdin) -> int:
@@ -98,6 +132,10 @@ def main(argv: Sequence[str] | None = None, *, stdin: TextIO = sys.stdin) -> int
         return _erase(args)
     if args.command == "unlock-user":
         return _unlock(args)
+    if args.command == "second-factor-status":
+        return _second_factor_status(args)
+    if args.command == "reset-second-factor":
+        return _reset_second_factor(args)
     return _create(args, stdin)
 
 
@@ -121,6 +159,102 @@ def _unlock(args: argparse.Namespace) -> int:
     finally:
         engine.dispose()
     print(f"Sperre von {name} aufgehoben")
+    return 0
+
+
+def _printable(text: str) -> str:
+    """Nur druckbare Zeichen: Eine Bezeichnung kommt vom Nutzer und soll das Terminal nicht
+    steuern (C1-Steuerzeichen, Richtungswechsel)."""
+    return "".join(char if char.isprintable() else "?" for char in text)
+
+
+def _when(at: datetime | None) -> str:
+    return "nie" if at is None else at.astimezone(UTC).strftime("%Y-%m-%d %H:%M UTC")
+
+
+def _second_factor_service(
+    store: PostgresIdentityStore, engine: Engine, settings: WebApiSettings
+) -> IdentityService:
+    """Ohne Pruefer: Status und Reset brauchen keine Antwort eines Schluessels (und kein fido2)."""
+    return IdentityService(
+        store,
+        second_factor=PostgresSecondFactorStore(engine),
+        second_factor_policy=settings.second_factor_policy,
+    )
+
+
+def _second_factor_status(args: argparse.Namespace) -> int:
+    settings = _settings()
+    if settings is None or settings.identity_database_url is None:
+        print(NOT_CONFIGURED, file=sys.stderr)
+        return 2
+    name = args.username.strip().lower()
+    engine = create_db_engine(settings.identity_database_url.get_secret_value())
+    try:
+        store = PostgresIdentityStore(engine)
+        service = _second_factor_service(store, engine, settings)
+        record = store.find_user(name)
+        if record is None:
+            print(f"Den Benutzer {name} gibt es nicht", file=sys.stderr)
+            return 1
+        summary = service.second_factor_summary(record.id, record.role)
+        keys = service.active_keys(record.id)
+    finally:
+        engine.dispose()
+    assert summary is not None  # mit Speicher immer da
+    rp_id = settings.webauthn_rp_id
+    print(f"{record.username} (Rolle {record.role})")
+    print(
+        f"  Zweiter Faktor: an (RP-ID {rp_id})"
+        if rp_id
+        else "  Zweiter Faktor: aus (WEB_API_WEBAUTHN_RP_ID leer)"
+    )
+    duty = f"ja (WEB_API_SECOND_FACTOR={settings.second_factor})" if summary.required else "nein"
+    print(f"  Pflicht: {duty}" + (", Einrichtung noetig" if summary.must_enroll else ""))
+    print(f"  Schluessel: {summary.keys}")
+    for key in keys:
+        print(
+            f"    - {_printable(key.label)}: registriert {_when(key.created_at)}, "
+            f"zuletzt benutzt {_when(key.last_used_at)}"
+        )
+    print(f"  Wiederherstellungscodes uebrig: {summary.recovery_codes_left}")
+    return 0
+
+
+def _reset_second_factor(args: argparse.Namespace) -> int:
+    name = args.username.strip().lower()
+    by = args.by.strip().lower()
+    if not args.yes:
+        print(
+            f"Widerruft alle Sicherheitsschluessel und Wiederherstellungscodes von {name} und "
+            "beendet alle Sitzungen des Kontos; danach meldet es sich nur mit dem Passwort an "
+            "(mit Pflicht: Einrichtung noetig). Mit --yes bestaetigen.",
+            file=sys.stderr,
+        )
+        return 2
+    if not by:
+        print("--by braucht den Namen, der ins Protokoll kommt", file=sys.stderr)
+        return 2
+    settings = _settings()
+    if settings is None or settings.identity_database_url is None:
+        print(NOT_CONFIGURED, file=sys.stderr)
+        return 2
+    engine = create_db_engine(settings.identity_database_url.get_secret_value())
+    try:
+        store = PostgresIdentityStore(engine)
+        service = _second_factor_service(store, engine, settings)
+        record = store.find_user(name)
+        if record is None:
+            print(f"Den Benutzer {name} gibt es nicht", file=sys.stderr)
+            return 1
+        result = service.reset_second_factor(None, record.id, by=by)
+    finally:
+        engine.dispose()
+    codes = "widerrufen" if result.codes_revoked else "keine"
+    print(
+        f"Zweiter Faktor von {name} zurueckgesetzt: {result.keys_revoked} Schluessel, "
+        f"Codes {codes}, {len(result.sessions)} Sitzung(en) beendet"
+    )
     return 0
 
 

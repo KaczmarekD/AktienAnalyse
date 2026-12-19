@@ -9,7 +9,7 @@ import { MatDialog } from '@angular/material/dialog';
 import type { Account } from '../api/types.gen';
 import { USERNAME_RULE } from '../shared/auth/controls';
 import { apiTestingProviders, query, respond, text } from '../testing/api';
-import { ADMIN, provideAuthTesting } from '../testing/auth';
+import { ADMIN, provideAuthTesting, secondFactor } from '../testing/auth';
 import {
   abbreviationsWithoutExplanation,
   controlsWithoutTooltip,
@@ -84,13 +84,25 @@ function expectRequest(url: string, method: string): TestRequest {
   );
 }
 
+const PASSWORD = 'Kiefer-Wolke-Rhein-42';
+
+/** Der Dialog fragt bei jeder Änderung das Passwort des Admins ab (MFA-16); hier ohne Schlüssel. */
 async function confirmDialog(fixture: Fixture): Promise<void> {
-  const button = document.querySelector<HTMLButtonElement>(
-    'mat-dialog-container button[data-action="confirm"]',
-  );
-  expect(button).not.toBeNull();
-  button!.click();
   await settle(fixture);
+  expectRequest('/api/v1/me/second-factor', 'GET').flush(secondFactor());
+  await settle(fixture);
+  const input = document.querySelector<HTMLInputElement>('input[name="admin-password"]')!;
+  input.value = PASSWORD;
+  input.dispatchEvent(new Event('input'));
+  await settle(fixture);
+  document
+    .querySelector<HTMLButtonElement>('mat-dialog-container button[data-action="confirm"]')!
+    .click();
+  await settle(fixture);
+}
+
+function bodyOf(request: TestRequest): Record<string, unknown> {
+  return request.request.body as Record<string, unknown>;
 }
 
 describe('UsersPage', () => {
@@ -125,7 +137,7 @@ describe('UsersPage', () => {
     type(fixture, 'new-display-name', 'Lena');
     type(fixture, 'new-email', 'lena@example.com');
     query<HTMLButtonElement>(fixture, 'button[data-action="create"]')[0].click();
-    await settle(fixture);
+    await confirmDialog(fixture);
     const request = expectRequest(USERS, 'POST');
     const body = request.request.body as Record<string, string>;
     expect(body).toMatchObject({
@@ -133,6 +145,7 @@ describe('UsersPage', () => {
       role: 'user',
       display_name: 'Lena',
       email: 'lena@example.com',
+      confirmation: { password: PASSWORD },
     });
     expect(body['one_time_password']).toMatch(ONE_TIME);
     request.flush(account({ id: 4, username: 'lena', must_change_password: true }), {
@@ -152,7 +165,7 @@ describe('UsersPage', () => {
     const fixture = await render();
     type(fixture, 'new-username', 'anna');
     query<HTMLButtonElement>(fixture, 'button[data-action="create"]')[0].click();
-    await settle(fixture);
+    await confirmDialog(fixture);
     expectRequest(USERS, 'POST').flush(
       { detail: 'Den Benutzernamen gibt es schon.' },
       { status: 409, statusText: 'Conflict' },
@@ -206,7 +219,7 @@ describe('UsersPage', () => {
       const fixture = await render();
       type(fixture, 'new-username', 'lena');
       query<HTMLButtonElement>(fixture, 'button[data-action="create"]')[0].click();
-      await settle(fixture);
+      await confirmDialog(fixture);
       expectRequest(USERS, 'POST').flush(
         { detail: USERNAME_RULE },
         { status: 400, statusText: 'Bad Request' },
@@ -249,11 +262,10 @@ describe('UsersPage', () => {
     it('lifts the lock', async () => {
       const fixture = await renderLocked();
       action(fixture, 2, 'unlock').click();
-      await settle(fixture);
-      expectRequest(`${USERS}/2/unlock`, 'POST').flush(null, {
-        status: 204,
-        statusText: 'No Content',
-      });
+      await confirmDialog(fixture);
+      const request = expectRequest(`${USERS}/2/unlock`, 'POST');
+      expect(bodyOf(request)).toEqual({ confirmation: { password: PASSWORD } });
+      request.flush(null, { status: 204, statusText: 'No Content' });
       await settle(fixture);
       expect(query(fixture, '[role="status"]')[0]?.textContent).toContain(
         'Die Sperre von anna ist aufgehoben.',
@@ -285,10 +297,9 @@ describe('UsersPage', () => {
     await settle(fixture);
     expect(document.querySelector('mat-dialog-container')?.textContent).toContain('anna');
     await confirmDialog(fixture);
-    expectRequest('/api/v1/admin/users/2/disable', 'POST').flush(null, {
-      status: 204,
-      statusText: 'No Content',
-    });
+    const request = expectRequest('/api/v1/admin/users/2/disable', 'POST');
+    expect(bodyOf(request)).toEqual({ confirmation: { password: PASSWORD } });
+    request.flush(null, { status: 204, statusText: 'No Content' });
     await settle(fixture);
     await respond(fixture, USERS, ACCOUNTS);
     expect(query(fixture, '[role="status"]')[0]?.textContent).toContain('anna ist deaktiviert');
@@ -297,11 +308,10 @@ describe('UsersPage', () => {
   it('enables a disabled account', async () => {
     const fixture = await render();
     action(fixture, 3, 'enable').click();
-    await settle(fixture);
-    expectRequest('/api/v1/admin/users/3/enable', 'POST').flush(null, {
-      status: 204,
-      statusText: 'No Content',
-    });
+    await confirmDialog(fixture);
+    const request = expectRequest('/api/v1/admin/users/3/enable', 'POST');
+    expect(bodyOf(request)).toEqual({ confirmation: { password: PASSWORD } });
+    request.flush(null, { status: 204, statusText: 'No Content' });
     await settle(fixture);
     await respond(fixture, USERS, ACCOUNTS);
     expect(query(fixture, '[role="status"]')[0]?.textContent).toContain('ben ist wieder aktiv');
@@ -310,14 +320,34 @@ describe('UsersPage', () => {
   it('sets a new one-time password after asking and shows it once', async () => {
     const fixture = await render();
     action(fixture, 2, 'reset').click();
-    await settle(fixture);
     await confirmDialog(fixture);
     const request = expectRequest('/api/v1/admin/users/2/reset-password', 'POST');
-    const password = (request.request.body as Record<string, string>)['one_time_password'];
+    const password = bodyOf(request)['one_time_password'] as string;
     expect(password).toMatch(ONE_TIME);
+    expect(bodyOf(request)['confirmation']).toEqual({ password: PASSWORD });
     request.flush(null, { status: 204, statusText: 'No Content' });
     await settle(fixture);
     await respond(fixture, USERS, ACCOUNTS);
+    expect(text(fixture)).toContain(password);
+  });
+
+  it('keeps the one-time password when the next question is cancelled', async () => {
+    const fixture = await render();
+    action(fixture, 2, 'reset').click();
+    await confirmDialog(fixture);
+    const request = expectRequest('/api/v1/admin/users/2/reset-password', 'POST');
+    const password = bodyOf(request)['one_time_password'] as string;
+    request.flush(null, { status: 204, statusText: 'No Content' });
+    await settle(fixture);
+    await respond(fixture, USERS, ACCOUNTS);
+    action(fixture, 3, 'enable').click();
+    await settle(fixture);
+    expectRequest('/api/v1/me/second-factor', 'GET').flush(secondFactor());
+    await settle(fixture);
+    document
+      .querySelector<HTMLButtonElement>('mat-dialog-container button[data-action="cancel"]')!
+      .click();
+    await settle(fixture);
     expect(text(fixture)).toContain(password);
   });
 

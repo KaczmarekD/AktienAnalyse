@@ -3,7 +3,7 @@ import { computed, signal } from '@angular/core';
 import { TestBed } from '@angular/core/testing';
 import { Router } from '@angular/router';
 
-import type { Me } from '../api/types.gen';
+import type { Me, SecondFactorState } from '../api/types.gen';
 import { AuthStore } from '../shared/auth/auth.store';
 
 export function me(values: Partial<Me> = {}): Me {
@@ -20,6 +20,25 @@ export function me(values: Partial<Me> = {}): Me {
 }
 
 export const ADMIN = me({ id: 1, username: 'dennis', role: 'admin', display_name: 'Dennis' });
+
+/** Antwort von GET /me/second-factor (D11.2): eingerichtet, so viele Schlüssel und Codes. */
+export function secondFactor(keys = 0, codes = 0): SecondFactorState {
+  return {
+    available: true,
+    required: false,
+    must_enroll: false,
+    keys: Array.from({ length: keys }, (_, i) => ({
+      id: i + 1,
+      label: `YubiKey ${i + 1}`,
+      created_at: '2026-12-19T10:00:00Z',
+      last_used_at: null,
+      transports: ['usb'],
+    })),
+    recovery_codes_left: codes,
+    confirmed_until: null,
+    events: [],
+  };
+}
 
 /** Was eine Seite vom AuthStore sieht; refresh, signedOut, logout und leave zählen ihre Aufrufe. */
 export class FakeAuthStore {

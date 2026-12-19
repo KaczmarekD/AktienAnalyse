@@ -1,7 +1,8 @@
 <app-page-header>Nutzer</app-page-header>
 <p class="intro">
   Konten für die Anmeldung. Ein neues Konto bekommt ein Einmal-Passwort, das sein Nutzer bei der
-  ersten Anmeldung ersetzt. Konten werden nie gelöscht, nur deaktiviert.
+  ersten Anmeldung ersetzt. Konten werden nie gelöscht, nur deaktiviert. Jede Änderung bestätigst du
+  mit deinem Passwort und deinem zweiten Faktor.
 </p>
 <app-notice [notice]="notice()" />
 
@@ -119,13 +120,11 @@
                     type="button"
                     data-action="disable"
                     disabledInteractive
-                    [disabled]="isSelf(account) || busy()"
+                    [disabled]="isSelf(account)"
                     [matTooltip]="
                       isSelf(account)
                         ? controls['users.own']
-                        : busy()
-                          ? busyTip
-                          : controls['users.disable'](account.username)
+                        : controls['users.disable'](account.username)
                     "
                     (click)="disable(account)"
                   >
@@ -137,9 +136,7 @@
                     class="toggle"
                     type="button"
                     data-action="enable"
-                    disabledInteractive
-                    [disabled]="busy()"
-                    [matTooltip]="busy() ? busyTip : controls['users.enable'](account.username)"
+                    [matTooltip]="controls['users.enable'](account.username)"
                     (click)="enable(account)"
                   >
                     Aktivieren
@@ -150,13 +147,11 @@
                   type="button"
                   data-action="reset"
                   disabledInteractive
-                  [disabled]="isSelf(account) || busy()"
+                  [disabled]="isSelf(account)"
                   [matTooltip]="
                     isSelf(account)
                       ? controls['users.own']
-                      : busy()
-                        ? busyTip
-                        : controls['users.reset'](account.username)
+                      : controls['users.reset'](account.username)
                   "
                   (click)="reset(account)"
                 >
@@ -167,11 +162,7 @@
                     matButton
                     type="button"
                     data-action="unlock"
-                    disabledInteractive
-                    [disabled]="busy()"
-                    [matTooltip]="
-                      busy() ? controls['users.busy'] : controls['users.unlock'](account.username)
-                    "
+                    [matTooltip]="controls['users.unlock'](account.username)"
                     (click)="unlock(account)"
                   >
                     Sperre aufheben
@@ -259,7 +250,7 @@
       [disabled]="!canCreate()"
       [matTooltip]="canCreate() ? controls['users.create'] : createBlocked()"
     >
-      {{ busy() ? 'Legt an …' : 'Konto anlegen' }}
+      Konto anlegen
     </button>
   </form>
 </app-section>

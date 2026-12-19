@@ -56,7 +56,12 @@ from .domain import (
 )
 from .ports import IdentityStore, SessionRecord, UserRecord
 from .second_factor import SecondFactorPolicy
-from .second_factor_service import LoginPending, SecondFactorFlows, SecondFactorUnavailable
+from .second_factor_service import (
+    LoginPending,
+    SecondFactorFlows,
+    SecondFactorSummary,
+    SecondFactorUnavailable,
+)
 
 if TYPE_CHECKING:
     from .second_factor_ports import SecondFactorStore, WebAuthnVerifier
@@ -162,9 +167,16 @@ class Account:
     must_change_password: bool
     created_at: datetime | None
     locked_until: datetime | None = None  # S04: nach zu vielen Fehlversuchen gesperrt bis
+    second_factor: SecondFactorSummary | None = None  # D11.3: ohne Speicher des zweiten Faktors
 
     @classmethod
-    def of(cls, record: UserRecord, *, locked_until: datetime | None = None) -> Account:
+    def of(
+        cls,
+        record: UserRecord,
+        *,
+        locked_until: datetime | None = None,
+        second_factor: SecondFactorSummary | None = None,
+    ) -> Account:
         return cls(
             record.id,
             record.username,
@@ -175,6 +187,7 @@ class Account:
             record.must_change,
             record.created_at,
             locked_until,
+            second_factor,
         )
 
 
@@ -297,6 +310,16 @@ class IdentityService(SecondFactorFlows):
         )
         if self.lockout.is_locked(failures):
             self._log(name, None, ip, "locked", now)
+            raise LoginLocked(int(self.lockout.window.total_seconds()))
+
+    def _ensure_session_not_locked(self, name: str, now: datetime) -> None:
+        """Wie ``_ensure_not_locked``, zaehlt aber nur Fehlversuche aus Sitzungen des Kontos
+        (MFA-16): Anmeldeversuche Fremder sperren die Nutzerverwaltung nicht."""
+        count = self._store.count_session_failures(
+            username=name, since=self.lockout.since(now), now=now
+        )
+        if count >= self.lockout.max_failures:
+            self._log(name, None, None, "locked", now)
             raise LoginLocked(int(self.lockout.window.total_seconds()))
 
     def login(
@@ -427,6 +450,11 @@ class IdentityService(SecondFactorFlows):
         """Das aktuelle Passwort eines angemeldeten Kontos; falsch zaehlt als Fehlversuch, nur
         fuer das Konto. Wirft ``LoginLocked`` oder ``WrongPassword``."""
         self._ensure_not_locked(user.username, None, now)
+        self._check_password(user, password, now)
+
+    def _check_password(self, user: User, password: str, now: datetime) -> None:
+        """Ohne Sperre, die prueft der Aufrufer. Wirft ``WrongPassword`` (als Fehlversuch
+        protokolliert)."""
         record = self._store.get_user(user.id)
         if (
             record is None
@@ -564,7 +592,11 @@ class IdentityService(SecondFactorFlows):
     def accounts(self) -> list[Account]:
         now = self.now()
         return [
-            Account.of(record, locked_until=self._locked_until(record.username, now))
+            Account.of(
+                record,
+                locked_until=self._locked_until(record.username, now),
+                second_factor=self.second_factor_summary(record.id, record.role),
+            )
             for record in self._store.list_users()
         ]
 
@@ -657,7 +689,7 @@ class IdentityService(SecondFactorFlows):
         record = self._store.get_user(user_id)
         if record is None:
             raise UnknownUser(user_id)
-        return Account.of(record)
+        return Account.of(record, second_factor=self.second_factor_summary(record.id, record.role))
 
     def _log(
         self, name: str, user_id: int | None, ip: str | None, reason: str, at: datetime

@@ -12,6 +12,8 @@ Sitzungen bleiben dort.
   selbst zaehlt.
 - **Registrieren:** der erste Schluessel mit dem Passwort, jeder weitere mit frischer Bestaetigung.
   Mit dem ersten enden alle anderen Sitzungen (MFA-13).
+- **Nutzerverwaltung** (MFA-16): Jede Aenderung bringt Passwort und zweiten Faktor des Admins mit
+  (``confirm_change``), jedes Mal neu; die frische Bestaetigung zaehlt dort nicht.
 - **Fehlversuche** im zweiten Schritt zaehlen fuer die Sperre wie ein falsches Passwort (MFA-06),
   bei der Bestaetigung nur fuer das Konto (wie beim Passwort aendern).
 - **Zaehler** (MFA-11): Ein Zaehler, der nicht waechst, lehnt ab und widerruft den Schluessel, aber
@@ -25,7 +27,7 @@ from __future__ import annotations
 
 import hmac
 import logging
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any, NoReturn
 
 from .domain import new_session_token, token_hash
@@ -88,6 +90,10 @@ class NeedsConfirmation(Exception):
     """Die Aenderung braucht eine frische Bestaetigung in dieser Sitzung (MFA-05, 428)."""
 
 
+class KeyAnswerRequired(NeedsConfirmation):
+    """Hier zaehlt nur der Schluessel, kein Wiederherstellungscode (Reset eines Kontos, MFA-16)."""
+
+
 class ChallengeInvalid(Exception):
     """Die Challenge gehoert nicht zu dieser Sitzung, ist abgelaufen oder schon benutzt."""
 
@@ -131,6 +137,21 @@ class ChallengeOptions:
 
 
 @dataclass(frozen=True)
+class ChangeConfirmation:
+    """Womit ein Admin eine Aenderung in der Nutzerverwaltung bestaetigt (MFA-16). Nichts davon
+    erscheint in ``repr``."""
+
+    password: str = field(repr=False)
+    challenge_id: int | None = None
+    credential: Mapping[str, Any] | None = field(default=None, repr=False)
+    recovery_code: str | None = field(default=None, repr=False)
+
+    @property
+    def has_second_factor(self) -> bool:
+        return self.credential is not None or self.recovery_code is not None
+
+
+@dataclass(frozen=True)
 class SecondFactorStatus:
     available: bool  # RP-ID gesetzt
     required: bool  # Pflicht fuer dieses Konto
@@ -139,6 +160,19 @@ class SecondFactorStatus:
     recovery_codes_left: int
     confirmed_until: datetime | None  # frische Bestaetigung dieser Sitzung
     events: list[SecondFactorEventRecord]
+
+
+@dataclass(frozen=True)
+class SecondFactorSummary:
+    """Der Stand eines Kontos fuer Admins (D11.3, MFA-08): nur Zahlen und Zeitpunkte, ohne
+    Schluessel, Bezeichnungen und Hashes."""
+
+    available: bool  # RP-ID gesetzt
+    required: bool  # Pflicht fuer die Rolle des Kontos
+    must_enroll: bool  # Pflicht und noch kein Schluessel
+    keys: int  # aktive Schluessel
+    recovery_codes_left: int
+    last_used_at: datetime | None  # juengste Anmeldung oder Bestaetigung mit einem Schluessel
 
 
 @dataclass(frozen=True)
@@ -173,6 +207,8 @@ class SecondFactorFlows:
             self, name: str, user_id: int | None, ip: str | None, reason: str, at: datetime
         ) -> None: ...
         def _require_password(self, user: User, password: str, now: datetime) -> None: ...
+        def _ensure_session_not_locked(self, name: str, now: datetime) -> None: ...
+        def _check_password(self, user: User, password: str, now: datetime) -> None: ...
         def _other(self, admin: User, user_id: int) -> UserRecord: ...
         def _open_session(
             self,
@@ -198,6 +234,26 @@ class SecondFactorFlows:
 
     def active_keys(self, user_id: int) -> list[WebAuthnKey]:
         return [] if self._second is None else self._second.keys(user_id)
+
+    def second_factor_summary(self, user_id: int, role: str) -> SecondFactorSummary | None:
+        """Der Stand fuer die Nutzerverwaltung und ``second-factor-status``; ``None`` ohne Speicher
+        des zweiten Faktors. Je Konto zwei Abfragen: Es sind wenige Konten (wie die Sperre in
+        ``accounts``)."""
+        second = self._second
+        if second is None:
+            return None
+        keys = second.keys(user_id)
+        required = self.second_factor_policy.required(role)
+        return SecondFactorSummary(
+            available=self.second_factor_available,
+            required=required,
+            must_enroll=required and not keys,
+            keys=len(keys),
+            recovery_codes_left=second.recovery_codes_left(user_id),
+            last_used_at=max(
+                (key.last_used_at for key in keys if key.last_used_at is not None), default=None
+            ),
+        )
 
     def must_enroll(self, role: str, user_id: int) -> bool:
         """„Einrichtung noetig“ (MFA-03): Pflicht fuer die Rolle und kein aktiver Schluessel."""
@@ -462,6 +518,27 @@ class SecondFactorFlows:
     def confirm_options(self, user: User, *, session: str) -> ChallengeOptions:
         """Optionen fuer die frische Bestaetigung (MFA-05). Wirft ``NoActiveKey``,
         ``TooManyChallenges`` oder ``SecondFactorUnavailable``."""
+        return self._key_question(user, binding=session)
+
+    def reset_options(self, admin: User, user_id: int, *, session: str) -> ChallengeOptions:
+        """Optionen fuer den Reset des zweiten Faktors von ``user_id`` (MFA-07, MFA-16). Die
+        Antwort gilt nur fuer dieses Konto und fuer nichts anderes.
+
+        Wirft ``UnknownUser``, ``OwnAccount``, ``NoActiveKey``, ``TooManyChallenges`` oder
+        ``SecondFactorUnavailable``.
+        """
+        self._parts()
+        record = self._other(admin, user_id)
+        return self._key_question(admin, binding=self._reset_binding(session, record.id))
+
+    @staticmethod
+    def _reset_binding(session: str, user_id: int) -> str:
+        """Bindung der Frage fuer einen Reset: Sitzung, Zweck und Zielkonto in einem Hash. Sie
+        gleicht nie der Bindung einer anderen Frage (dort steht nur die Sitzung). ``purpose``
+        bleibt ``confirm``: ein eigener Wert braeuchte nur eine Migration, mehr trennt er nicht."""
+        return token_hash(f"reset-second-factor:{user_id}:{session}")
+
+    def _key_question(self, user: User, *, binding: str) -> ChallengeOptions:
         _, verifier = self._parts()
         now = self.now()
         keys = self.active_keys(user.id)
@@ -471,7 +548,7 @@ class SecondFactorFlows:
         challenge_id, challenge = self._new_challenge(
             purpose="confirm",
             user_id=user.id,
-            binding=session,
+            binding=binding,
             now=now,
             validity=CHALLENGE_VALIDITY,
         )
@@ -500,29 +577,100 @@ class SecondFactorFlows:
         if not second.keys(user.id):
             raise NoActiveKey
         self._ensure_not_locked(record.username, None, now)
-        if credential is not None:
-            challenge = (
-                None
-                if challenge_id is None
-                else self._challenge_for(
-                    challenge_id, purpose="confirm", user_id=user.id, binding=session, now=now
-                )
-            )
-            if challenge is None:
-                raise ChallengeInvalid
-            try:
-                key = self._check_assertion(
-                    record, challenge, credential, purpose="confirm", ip=None, now=now
-                )
-            except TicketInvalid as e:
-                raise ChallengeInvalid from e
-            second.add_verification(session, method="webauthn", key_id=key.id, at=now)
-        elif recovery_code is not None:
-            self._use_code(record, recovery_code, ip=None, now=now)
-            second.add_verification(session, method="recovery_code", key_id=None, at=now)
-        else:
-            raise ChallengeInvalid
+        key = self._answer(
+            record,
+            binding=session,
+            challenge_id=challenge_id,
+            credential=credential,
+            recovery_code=recovery_code,
+            now=now,
+        )
+        second.add_verification(
+            session,
+            method="recovery_code" if key is None else "webauthn",
+            key_id=None if key is None else key.id,
+            at=now,
+        )
         return now + CONFIRM_WINDOW
+
+    def _answer(
+        self,
+        record: UserRecord,
+        *,
+        binding: str,
+        challenge_id: int | None,
+        credential: Mapping[str, Any] | None,
+        recovery_code: str | None,
+        now: datetime,
+    ) -> WebAuthnKey | None:
+        """Prueft und verbraucht die Antwort des Schluessels auf die Frage mit dieser Bindung
+        (``_key_question``) oder einen Code; gibt den Schluessel zurueck, ``None`` beim Code.
+        Wirft ``ChallengeInvalid`` oder ``SecondFactorFailed``."""
+        if credential is None:
+            if recovery_code is None:
+                raise ChallengeInvalid
+            self._use_code(record, recovery_code, ip=None, now=now)
+            return None
+        challenge = (
+            None
+            if challenge_id is None
+            else self._challenge_for(
+                challenge_id, purpose="confirm", user_id=record.id, binding=binding, now=now
+            )
+        )
+        if challenge is None:
+            raise ChallengeInvalid
+        try:
+            return self._check_assertion(
+                record, challenge, credential, purpose="confirm", ip=None, now=now
+            )
+        except TicketInvalid as e:
+            raise ChallengeInvalid from e
+
+    def confirm_change(
+        self,
+        admin: User,
+        given: ChangeConfirmation | None,
+        *,
+        session: str,
+        reset_of: int | None = None,
+    ) -> None:
+        """Passwort und zweiter Faktor des Admins fuer genau eine Aenderung in der
+        Nutzerverwaltung (MFA-16). Die Antwort ist danach verbraucht, ein Fenster oeffnet sie nicht.
+
+        Ohne eigenen Schluessel genuegt das Passwort (bei Pflicht kommt ein solcher Admin nicht bis
+        hierher, MFA-03). Strenger ist der Reset des zweiten Faktors von Konto ``reset_of``: nur
+        mit eigenem Schluessel und nur mit dessen Antwort auf ``reset_options`` fuer dieses Konto,
+        kein Code. Erst wird geprueft, ob alles da ist, dann gezaehlt: Ein fehlender zweiter Faktor
+        ist kein Fehlversuch. Die Sperre zaehlt hier nur Fehlversuche aus Sitzungen: Wer nur den
+        Namen des Admins kennt, sperrt ihm die Nutzerverwaltung nicht (S04).
+
+        Wirft ``NeedsConfirmation`` (``KeyAnswerRequired`` bei einem Code fuer den Reset),
+        ``NoActiveKey``, ``SecondFactorUnavailable``, ``LoginLocked``, ``WrongPassword``,
+        ``ChallengeInvalid`` oder ``SecondFactorFailed``.
+        """
+        keys = self.active_keys(admin.id)
+        if keys or reset_of is not None:
+            self._parts()  # ohne RP-ID nie mit dem Passwort allein (MFA-09)
+        if reset_of is not None and not keys:
+            raise NoActiveKey
+        if given is None or (keys and not given.has_second_factor):
+            raise NeedsConfirmation
+        if reset_of is not None and given.credential is None:
+            raise KeyAnswerRequired
+        now = self.now()
+        record = self._record(admin.id)
+        self._ensure_session_not_locked(record.username, now)
+        self._check_password(admin, given.password, now)
+        if keys:
+            self._answer(
+                record,
+                binding=session if reset_of is None else self._reset_binding(session, reset_of),
+                challenge_id=given.challenge_id,
+                credential=given.credential,
+                recovery_code=given.recovery_code,
+                now=now,
+            )
 
     def registration_options(
         self, user: User, *, session: str, password: str | None = None
