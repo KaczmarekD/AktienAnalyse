@@ -575,8 +575,8 @@ wie immer ([Implementierungsplan](../implementierungsplan.md#der-zyklus-test--im
         Migration 0050)
   - [x] D11.2 Anmeldung in zwei Schritten, Schlüssel und Codes verwalten (API) 🔒 (298f429,
         18.12.2026)
-  - [ ] D11.3 Admin: Status und Reset per API und Kommando, jede Änderung an Konten mit Passwort
-        und zweitem Faktor (API und UI), Runbook 🔒
+  - [x] D11.3 Admin: Status und Reset per API und Kommando, jede Änderung an Konten mit Passwort
+        und zweitem Faktor (API und UI), Runbook 🔒 (469e896, 19.12.2026)
   - [ ] D11.4 Oberfläche: zweiter Schritt, Konto, Nutzerverwaltung, E2E mit virtuellem Schlüssel
   - [ ] D11.5 Sicherheitsmeldungen per Mail (Soll, MFA-12)
   - [ ] D11.6 Abnahme mit echtem YubiKey (du, NAS oder lokal)

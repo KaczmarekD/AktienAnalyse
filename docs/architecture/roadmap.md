@@ -433,8 +433,8 @@ Spezifikation: [depot/README.md](depot/README.md). Details:
         0050, NAS nur `make up`: ohne RP-ID bleibt alles aus)
   - [x] D11.2 Anmeldung in zwei Schritten, Schlüssel und Codes verwalten (API) (298f429,
         18.12.2026; ohne Migration, NAS nichts, bis `UI_RP_ID` gesetzt ist)
-  - [ ] D11.3 Admin: Status und Reset per API und Kommando, jede Änderung an Konten mit Passwort
-        und zweitem Faktor (API und UI), Runbook
+  - [x] D11.3 Admin: Status und Reset per API und Kommando, jede Änderung an Konten mit Passwort
+        und zweitem Faktor (API und UI), Runbook (469e896, 19.12.2026; ohne Migration, NAS nur `make up`)
   - [ ] D11.4 Oberfläche: zweiter Schritt, Konto, Nutzerverwaltung, E2E mit virtuellem Schlüssel
   - [ ] D11.5 Sicherheitsmeldungen per Mail (Soll)
   - [ ] D11.6 Abnahme mit echtem YubiKey (du)
